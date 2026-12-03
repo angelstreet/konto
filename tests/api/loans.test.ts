@@ -14,6 +14,9 @@ describe('GET /api/loans', () => {
     expect(body).toHaveProperty('timeline');
     expect(body).toHaveProperty('loans');
     expect(Array.isArray(body.loans)).toBe(true);
+    expect(body.summary).toHaveProperty('capacity_available');
+    expect(body.summary.capacity_available === null || typeof body.summary.capacity_available === 'number').toBe(true);
+    expect(Array.isArray(body.timeline)).toBe(true);
   });
 });
 

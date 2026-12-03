@@ -3,15 +3,14 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, Tooltip, PieChart, Pie, Cell } from 'recharts';
-import { Plus, Download, GraduationCap, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Download, Pencil, Trash2 } from 'lucide-react';
 import { useApi, useAuthFetch } from '../useApi';
 import { useFilter } from '../FilterContext';
 import { usePreferences } from '../PreferencesContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import ScopeSelect from '../components/ScopeSelect';
 import EyeToggle from '../components/EyeToggle';
-
-type LearnItem = { id: string; title: string; summary: string };
+import LoanLearn from '../components/LoanLearn';
 
 type LoanRow = {
   loan_id: number;
@@ -27,10 +26,16 @@ type LoanRow = {
   duration_months: number | null;
   installments_paid: number | null;
   insurance_monthly: number;
+  fees_total?: number;
   monthly_breakdown: {
     capital: number | null;
     interest: number | null;
     insurance: number;
+  };
+  projection?: {
+    status: string;
+    months_left: number | null;
+    payoff_date: string | null;
   };
   usage: 'personal' | 'professional';
   company_id: number | null;
@@ -45,6 +50,21 @@ type LoansResponse = {
     avg_duration_years: number | null;
     avg_rate: number | null;
     capacity_available: number | null;
+    capacity?: {
+      available_monthly: number;
+      max_monthly: number;
+      used_monthly: number;
+      annual_income: number;
+      income_year: number;
+      income_basis: 'net' | 'gross';
+      debt_ratio: number;
+      term_years: number;
+      reference_rate: number;
+      reference_rate_source: 'market' | 'assumption';
+      over_limit: boolean;
+    } | null;
+    capacity_blocked?: 'currency' | null;
+    unprojected_outstanding?: number;
   };
   distribution: { loan_id: number; name: string; remaining: number; share_pct: number }[];
   timeline: { year: number; remaining: number }[];
@@ -108,7 +128,6 @@ export default function LoansDashboard() {
 
   const dataUrl = appendScope(`${API}/loans`);
   const { data, loading, refetch } = useApi<LoansResponse>(dataUrl);
-  const learn = useApi<{ items: LearnItem[] }>(`${API}/loans/learn`);
 
   const loans = data?.loans || [];
   const providerLabel = (loan?: LoanRow) => (loan?.provider && loan.provider.trim()) || '';
@@ -160,7 +179,7 @@ export default function LoansDashboard() {
       monthly_payment: loan.monthly_payment != null ? String(loan.monthly_payment) : '',
       interest_rate: loan.interest_rate != null ? String(loan.interest_rate) : '',
       insurance_monthly: String(loan.insurance_monthly || loan.monthly_breakdown.insurance || ''),
-      fees_total: '',
+      fees_total: loan.fees_total ? String(loan.fees_total) : '',
       start_date: loan.start_date || '',
       end_date: loan.end_date || '',
       duration_months: loan.duration_months != null ? String(loan.duration_months) : '',
@@ -288,7 +307,11 @@ export default function LoansDashboard() {
               <div className="grid grid-cols-1 xl:grid-cols-5 gap-3 mb-3">
                 <div className="xl:col-span-3 bg-surface rounded-xl border border-border p-3">
                   <div className="text-sm text-muted mb-2">{t('loan_remaining_timeline') || 'Évolution du capital restant dû'}</div>
+                  {(data.summary.unprojected_outstanding || 0) > 0 && (
+                    <div className="text-xs text-muted mb-2">{t('loan_timeline_excludes')} {fc(data.summary.unprojected_outstanding)}</div>
+                  )}
                   <div className="h-[160px]">
+                    {data.timeline.length >= 2 ? (
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={data.timeline}>
                         <XAxis dataKey="year" tick={{ fill: '#8d9099', fontSize: 11 }} />
@@ -303,6 +326,9 @@ export default function LoansDashboard() {
                         </defs>
                       </AreaChart>
                     </ResponsiveContainer>
+                    ) : (
+                      <div className="h-full flex items-center justify-center text-sm text-muted">{t('loan_no_data')}</div>
+                    )}
                   </div>
                 </div>
                 <div className="xl:col-span-2 bg-surface rounded-xl border border-border p-3">
@@ -352,7 +378,7 @@ export default function LoansDashboard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+              <div className="grid grid-cols-2 xl:grid-cols-5 gap-3 mb-4">
                 <div className="bg-surface rounded-xl border border-border p-4">
                   <div className="text-xs text-muted uppercase">{t('loan_remaining_principal') || 'Restant dû'}</div>
                   <div className="text-2xl sm:text-3xl mt-3 font-semibold text-accent-400">{fc(totalOutstanding)}</div>
@@ -368,6 +394,23 @@ export default function LoansDashboard() {
                 <div className="bg-surface rounded-xl border border-border p-4">
                   <div className="text-xs text-muted uppercase">{t('loan_avg_rate') || 'Taux moyen'}</div>
                   <div className="text-2xl sm:text-3xl mt-3">{data.summary.avg_rate != null ? `${data.summary.avg_rate} %` : '-'}</div>
+                </div>
+                <div className="bg-surface rounded-xl border border-border p-4">
+                  <div className="text-xs text-muted uppercase">{t('loan_capacity_available')}</div>
+                  {data.summary.capacity_blocked === 'currency' ? (
+                    <div className="text-sm text-muted mt-3">{t('loan_capacity_currency')}</div>
+                  ) : data.summary.capacity_available != null && data.summary.capacity ? (
+                    <>
+                      <div className="text-2xl sm:text-3xl mt-3">{fc(data.summary.capacity_available)}</div>
+                      <div className="text-xs text-muted mt-2">{fc(data.summary.capacity.available_monthly)} {t('loan_capacity_month')}</div>
+                      <div className="text-xs text-muted">{data.summary.capacity.reference_rate} % · {data.summary.capacity.term_years} {t('loan_capacity_years')} · {Math.round(data.summary.capacity.debt_ratio * 100)} %</div>
+                      {data.summary.capacity.over_limit && <div className="text-xs text-muted mt-1">{t('loan_capacity_over_limit')}</div>}
+                      {data.summary.capacity.income_basis === 'gross' && <div className="text-xs text-muted mt-1">{t('loan_capacity_gross')}</div>}
+                      {data.summary.capacity.reference_rate_source === 'assumption' && <div className="text-xs text-muted mt-1">{t('loan_capacity_rate_assumption')}</div>}
+                    </>
+                  ) : (
+                    <div className="text-sm text-muted mt-3">{t('loan_capacity_no_income')}</div>
+                  )}
                 </div>
               </div>
 
@@ -392,11 +435,8 @@ export default function LoansDashboard() {
                           {(() => {
                             const parts: string[] = [];
                             if (providerLabel(loan)) parts.push(providerLabel(loan));
-                            if (loan.end_date) parts.push(`Fin ${formatLoanDate(loan.end_date)}`);
-                            if (loan.start_date && loan.end_date) {
-                              const years = (new Date(loan.end_date).getTime() - new Date(loan.start_date).getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-                              if (years > 0) parts.push(`${Math.round(years)} ans`);
-                            }
+                            const end = loan.projection?.payoff_date || loan.end_date;
+                            if (end) parts.push(`Fin ${formatLoanDate(end)}`);
                             return parts.length > 0 ? <div className="text-xs text-muted">{parts.join(' · ')}</div> : null;
                           })()}
                         </td>
@@ -425,11 +465,8 @@ export default function LoansDashboard() {
                       {(() => {
                         const parts: string[] = [];
                         if (providerLabel(loan)) parts.push(providerLabel(loan));
-                        if (loan.end_date) parts.push(`Fin ${formatLoanDate(loan.end_date)}`);
-                        if (loan.start_date && loan.end_date) {
-                          const years = (new Date(loan.end_date).getTime() - new Date(loan.start_date).getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-                          if (years > 0) parts.push(`${Math.round(years)} ans`);
-                        }
+                        const end = loan.projection?.payoff_date || loan.end_date;
+                        if (end) parts.push(`Fin ${formatLoanDate(end)}`);
                         return parts.length > 0 ? <div className="text-xs text-muted mb-2">{parts.join(' · ')}</div> : null;
                       })()}
                       <div className="text-2xl font-semibold text-accent-400 mb-1">{fc(loan.remaining)}</div>
@@ -449,13 +486,8 @@ export default function LoansDashboard() {
           )}
 
           {mobileTab === 'learn' && (
-            <div className="md:hidden space-y-2">
-              {(learn.data?.items || []).map((item) => (
-                <div key={item.id} className="bg-surface rounded-xl border border-border p-3">
-                  <div className="flex items-center gap-2 text-accent-300 mb-1"><GraduationCap size={14} /> <span className="font-medium">{item.title}</span></div>
-                  <div className="text-sm text-muted">{item.summary}</div>
-                </div>
-              ))}
+            <div className="md:hidden">
+              <LoanLearn />
             </div>
           )}
         </>
@@ -464,7 +496,8 @@ export default function LoansDashboard() {
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="w-full max-w-2xl bg-surface border border-border rounded-xl p-4 max-h-[90vh] overflow-y-auto">
-            <div className="text-lg font-semibold mb-3">{editingLoanId ? (t('loan_edit') || 'Modifier un prêt') : (t('loan_add') || 'Ajouter un prêt')}</div>
+            <div className="text-lg font-semibold mb-1">{editingLoanId ? (t('loan_edit') || 'Modifier un prêt') : (t('loan_add') || 'Ajouter un prêt')}</div>
+            <p className="text-xs text-muted mb-3">{t('loan_form_hint')}</p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <input className="bg-background border border-border rounded-lg px-3 py-2" placeholder={t('label') || 'Nom'} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
               <input className="bg-background border border-border rounded-lg px-3 py-2" placeholder={t('provider_name') || 'Banque'} value={form.provider_name} onChange={(e) => setForm((f) => ({ ...f, provider_name: e.target.value }))} />
