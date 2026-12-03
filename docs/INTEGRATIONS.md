@@ -178,35 +178,54 @@ Supports 10 networks. **One-click MetaMask connect** — same address (e.g. Meta
 ## Ready to Activate (needs credentials)
 
 ### 5. Coinbase OAuth2
-**Status:** 🔧 Backend ready, needs app registration
+**Status:** 🔧 Code complete. Works once the OAuth client exists and the env vars below are set. No code change after that.
 
-**Steps for Jo:**
-1. Go to https://www.coinbase.com/settings/api
-2. Click "New OAuth2 Application"
-3. Fill in:
-   - App name: `Konto`
-   - Redirect URI: `https://your-domain.com/api/coinbase-callback`
-   - Scopes: `wallet:accounts:read`, `wallet:transactions:read`, `wallet:user:read`
-4. Copy Client ID and Client Secret
-5. Add to `~/.openclaw/.env`:
-   ```
-   COINBASE_CLIENT_ID=your_client_id
-   COINBASE_CLIENT_SECRET=your_client_secret
-   ```
-6. Restart: `pm2 restart konto-backend`
+Coinbase App OAuth2 is registered in the CDP portal, not at `coinbase.com/settings/api` (that page creates API keys). New OAuth clients are limited to approved partners: if **API Keys → OAuth** has no create button, request OAuth whitelisting from Coinbase first. Existing clients keep working. There is no sandbox — the consent screen is the real Coinbase account.
 
-**What it does:**
-- OAuth2 flow (same UX as Powens — redirects to Coinbase, comes back)
-- Syncs all wallets with non-zero balances
-- Auto-refresh tokens
-- Currency per wallet (BTC, ETH, etc.)
+#### Register the OAuth app
 
-**Balances:** `POST /api/coinbase/sync` writes the token quantity to `balance`
-and Coinbase's own EUR valuation to `balance_native`. It is the authoritative
-repair path if crypto balances are ever corrupted — it overwrites both columns
-for every wallet. See [MONEY.md](MONEY.md) for how those columns are read, and
-for the `fiatByAsset` symbol-keying caveat when the same asset appears in two
-wallets (e.g. "POL" and "Staked POL").
+1. Open the CDP portal: https://portal.cdp.coinbase.com/ and sign in.
+2. Go to **API Keys → OAuth** (https://portal.cdp.coinbase.com/projects/api-keys/oauth).
+3. Create an OAuth2 application named `Konto`.
+4. Add **both** redirect URIs. Coinbase matches the string exactly, including scheme and path. Production must be HTTPS. `http://` is accepted only for local development.
+   - Production: `https://konto.angelstreet.io/api/coinbase-callback`
+   - Local: `http://localhost:5004/api/coinbase-callback`
+5. Enable these scopes (they are the ones the authorize URL requests):
+   - `wallet:accounts:read` — list wallets and balances
+   - `wallet:user:read` — the Coinbase user profile
+   - `offline_access` — **required**. Without it Coinbase does not return a refresh token and the connection dies after an hour
+6. Copy the Client ID and Client Secret. Do not commit them.
+
+`wallet:transactions:read` is not requested. Sync reads accounts only.
+
+#### Env vars
+
+Set these in the Vercel project for production, and in `backend/.env` for local. Leave the secret out of git.
+
+| Variable | Production value | Local value |
+|---|---|---|
+| `COINBASE_CLIENT_ID` | from the CDP portal | same client, or a second client |
+| `COINBASE_CLIENT_SECRET` | from the CDP portal | same |
+| `COINBASE_REDIRECT_URI` | `https://konto.angelstreet.io/api/coinbase-callback` | `http://localhost:5004/api/coinbase-callback` |
+
+If `COINBASE_REDIRECT_URI` is empty, it is derived from `APP_URL` + `/api/coinbase-callback`. Set it explicitly in Vercel so it cannot drift from the URI registered above. `APP_URL` on Vercel should be `https://konto.angelstreet.io` (no path, no trailing slash) when other callbacks rely on it. Do not paste an unexpanded `${APP_URL}/...` into the variable: dotenv does not expand it, and Coinbase will reject the redirect.
+
+Tokens are encrypted with the existing `DB_ENCRYPTION_KEY` before they are stored. That key is already required in production.
+
+#### What the app does once those are set
+
+- **Accounts → Add account → Coinbase** calls `GET /api/coinbase/connect-url` and sends the browser to `https://login.coinbase.com/oauth2/auth`. The link carries a one-time `state` (10 minutes) so the callback knows which Konto user started it. The callback itself has no session.
+- Coinbase redirects to `/api/coinbase-callback`. The backend posts `application/x-www-form-urlencoded` to `https://login.coinbase.com/oauth2/token`, stores the access token, refresh token and expiry in `coinbase_connections`, and deactivates any previous Coinbase connection for that user.
+- It then pages through `GET https://api.coinbase.com/v2/accounts` and upserts every non-zero wallet.
+- **Refresh.** Access tokens last about an hour. Refresh tokens last about 1.5 years and are **single-use**: `POST /api/coinbase/sync` exchanges the stored refresh token and replaces both tokens. A failed refresh returns `Token refresh failed` and does not keep using the expired access token.
+- A read-only API key remains available as **Coinbase API key** on the same screen. That path is separate and does not use these env vars.
+
+**Balances:** `POST /api/coinbase/sync` writes the token quantity to `balance` and an EUR figure to `balance_native`.
+
+- OAuth uses Coinbase's own number: `native_balance` when that quote is already in EUR, otherwise the wallet quantity converted with `GET /v2/exchange-rates?currency=EUR`. Each wallet is valued from its own balance, so two wallets of the same asset are not given the asset's full fiat total twice.
+- The API-key path still fills `balance_native` from the portfolio breakdown via `apportionAssetFiat`. See [MONEY.md](MONEY.md) for the symbol-keying caveat (a plain "POL" wallet and a "Staked POL" wallet share one spot position).
+
+Re-sync is the repair path if crypto balances are corrupted: it overwrites both columns for every wallet.
 
 ## Research Results
 
