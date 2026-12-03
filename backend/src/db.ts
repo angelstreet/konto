@@ -528,6 +528,18 @@ export async function migrateDatabase() {
   `);
   await db.execute("CREATE INDEX IF NOT EXISTS idx_reconnect_tokens_hash ON reconnect_tokens(token_hash)");
 
+  // Powens webhook deliveries. id_webhook_data (or a hash of the raw body)
+  // is the key, so a retry does not apply the same event twice.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS powens_webhook_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      dedupe_key TEXT NOT NULL UNIQUE,
+      event_type TEXT NOT NULL,
+      powens_connection_id TEXT,
+      received_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+
   // Accounts the user deleted on purpose. Without this a delete does not stick:
   // the provider keeps returning the account and the next sync re-inserts it.
   await db.execute(`
