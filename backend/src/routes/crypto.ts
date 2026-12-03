@@ -20,6 +20,9 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml, getCryptoEurPrices } from '../shared.js';
+import {
+  startCoinbaseConnect, finishCoinbaseCallback, syncCoinbaseOAuth, coinbaseConfig, CoinbaseOAuthError,
+} from '../coinbase-oauth.js';
 
 
 const router = new Hono();
@@ -396,83 +399,47 @@ function sumQuantityByAsset(accounts: any[]): Record<string, number> {
 
 // ========== COINBASE OAUTH2 ==========
 
-const COINBASE_CLIENT_ID = process.env.COINBASE_CLIENT_ID || '';
-const COINBASE_CLIENT_SECRET = process.env.COINBASE_CLIENT_SECRET || '';
-const COINBASE_REDIRECT_URI = process.env.COINBASE_REDIRECT_URI || process.env.APP_URL ? `${process.env.APP_URL}/api/coinbase-callback` : 'http://localhost:3003/api/coinbase-callback';
-const COINBASE_API = 'https://api.coinbase.com/v2';
+function coinbaseCallbackPage(opts: { title: string; message: string; ok?: boolean }): string {
+  const color = opts.ok ? '#d4a812' : '#ef4444';
+  const redirect = opts.ok
+    ? `<p style="color:#888;">Redirecting to accounts...</p>
+       <script>
+         try { new BroadcastChannel('konto-bank').postMessage('reconnected'); } catch (e) {}
+         setTimeout(function () { window.location.href = '/konto/accounts'; }, 1500);
+       </script>`
+    : '';
+  return `<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
+      <h1 style="color:${color};">${opts.ok ? '✅ ' : ''}${escapeHtml(opts.title)}</h1>
+      <p>${escapeHtml(opts.message)}</p>
+      ${redirect}
+      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`;
+}
 
-router.get('/api/coinbase/connect-url', (c) => {
-  if (!COINBASE_CLIENT_ID) return c.json({ error: 'Coinbase not configured' }, 400);
-  const scopes = 'wallet:accounts:read,wallet:transactions:read,wallet:user:read';
-  const url = `https://www.coinbase.com/oauth/authorize?response_type=code&client_id=${COINBASE_CLIENT_ID}&redirect_uri=${encodeURIComponent(COINBASE_REDIRECT_URI)}&scope=${scopes}&account=all`;
-  return c.json({ url });
+router.get('/api/coinbase/connect-url', async (c) => {
+  const userId = await getUserId(c);
+  const result = await startCoinbaseConnect(db, userId);
+  if ('error' in result) return c.json({ error: result.error }, 400);
+  return c.json({ url: result.url });
 });
 
 router.get('/api/coinbase-callback', async (c) => {
-  const code = c.req.query('code');
-  const error = c.req.query('error');
-
-  if (error || !code) {
-    return c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Coinbase connection failed</h1><p>${error || 'No authorization code received'}</p>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`);
+  const result = await finishCoinbaseCallback(db, {
+    code: c.req.query('code'),
+    state: c.req.query('state'),
+    error: c.req.query('error'),
+  });
+  if (!result.ok) {
+    return c.html(coinbaseCallbackPage({ title: 'Coinbase connection failed', message: result.message }), result.status);
   }
-
-  try {
-    const tokenRes = await fetch('https://api.coinbase.com/oauth/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ grant_type: 'authorization_code', code, client_id: COINBASE_CLIENT_ID, client_secret: COINBASE_CLIENT_SECRET, redirect_uri: COINBASE_REDIRECT_URI }),
-    });
-    const tokenData = await tokenRes.json() as any;
-    if (!tokenRes.ok) throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');
-
-    const accessToken = tokenData.access_token;
-    const refreshToken = tokenData.refresh_token;
-    const userId = await getUserId(c);
-
-    await db.execute({
-      sql: `INSERT INTO coinbase_connections (user_id, access_token, refresh_token, expires_at, status) VALUES (?, ?, ?, ?, 'active')`,
-      args: [userId, encrypt(accessToken), encrypt(refreshToken), tokenData.expires_in ? new Date(Date.now() + tokenData.expires_in * 1000).toISOString() : null]
-    });
-
-    let accounts: any[] = [];
-    try {
-      const accRes = await fetch(`${COINBASE_API}/accounts?limit=100`, { headers: { 'Authorization': `Bearer ${accessToken}` } });
-      const accData = await accRes.json() as any;
-      accounts = (accData.data || []).filter((a: any) => parseFloat(a.balance?.amount || '0') !== 0 || a.type === 'wallet');
-
-      for (const acc of accounts) {
-        const balance = parseFloat(acc.balance?.amount || '0');
-        const currency = acc.balance?.currency || acc.currency?.code || 'USD';
-        if (await isExcludedProviderAccount(userId, 'coinbase', String(acc.id), null)) continue;
-    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ?", args: [acc.id] });
-        if (existing.rows.length === 0) {
-          await db.execute({
-            sql: `INSERT INTO bank_accounts (user_id, company_id, provider, provider_account_id, name, bank_name, balance, type, usage, subtype, currency, last_sync) VALUES (?, ?, 'coinbase', ?, ?, 'Coinbase', ?, 'investment', 'personal', 'crypto', ?, ?)`,
-            args: [userId, null, acc.id, acc.name || `${currency} Wallet`, balance, currency, new Date().toISOString()]
-          });
-        }
-      }
-    } catch (e) {
-      console.error('Failed to fetch Coinbase accounts:', e);
-    }
-
-    return c.html(`<html><head><meta http-equiv="refresh" content="10;url=/konto/accounts"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#d4a812;">✅ Coinbase connected!</h1><p>${accounts.length} wallet(s) synced.</p>
-      <p style="color:#888;font-size:14px;">Redirecting in <span id="t">10</span>s...</p>
-      <a href="/konto/accounts" style="color:#d4a812;font-size:18px;">← Back to Konto</a>
-      <script>let s=10;setInterval(()=>{s--;if(s>=0)document.getElementById('t').textContent=s;},1000);</script>
-    </body></html>`);
-  } catch (err: any) {
-    return c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Error</h1><p>${err.message}</p>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`);
-  }
+  const message = result.warning
+    ? `${result.synced} wallet(s) synced. ${result.warning}`
+    : `${result.synced} wallet(s) synced.`;
+  return c.html(coinbaseCallbackPage({ title: 'Coinbase connected!', message, ok: true }));
 });
 
 router.post('/api/coinbase/sync', async (c) => {
   const userId = await getUserId(c);
-  const connections = await db.execute({ sql: "SELECT * FROM coinbase_connections WHERE status = 'active' AND user_id = ?", args: [userId] });
+  const connections = await db.execute({ sql: "SELECT * FROM coinbase_connections WHERE status = 'active' AND user_id = ? ORDER BY id DESC LIMIT 1", args: [userId] });
   if (connections.rows.length === 0) return c.json({ error: 'No active Coinbase connection' }, 400);
 
   const conn = decryptCoinbaseConn(connections.rows[0] as any);
@@ -480,7 +447,7 @@ router.post('/api/coinbase/sync', async (c) => {
   const apiSecret = conn.refresh_token;
 
   // CDP API key sync (access_token = apiKey, refresh_token = PEM secret)
-  if (isCdpKey(apiKey, apiSecret)) {
+  if (apiKey && apiSecret && isCdpKey(apiKey, apiSecret)) {
     // Fetch portfolio breakdown for EUR fiat values
     let fiatByAsset: Record<string, number> = {};
     let portfolioTotal = 0;
@@ -533,38 +500,36 @@ router.post('/api/coinbase/sync', async (c) => {
     return c.json({ success: true, synced: syncedAccounts.length, accounts: syncedAccounts, total_eur: portfolioTotal });
   }
 
-  // Legacy OAuth token sync
-  let token = apiKey;
-  if (conn.expires_at && new Date(conn.expires_at) < new Date()) {
+  // OAuth connection (expires_at is set only by the OAuth callback).
+  if (conn.expires_at) {
+    const cfg = coinbaseConfig();
     try {
-      const refreshRes = await fetch('https://api.coinbase.com/oauth/token', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: apiSecret, client_id: COINBASE_CLIENT_ID, client_secret: COINBASE_CLIENT_SECRET }),
-      });
-      const refreshData = await refreshRes.json() as any;
-      if (refreshRes.ok) {
-        token = refreshData.access_token;
-        await db.execute({
-          sql: 'UPDATE coinbase_connections SET access_token = ?, refresh_token = ?, expires_at = ? WHERE id = ?',
-          args: [encrypt(refreshData.access_token), encrypt(refreshData.refresh_token || apiSecret), refreshData.expires_in ? new Date(Date.now() + refreshData.expires_in * 1000).toISOString() : null, conn.id]
-        });
-      }
-    } catch (e) {
-      console.error('Coinbase token refresh failed:', e);
-      return c.json({ error: 'Token refresh failed' }, 500);
+      const result = await syncCoinbaseOAuth(db, {
+        id: Number(conn.id),
+        user_id: userId,
+        access_token: apiKey,
+        refresh_token: apiSecret,
+        expires_at: conn.expires_at,
+      }, cfg.clientId, cfg.clientSecret);
+      return c.json({ synced: result.synced, accounts: result.accounts });
+    } catch (e: any) {
+      const status = e instanceof CoinbaseOAuthError && (e.status === 400 || e.status === 500 || e.status === 502) ? e.status : 500;
+      return c.json({ error: e.message || 'Token refresh failed' }, status);
     }
   }
 
-  const accRes = await fetch(`${COINBASE_API}/accounts?limit=100`, { headers: { 'Authorization': `Bearer ${token}` } });
+  // Legacy HMAC API key stored in the same columns, with no expiry.
+  const COINBASE_API = 'https://api.coinbase.com/v2';
+  const accRes = await fetch(`${COINBASE_API}/accounts?limit=100`, { headers: { 'Authorization': `Bearer ${apiKey}` } });
   const accData = await accRes.json() as any;
   let totalSynced = 0;
   for (const acc of (accData.data || [])) {
     const balance = parseFloat(acc.balance?.amount || '0');
     const currency = acc.balance?.currency || acc.currency?.code || 'USD';
     if (await isExcludedProviderAccount(userId, 'coinbase', String(acc.id), null)) continue;
-    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ?", args: [acc.id] });
+    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE user_id = ? AND provider = 'coinbase' AND provider_account_id = ?", args: [userId, acc.id] });
     if (existing.rows.length > 0) {
-      await db.execute({ sql: 'UPDATE bank_accounts SET balance = ?, currency = ?, last_sync = ? WHERE id = ?', args: [balance, currency, new Date().toISOString(), existing.rows[0].id as number] });
+      await db.execute({ sql: 'UPDATE bank_accounts SET balance = ?, currency = ?, last_sync = ? WHERE id = ? AND user_id = ?', args: [balance, currency, new Date().toISOString(), existing.rows[0].id as number, userId] });
     } else if (balance !== 0) {
       await db.execute({
         sql: `INSERT INTO bank_accounts (user_id, company_id, provider, provider_account_id, name, bank_name, balance, type, usage, subtype, currency, last_sync) VALUES (?, ?, 'coinbase', ?, ?, 'Coinbase', ?, 'investment', 'personal', 'crypto', ?, ?)`,

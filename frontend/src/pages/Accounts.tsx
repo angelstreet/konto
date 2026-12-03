@@ -181,6 +181,20 @@ export default function Accounts() {
     window.open(`${API}/bank/webview?url=${encodeURIComponent(url)}`, '_blank');
   };
 
+  const connectCoinbase = async () => {
+    try {
+      const res = await authFetch(`${API}/coinbase/connect-url`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        alert(data.error || 'Coinbase is not configured');
+        return;
+      }
+      window.location.href = data.url;
+    } catch {
+      alert('Failed to start Coinbase connection.');
+    }
+  };
+
   const reconnectAccount = async (accountId: number) => {
     const res = await authFetch(`${API}/bank/reconnect-url/${accountId}?lang=${lang}`);
     const { url } = await res.json();
@@ -759,11 +773,18 @@ export default function Accounts() {
                           <p className="text-xs text-muted">{t('add_blockchain_desc')}</p>
                         </div>
                       </button>
-                      <button onClick={() => setAddMode('coinbase-apikey')} className="w-full flex items-center gap-4 p-4 rounded-xl bg-white/5 hover:bg-white/10 transition-colors text-left">
+                      <button onClick={connectCoinbase} className="w-full flex items-center gap-4 p-4 rounded-xl bg-white/5 hover:bg-white/10 transition-colors text-left">
                         <div className="w-10 h-10 rounded-full bg-blue-600/20 flex items-center justify-center"><CircleDollarSign size={20} className="text-blue-400" /></div>
                         <div>
                           <p className="font-medium">{t('add_coinbase')}</p>
-                          <p className="text-xs text-muted">Read-only API key</p>
+                          <p className="text-xs text-muted">{t('add_coinbase_desc')}</p>
+                        </div>
+                      </button>
+                      <button onClick={() => setAddMode('coinbase-apikey')} className="w-full flex items-center gap-4 p-4 rounded-xl bg-white/5 hover:bg-white/10 transition-colors text-left">
+                        <div className="w-10 h-10 rounded-full bg-blue-600/20 flex items-center justify-center"><CircleDollarSign size={20} className="text-blue-400" /></div>
+                        <div>
+                          <p className="font-medium">{t('add_coinbase_apikey')}</p>
+                          <p className="text-xs text-muted">{t('add_coinbase_apikey_desc')}</p>
                         </div>
                       </button>
                       <button onClick={() => setAddMode('binance')} className="w-full flex items-center gap-4 p-4 rounded-xl bg-white/5 hover:bg-white/10 transition-colors text-left">
