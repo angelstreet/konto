@@ -1,0 +1,84 @@
+name: Feature request
+description: A change to Konto. Open this and wait for discussion before a pull request.
+title: "feat: "
+labels: ["feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open an issue before writing code. Unsolicited pull requests may be closed without review.
+
+        One issue per change. The pull request should contain only that change and should include a line `Closes #` with this issue's number. Commit messages use Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
+
+        CONTRIBUTING.md is not accepting, for now:
+
+        - major architecture changes
+        - new integrations (bank providers and similar)
+        - translations
+
+        French and English already exist. A new language, or a new bank aggregator, will be closed. Ledger, VAT, and FEC export are coming-soon routes; describe the behavior you want, because the repo does not specify it yet.
+
+        This form applies the `feature` label. The other repository labels are `ci`, `integration`, `docs`, and `chore`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Who hits this, and what they cannot do today. No usage or revenue targets — the project has no success metrics on file.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What the app should do. Point at an existing route or API when there is one (`/cashflow`, `GET /api/loans`, and so on).
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable statements for the pull request that closes this issue.
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: Links
+      description: Related issues, docs, or screenshots. No secrets.
+    validations:
+      required: false
+  - type: dropdown
+    id: extra-label
+    attributes:
+      label: Extra label
+      description: Optional. `feature` is applied automatically. Name another existing label when it also fits.
+      options:
+        - none
+        - ci
+        - integration
+        - docs
+        - chore
+    validations:
+      required: false
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Contribution scope
+      description: If this is a new integration, a new language, or a major architecture change, say so here. Those are not being accepted unless a maintainer explicitly makes an exception on the issue.
+      options:
+        - Fits the current app (one feature on an existing surface)
+        - Coming-soon screen that still needs a spec (cash flow, ledger, VAT, FEC)
+        - New integration or provider
+        - Translation
+        - Major architecture change
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Before a pull request
+      options:
+        - label: I will wait for discussion on this issue before opening a PR.
+          required: true
+        - label: The PR will be one change, will pass `tsc --noEmit`, and will include `Closes #` plus this issue number.
+          required: true
