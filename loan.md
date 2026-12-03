@@ -4,9 +4,12 @@
 Implement a complete `Emprunts` experience in Konto (desktop + mobile) aligned with provided reference screens.
 
 Current state in repo:
-- `frontend/src/pages/LoansDashboard.tsx` exists but is placeholder-only.
-- It is not wired in routes/navigation.
-- Backend has minimal `GET /api/v1/loans` returning only `name` and `remaining_amount` from loan accounts.
+- Phase 1 is shipped. `/loans` and `/loans/:loanId` are routed, the sidebar and the mobile More page link to them, and the overview and detail pages render real loan accounts. Add, edit and delete already persist through `POST`, `PATCH` and `DELETE /api/loans`.
+- Phase 2 is shipped. The payoff curve is an amortization schedule projected month by month from the outstanding balance, the nominal rate and the instalment (insurance set aside). It is not a straight line, and it does not use `installments_paid`, `installments_left` or `duration_months` — those counts disagree with the balance (see `docs/MONEY.md`). A loan Konto only estimated (`source = 'estimated'`, or an instalment equal to balance / duration) is not projected.
+- Capacité disponible is the capital still borrowable under the 35% debt-service cap, from the latest income entry. It stays null when no income is on file.
+- The Learn tab explains the schedule, insurance, the debt-service cap, the nominal rate versus the APR, and early repayment, in French and English.
+
+Phase 3 (richer filters, milestone notifications) is not done.
 
 This document defines scope, data, UI behavior, and implementation order.
 
@@ -287,11 +290,11 @@ Return detail data for one loan.
 4. Mobile card list + detail tabs.
 5. i18n coverage and no-placeholder UX.
 
-### Phase 2
-1. Real amortization schedule integration.
-2. Capacity available computation.
-3. Learn tab rich content.
-4. Add/Edit/Delete loan form and persistence.
+### Phase 2 (shipped)
+1. Real amortization schedule, projected from the outstanding balance, the nominal rate and the instalment. Estimated loans are not projected. A manual loan with no instalment derives one from the principal (or the outstanding balance), the rate and the term the user entered.
+2. Capacité disponible from the 35% debt-service cap and the latest income entry. Null when income is missing.
+3. Learn tab: six topics, French and English.
+4. Add / edit / delete, persisted. Manual loans use the same schedule.
 
 ### Phase 3
 1. Advanced filtering and export.
