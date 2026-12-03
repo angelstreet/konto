@@ -1,4 +1,5 @@
 import puppeteer, { type Browser, type Page } from 'puppeteer';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 const SCREENSHOT_DIR = path.resolve(import.meta.dirname, 'screenshots');
@@ -22,6 +23,7 @@ export async function launchBrowser(): Promise<Browser> {
 }
 
 export async function dualScreenshot(page: Page, name: string): Promise<void> {
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
   // Desktop
   await page.setViewport(VIEWPORTS.desktop);
   await sleep(300);
