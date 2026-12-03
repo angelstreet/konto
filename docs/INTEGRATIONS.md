@@ -57,9 +57,90 @@
   *connection*.
 - Access tokens last about an hour; `refreshPowensToken()` renews them from the
   stored refresh token, and the `refresh-stale-connections` cron (see
-  `backend/src/jobs/`) re-syncs anything older than 7 days.
-- There is **no Powens webhook endpoint** in the backend. Adding one would make
-  SCA detection immediate rather than waiting for a cron.
+  `backend/src/jobs/`) re-syncs anything older than 7 days. The cron stays in
+  place as the fallback when a webhook is missed.
+- `POST /api/powens/webhook/connection-synced` and
+  `POST /api/powens/webhook/connection-deleted` take Powens webhooks so a
+  consent lapse or an `SCARequired` / `wrongpass` state shows up without
+  waiting for that cron. Setup is in the next section.
+
+#### Webhooks
+
+Powens pushes `CONNECTION_SYNCED` after every sync (the webview, an API call,
+or their daily background sync) and `CONNECTION_DELETED` when a connection is
+removed. The sync payload includes `connection.state` and `connection.expire`.
+`state: null` is a healthy sync. `SCARequired`, `webauthRequired`, `wrongpass`,
+`passwordExpired`, `actionNeeded`, `decoupled`, `validating` and
+`additionalInformationNeeded` mean the user has to act. A consent date already
+in the past is treated the same way even when `state` is still null.
+`websiteUnavailable`, `rateLimiting`, `bug` and `notSupported` are stored on
+`provider_state` and do **not** raise the re-auth badge.
+
+What Konto writes, on rows it already has (nothing is inserted for an unknown
+account — the callback and the cron still do that):
+
+| Payload | Columns |
+|---|---|
+| `connection.state` | `bank_connections.provider_state`, and `bank_accounts.sca_required` for accounts on that connection |
+| `connection.expire` | `bank_connections.consent_expires_at` |
+| `connection.connector` | `provider_name`, `provider_auth_mechanism` when present |
+| `connection.accounts[].balance` and `.transactions` | balance, `last_sync` on a healthy sync, transactions keyed by `powens_<id>` |
+| connection deleted | `bank_connections.status = 'deleted'` (the cron only selects `active`) and `sca_required = 1` |
+
+A user-action state does **not** flip `status` off `active`. The daily cron
+only syncs `active` rows, and it has to keep running when a webhook is lost.
+`replaced` rows are left alone.
+
+Deliveries are deduped on the payload's `id_webhook_data`. A repeat is
+acknowledged with 200 and not applied again. Powens retries until it gets a
+2xx, then gives up after repeated failures, so an unsigned call is rejected
+and stays rejected.
+
+**Authentication.** Powens' HMAC, not the user token in `Authorization`.
+Each request carries:
+
+- `BI-Signature-Date` — UTC timestamp generated for that request
+- `BI-Signature` — `BASE64(HMAC_SHA256("POST.<path>.<BI-Signature-Date>.<raw body>", secret))`
+
+`<path>` is the path of the URL registered in the console (`/api/powens/webhook/connection-synced`),
+not the host. The secret is `POWENS_WEBHOOK_SECRET`. A missing secret, a
+missing signature, a bad signature, or a date further than
+`POWENS_WEBHOOK_TOLERANCE_SECONDS` (default 300) from now is rejected.
+
+**What to register in the Powens console** (the administration console of the
+domain, the same place the configuration token lives). Powens' own guide:
+<https://docs.powens.com/documentation/integration-guides/webhooks>.
+
+1. Create an auth provider of type `hmac_signature`. The console UI for this
+   may not exist yet; the documented call is `POST /webhooks/auth` on the
+   domain, `Authorization: Bearer <configuration token>`, body
+   `{"type":"hmac_signature","name":"Konto"}`. The response `config.secret_key`
+   is shown once. Put it in `POWENS_WEBHOOK_SECRET` (Vercel project env for
+   production, `backend/.env` locally).
+2. In the console, register a webhook per event and associate that provider
+   with each one. No trailing slash — the path is part of the signature.
+   - `CONNECTION_SYNCED` → `https://<APP_URL host>/api/powens/webhook/connection-synced`
+   - `CONNECTION_DELETED` → `https://<APP_URL host>/api/powens/webhook/connection-deleted`
+   Production host is the same one `APP_URL` uses (`konto.angelstreet.io`).
+   The Vercel rewrite already sends `/api/*` at that host to the serverless
+   function; there is no separate function to add.
+3. Leave webhook compression off (`webhooks.compression.enabled`). The
+   signature covers the raw body, and Konto refuses a compressed body.
+4. Webhooks are only sent for **permanent** Powens users. The bank callback
+   already exchanges a permanent token, so a connection made in the app
+   qualifies. Use the console's "test webhook" action after saving the secret.
+
+Optional env, both normally left unset:
+
+- `POWENS_WEBHOOK_PATH` — comma-separated paths to try in addition to the
+  request path, only if a proxy shows Konto a different path than the one
+  registered. A path is only accepted on the route with the same last segment,
+  so a sync signature cannot delete a connection.
+- `POWENS_WEBHOOK_TOLERANCE_SECONDS` — clock skew for `BI-Signature-Date`.
+  Raise it only if Powens retries reuse the original date and the calls arrive
+  late; the default assumes the date is minted per request, which is what the
+  docs describe.
+
 #### Duplicates after a reconnect
 
 A reconnect can make Powens re-issue account ids. Konto matches on

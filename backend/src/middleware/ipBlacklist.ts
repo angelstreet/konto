@@ -80,6 +80,12 @@ async function blacklistIp(ip: string, reason: string, durationHours: number | n
 }
 
 export async function ipBlacklistMiddleware(c: Context, next: Next) {
+  // A bad signature is a 401, and a first sync can be a burst. Either one
+  // would blacklist Powens and then drop the events that clear it.
+  if (c.req.path === '/api/powens/webhook' || c.req.path.startsWith('/api/powens/webhook/')) {
+    return next();
+  }
+
   const ip = getClientIp(c);
 
   // Skip for unknown/loopback

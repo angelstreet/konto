@@ -1,7 +1,9 @@
 import puppeteer, { type Browser, type Page } from 'puppeteer';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 const SCREENSHOT_DIR = path.resolve(import.meta.dirname, 'screenshots');
+mkdirSync(SCREENSHOT_DIR, { recursive: true });
 const BASE = process.env.TEST_WEB_BASE || 'http://localhost:3004/konto/';
 
 const VIEWPORTS = {

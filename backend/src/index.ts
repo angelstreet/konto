@@ -35,6 +35,7 @@ import incomeRoutes from './routes/income.js';
 import integrationRoutes from './routes/integration.js';
 import oauthAuthorizeRoutes from './routes/oauth-authorize.js';
 import oauthTokenRoutes from './routes/oauth-token.js';
+import powensWebhookRoutes from './routes/powensWebhook.js';
 
 // Lazy-load Bitcoin modules (contain WASM that breaks Vercel serverless)
 let bip32: any = null;
@@ -112,6 +113,10 @@ app.use('/api/oauth/*', async (c, next) => {
 // Runs on all state-changing requests (POST, PUT, PATCH, DELETE).
 // Skips webhook endpoints that receive cross-origin POSTs without an Origin.
 const CSRF_SKIP_PATHS = new Set(['/api/health', '/api/bank-callback', '/api/coinbase-callback']);
+
+function isPowensWebhookPath(path: string): boolean {
+  return path === '/api/powens/webhook' || path.startsWith('/api/powens/webhook/');
+}
 const CSRF_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 app.use('/*', async (c, next) => {
@@ -119,7 +124,8 @@ app.use('/*', async (c, next) => {
   if (!CSRF_METHODS.has(method)) return next();
 
   const reqPath = c.req.path;
-  if (CSRF_SKIP_PATHS.has(reqPath)) return next();
+  // Powens posts from its own servers. A foreign Origin must not 403 a signed call.
+  if (CSRF_SKIP_PATHS.has(reqPath) || isPowensWebhookPath(reqPath)) return next();
 
   const origin = c.req.header('Origin');
 
@@ -196,8 +202,14 @@ function createRateLimiter(maxRequests: number, windowMs: number, keyPrefix: str
   };
 }
 
-// General API rate limit: 100 requests/min per IP
-app.use('/api/*', createRateLimiter(100, 60_000, 'general'));
+// General API rate limit: 100 requests/min per IP.
+// Webhooks are authenticated by HMAC and Powens retries a non-2xx, so a burst
+// of sync events must not be turned into 429s.
+const generalRateLimit = createRateLimiter(100, 60_000, 'general');
+app.use('/api/*', async (c, next) => {
+  if (isPowensWebhookPath(c.req.path)) return next();
+  return generalRateLimit(c, next);
+});
 
 // Auth-related endpoints: 10 requests/min per IP (stricter — prevents brute force / token abuse)
 // Covers OAuth callbacks, connect URLs, and Clerk-authenticated write operations
@@ -250,6 +262,7 @@ app.use('/api/*', async (c, next) => {
   // Public endpoints that don't need auth
   const path = c.req.path;
   if (path === '/api/health' || path === '/api/bank-callback' || path === '/api/coinbase-callback' || path === '/api/preferences' || path === '/api/bank/webview') return next();
+  if (isPowensWebhookPath(path)) return next();
 
   // A reconnect link carrying its own single-use token authenticates itself —
   // it has to, because it is opened from a notification in a browser with no
@@ -322,9 +335,16 @@ app.use('/api/*', async (c, next) => {
   if (c.req.method !== 'GET') {
     // Invalidate cache for this user on any write operation
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method)) {
-      const uid = (c as any).clerkUserId || (c as any).apiKeyUserId || 'anon';
-      for (const [k] of _apiCache) {
-        if (k.startsWith(uid + ':')) _apiCache.delete(k);
+      // A webhook has no Konto user on the request, and the accounts list is
+      // cached per signed-in user. Drop the whole cache so the next read sees
+      // the new connection state.
+      if (isPowensWebhookPath(c.req.path)) {
+        _apiCache.clear();
+      } else {
+        const uid = (c as any).clerkUserId || (c as any).apiKeyUserId || 'anon';
+        for (const [k] of _apiCache) {
+          if (k.startsWith(uid + ':')) _apiCache.delete(k);
+        }
       }
     }
     return next();
@@ -385,6 +405,7 @@ app.route('', apiV1Routes);
 app.route('', loansRoutes);
 app.route('', fiscalRoutes);
 app.route('/api/income', incomeRoutes);
+app.route('', powensWebhookRoutes);
 
 // --- OAuth2 Server for ClawBox ---
 app.route('/api/oauth', oauthAuthorizeRoutes); // handles GET /api/oauth/authorize
