@@ -27,7 +27,7 @@ import {
   manualMonthlyAmount,
 } from '../services/assetCashflow.js';
 import { buildAssetCashflowSummary } from '../services/assetCashflowSummary.js';
-import { PROPERTY_COST_PATTERNS } from '../propertyCostPatterns.js';
+import { matchPropertyRoiCosts } from '../propertyRoiCosts.js';
 
 const router = new Hono();
 
@@ -1457,47 +1457,18 @@ router.get('/api/properties/roi', async (c) => {
     revenueByApt[aptId].bookingCount++;
   }
 
-  // Fetch bank transactions for cost matching
+  // Fetch bank transactions for cost matching (deduped read-side like /api/transactions)
   const txResult = await db.execute({
-    sql: `SELECT t.date, t.amount, t.label FROM transactions t
+    sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label, t.tx_hash FROM transactions t
           LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id
           WHERE t.date >= ? AND t.amount < 0 AND ba.user_id = ?`,
     args: [fromStr, userId]
   });
 
-  // Match costs to properties
-  type CostBucket = { total: number; byMonth: Record<string, number>; matched: { label: any; amount: number; date: string }[] };
-  const costsByApt: Record<number, CostBucket & { loanRepaid: CostBucket }> = {};
-  for (const apt of apartments) {
-    costsByApt[apt.id] = { total: 0, byMonth: {}, matched: [], loanRepaid: { total: 0, byMonth: {}, matched: [] } };
-  }
-
-  // A mortgage direct debit is the same euro as the instalment held in
-  // loan_details. Counting both charges the property twice, so these are kept
-  // apart and only added when no loan is attributed to the asset.
-  const LOAN_REPAYMENT = /echeance\s*(de\s*)?pret|remboursement\s*(de\s*)?pret/i;
-
-  for (const tx of txResult.rows as any[]) {
-    const label = (tx.label || '').toLowerCase();
-    for (const pattern of PROPERTY_COST_PATTERNS) {
-      if (pattern.patterns.some(p => label.includes(p))) {
-        const month = tx.date?.substring(0, 7);
-        const amount = Math.abs(tx.amount);
-        const bucket = costsByApt[pattern.apartmentId];
-        const entry = { label: tx.label, amount, date: tx.date.substring(0, 10) };
-        if (LOAN_REPAYMENT.test(tx.label || '')) {
-          bucket.loanRepaid.total += amount;
-          if (month) bucket.loanRepaid.byMonth[month] = (bucket.loanRepaid.byMonth[month] || 0) + amount;
-          bucket.loanRepaid.matched.push(entry);
-          break;
-        }
-        bucket.total += amount;
-        if (month) bucket.byMonth[month] = (bucket.byMonth[month] || 0) + amount;
-        bucket.matched.push(entry);
-        break;
-      }
-    }
-  }
+  // Match costs to properties. A mortgage direct debit is the same euro as the
+  // instalment held in loan_details. Counting both charges the property twice,
+  // so these are kept apart and only added when no loan is attributed to it.
+  const costsByApt = matchPropertyRoiCosts(txResult.rows as any[], apartments);
 
   // Calculate occupancy rate (nights booked / total possible nights)
   const totalDays = Math.round((now.getTime() - fromDate.getTime()) / 86400000);

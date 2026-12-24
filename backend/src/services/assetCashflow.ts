@@ -199,7 +199,9 @@ export function computeCostOfOwnership(
   };
 }
 
-export const LOAN_REPAYMENT_RE = /echeance\s*(de\s*)?pret|remboursement\s*(de\s*)?pret|echeance\s+credit/i;
+// Matches loan-repayment direct debits, including abbreviated bank wording
+// such as "ECH PRET CAP+IN ..." / "ECH. PRET ..." and accented spellings.
+export const LOAN_REPAYMENT_RE = /(?<![a-z0-9])(?:(?:[ée]ch[ée]ance|ech\.?)\s*(?:de\s*)?pr[eê]t|remboursement\s*(?:de\s*)?pr[eê]t|[ée]ch[ée]ance\s+cr[ée]dit)\b/i;
 
 /** True when a transaction is the bank trace of the asset's mortgage instalment. */
 export function isMortgageTransaction(
