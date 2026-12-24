@@ -1,0 +1,97 @@
+name: Bug report
+description: A defect in something Konto already does. Open this before a pull request.
+title: "fix: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open an issue before writing code. Unsolicited pull requests may be closed without review.
+
+        One issue per bug. The pull request that fixes it should be the only change in that PR and should contain a line `Closes #` with this issue's number.
+
+        Do not paste a real balance, account number, IBAN, or net worth. Invented figures are enough. Security vulnerabilities go to konto@angelstreet.io, not to a public issue (see SECURITY.md).
+
+        Repository labels are `ci`, `integration`, `feature`, `docs`, and `chore`. This form does not apply one, because a bug is not always the same label. Pick the closest below so a maintainer can apply it.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+      placeholder: The loans total counts an instalment field that MONEY.md says is not reliable.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the route (for example `/loans` or `/api/bank/accounts`) and whether you were in demo mode (`?demo=1` / `localStorage.konto_sandbox`).
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: What "fixed" means. Checkable statements, not a metric target.
+      placeholder: |
+        - [ ] Remaining term is computed from balance, rate, and monthly payment
+        - [ ] The loans page still renders when instalment counts are null
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: Links
+      description: Related issues, routes, docs, or commits. No secret URLs.
+    validations:
+      required: false
+  - type: dropdown
+    id: label
+    attributes:
+      label: Label
+      description: Closest existing label. A maintainer applies it.
+      options:
+        - ci
+        - integration
+        - feature
+        - docs
+        - chore
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where it shows up. This list matches the current app, not a wishlist.
+      options:
+        - Dashboard or net worth
+        - Accounts, Powens, or manual balances
+        - Transactions or categories
+        - Companies
+        - Assets or DVF estimation
+        - Loans
+        - Crypto, stocks, or funds
+        - Budget, analytics, or trends
+        - Income or tax
+        - Property (ROI, simulator, sell or hold)
+        - Invoices or Google Drive
+        - Banking score or ranking
+        - Demo / sandbox mode
+        - Auth, settings, or API keys
+        - ClawBox / integration API
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Required for a UI bug. CONTRIBUTING asks for them. Redact amounts if they are real.
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Local dev or deployed, browser, and whether Clerk is enabled. No secrets, tokens, or `.env` values.
+    validations:
+      required: false
