@@ -48,6 +48,8 @@ export default defineConfig({
         target: 'http://localhost:5004',
         rewrite: (path) => path.replace(new RegExp(`^${basePath.replace(/\/$/, '')}`), ''),
       },
+      // Tests and same-origin clients call /api directly (the Vercel path).
+      '/api': { target: 'http://localhost:5004' },
     },
   },
 });

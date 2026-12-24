@@ -106,7 +106,7 @@ DB_ENCRYPTION_KEY=<generate with openssl rand -hex 32>
 |-------------|----------------|---------|
 | Powens | `POWENS_CLIENT_ID`, `POWENS_CLIENT_SECRET`, `POWENS_DOMAIN` | Bank account sync |
 | Clerk | `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY` | Production auth |
-| Coinbase | `COINBASE_CLIENT_ID`, `COINBASE_CLIENT_SECRET` | Coinbase portfolio |
+| Coinbase | `COINBASE_CLIENT_ID`, `COINBASE_CLIENT_SECRET`, `COINBASE_REDIRECT_URI` | Coinbase portfolio |
 | Google Drive | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Invoice import |
 | Smoobu | `SMOOBU_API_KEY` | Property management sync |
 | Pappers | `PAPPERS_API_TOKEN` | French company lookup |
