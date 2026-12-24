@@ -67,6 +67,10 @@ export default function Assets() {
   const [cashflow, setCashflow] = useState<any | null>(null);
   const [cashflowLoading, setCashflowLoading] = useState(false);
   const [cashflowError, setCashflowError] = useState<string | null>(null);
+  const [summaryAssetType, setSummaryAssetType] = useState<'real_estate' | 'all'>('real_estate');
+  const [summary, setSummary] = useState<any | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{ message: string; onConfirm: () => void } | null>(null);
   const [form, setForm] = useState({
     type: 'real_estate', name: '', purchase_price: '', notary_fees: '', travaux: '', purchase_date: '',
@@ -140,6 +144,32 @@ export default function Assets() {
       });
     return () => controller.abort();
   }, [expandedId, cashflowPeriod, authFetch, t]);
+
+  // Portfolio-level cashflow summary (Personal / Pro / All), synced with the
+  // same period selector as the per-asset view.
+  useEffect(() => {
+    const controller = new AbortController();
+    setSummaryLoading(true);
+    setSummaryError(null);
+    authFetch(`${API}/assets/cashflow/summary?period=${cashflowPeriod}&asset_type=${summaryAssetType}`, { signal: controller.signal })
+      .then(r => {
+        if (!r.ok) throw new Error(`API ${r.status}`);
+        return r.json();
+      })
+      .then(d => {
+        if (!controller.signal.aborted) setSummary(d);
+      })
+      .catch((err: any) => {
+        if (!controller.signal.aborted && err?.name !== 'AbortError') {
+          setSummaryError(t('asset_summary_error', 'Could not load portfolio cashflow'));
+          setSummary(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSummaryLoading(false);
+      });
+    return () => controller.abort();
+  }, [cashflowPeriod, summaryAssetType, authFetch, t]);
 
   const loanAccounts = accounts.filter(a => a.type === 'loan');
 
@@ -349,6 +379,121 @@ export default function Assets() {
           </span>
         </div>
       )}
+
+      {/* Global portfolio cashflow summary — Personal / Pro / All */}
+      <div className="bg-surface rounded-xl border border-border p-3.5 mb-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+            {summaryAssetType === 'real_estate'
+              ? t('asset_summary_title', 'Global real estate: income vs loans & spending')
+              : t('asset_summary_title_all', 'Global assets: income vs loans & spending')}
+          </h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex gap-1 text-[11px]">
+              <button
+                onClick={() => setSummaryAssetType('real_estate')}
+                className={`px-2 py-0.5 rounded-md border transition-colors ${
+                  summaryAssetType === 'real_estate'
+                    ? 'bg-accent-500/20 border-accent-500/50 text-accent-400'
+                    : 'border-border text-muted hover:text-white'
+                }`}
+              >
+                {t('asset_summary_real_estate', 'Real estate')}
+              </button>
+              <button
+                onClick={() => setSummaryAssetType('all')}
+                className={`px-2 py-0.5 rounded-md border transition-colors ${
+                  summaryAssetType === 'all'
+                    ? 'bg-accent-500/20 border-accent-500/50 text-accent-400'
+                    : 'border-border text-muted hover:text-white'
+                }`}
+              >
+                {t('asset_summary_all_assets', 'All assets')}
+              </button>
+            </div>
+            <div className="flex gap-1 text-[11px]">
+              {(['12m', 'ytd', 'all'] as const).map(p => (
+                <button
+                  key={p}
+                  onClick={() => setCashflowPeriod(p)}
+                  className={`px-2 py-0.5 rounded-md border transition-colors ${
+                    cashflowPeriod === p
+                      ? 'bg-accent-500/20 border-accent-500/50 text-accent-400'
+                      : 'border-border text-muted hover:text-white'
+                  }`}
+                >
+                  {p === '12m' ? t('period_12m', '12 months') : p === 'ytd' ? t('period_ytd', 'YTD') : t('period_all', 'All')}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {summaryLoading ? (
+          <p className="text-xs text-muted">{t('asset_summary_loading', 'Loading portfolio cashflow...')}</p>
+        ) : summaryError ? (
+          <p className="text-xs text-red-400">{summaryError}</p>
+        ) : summary && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {([
+              { key: 'personal', labelKey: 'asset_summary_personal', fallback: 'Personal' },
+              { key: 'professional', labelKey: 'asset_summary_professional', fallback: 'Pro' },
+              { key: 'all', labelKey: 'asset_summary_all', fallback: 'All' },
+            ] as const).map(({ key, labelKey, fallback }) => {
+              const b = summary[key];
+              if (!b) return null;
+              const highlighted = (key === 'personal' && scope === 'personal') || (key === 'professional' && scope === 'pro');
+              const net = Number(b.net_cashflow) || 0;
+              const roiPct = b.actual_roi_pct;
+              return (
+                <div
+                  key={key}
+                  className={`rounded-lg border p-3 ${
+                    highlighted ? 'border-accent-500 ring-1 ring-accent-500/40 bg-accent-500/5' : 'border-border bg-black/20'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <p className="text-xs font-semibold text-white">{t(labelKey, fallback)}</p>
+                    <span className="text-[10px] text-muted whitespace-nowrap">
+                      {b.asset_count} · {f(b.total_valuation)}
+                    </span>
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted">{t('asset_summary_income', 'Income')}</span>
+                      <span className="text-green-400 font-medium">{f(b.actual_inflows)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted">{t('asset_summary_loans', 'Loans')}</span>
+                      <span className="text-red-400">{f(b.loan_outflows)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted">{t('asset_summary_other_spending', 'Other spending')}</span>
+                      <span className="text-red-400">{f(b.other_outflows)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 pt-1 border-t border-border/50">
+                      <span className="text-muted">{t('asset_summary_net_cashflow', 'Net cashflow')}</span>
+                      <span className={`font-semibold ${net >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                        {net >= 0 ? '+' : ''}{f(net)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted">{t('asset_summary_roi', 'ROI')}</span>
+                      {roiPct != null ? (
+                        <span className={`font-semibold ${Number(roiPct) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                          {Number(roiPct) >= 0 ? '+' : ''}{Number(roiPct).toFixed(2)}%
+                        </span>
+                      ) : (
+                        <span className="text-muted">—</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Mobile: Filter dropdown panel (toggled from header button) */}
       <div className="md:hidden mb-3">
