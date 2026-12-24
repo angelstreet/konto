@@ -6,6 +6,7 @@ import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'rec
 import { ArrowLeft, GraduationCap, Upload, ChevronDown, Loader2 } from 'lucide-react';
 import { useApi, useAuthFetch } from '../useApi';
 import { usePreferences } from '../PreferencesContext';
+import { formatAmount } from '../lib/money';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import AlertDialog from '../components/AlertDialog';
 
@@ -310,7 +311,7 @@ export default function LoanDetail() {
                             <div>
                               <p className="text-[10px] text-muted uppercase">Estimation marché (DVF)</p>
                               <p className="text-accent-400 font-semibold">{fc(asset.estimated_value)}</p>
-                              {asset.estimated_price_m2 && <p className="text-[10px] text-muted">{asset.estimated_price_m2.toLocaleString('fr-FR')} €/m²</p>}
+                              {asset.estimated_price_m2 && <p className="text-[10px] text-muted">{formatAmount(asset.estimated_price_m2, {}, 'fr-FR')} €/m²</p>}
                             </div>
                             <div className="text-right">
                               <p className="text-[10px] text-muted uppercase">Votre estimation</p>

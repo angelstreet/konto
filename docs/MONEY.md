@@ -171,3 +171,13 @@ balance at a future date from the instalment counts.
 
 An instalment too small to cover the interest never amortises: guard for it
 rather than looping forever.
+
+## Display precision
+
+Every amount the UI shows is capped at **two digits after the decimal comma**,
+whatever currency or page. Use `formatAmount()` / `formatCurrencyAmount()` from
+[`frontend/src/lib/money.ts`](../frontend/src/lib/money.ts) instead of calling
+`Intl.NumberFormat` or `toLocaleString` directly: they preserve the chosen
+currency and locale but never allow `maximumFractionDigits` above 2, so a raw
+value like `1234.56789` renders as `1.234,57`. `formatCurrencyRounded` remains
+available for whole-unit views such as the Synthèse charts.

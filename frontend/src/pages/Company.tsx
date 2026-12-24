@@ -8,6 +8,7 @@ import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import DriveFolderPickerModal from '../components/DriveFolderPickerModal';
 import { usePreferences } from '../PreferencesContext';
+import { formatAmount } from '../lib/money';
 
 interface Company {
   id: number;
@@ -481,7 +482,7 @@ export default function CompanyPage() {
                       { label: 'Numéro TVA', value: info.tva_number, mono: true },
                       { label: 'Numéro RCS', value: info.rcs },
                       { label: 'Forme juridique', value: info.legal_form || sc.legal_form },
-                      { label: 'Capital social', value: info.capital_social ? `${new Intl.NumberFormat('de-DE').format(info.capital_social)} €` : null, accent: true },
+                      { label: 'Capital social', value: info.capital_social ? `${formatAmount(info.capital_social)} €` : null, accent: true },
                       { label: 'Date de création', value: info.date_creation || sc.date_creation },
                       { label: 'Adresse', value: info.address || sc.address, full: true },
                       { label: 'Code postal', value: info.postal_code || sc.code_postal },
@@ -658,7 +659,7 @@ export default function CompanyPage() {
                             { label: 'TVA', value: viewingCache[c.id].tva_number, mono: true },
                             { label: 'RCS', value: viewingCache[c.id].rcs },
                             { label: t('legal_form'), value: viewingCache[c.id].legal_form || c.legal_form },
-                            { label: t('capital'), value: viewingCache[c.id].capital_social ? `${new Intl.NumberFormat('de-DE').format(viewingCache[c.id].capital_social)} €` : null, accent: true },
+                            { label: t('capital'), value: viewingCache[c.id].capital_social ? `${formatAmount(viewingCache[c.id].capital_social)} €` : null, accent: true },
                             { label: 'Date', value: viewingCache[c.id].date_creation },
                             { label: t('address'), value: viewingCache[c.id].address || c.address, full: true },
                             { label: 'Code NAF', value: viewingCache[c.id].naf_code || c.naf_code },

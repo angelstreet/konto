@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import { API } from './config';
+import { formatCurrencyAmount } from './lib/money';
 
 export interface UserPreferences {
   onboarded: number;
@@ -26,8 +27,8 @@ const PreferencesContext = createContext<PreferencesContextType>({
   loading: true,
   refresh: () => {},
   update: async () => {},
-  formatCurrency: (n) => `€${n.toFixed(2)}`,
-  formatCurrencyRounded: (n) => `€${Math.round(n)}`,
+  formatCurrency: (n) => formatCurrencyAmount(n, 'EUR'),
+  formatCurrencyRounded: (n) => formatCurrencyAmount(n, 'EUR', { maximumFractionDigits: 0 }),
   convertToDisplay: (n) => n,
 });
 
@@ -144,15 +145,13 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const formatCurrency = useCallback((amount: number, fromCurrency?: string) => {
     const displayCur = prefs?.display_currency || 'EUR';
     const converted = convertToDisplay(amount, fromCurrency);
-    return new Intl.NumberFormat('de-DE', { style: 'currency', currency: displayCur }).format(converted);
+    return formatCurrencyAmount(converted, displayCur);
   }, [prefs?.display_currency, convertToDisplay]);
 
   const formatCurrencyRounded = useCallback((amount: number, fromCurrency?: string) => {
     const displayCur = prefs?.display_currency || 'EUR';
     const converted = convertToDisplay(amount, fromCurrency);
-    return new Intl.NumberFormat('de-DE', {
-      style: 'currency', currency: displayCur, maximumFractionDigits: 0,
-    }).format(converted);
+    return formatCurrencyAmount(converted, displayCur, { maximumFractionDigits: 0 });
   }, [prefs?.display_currency, convertToDisplay]);
 
   return (

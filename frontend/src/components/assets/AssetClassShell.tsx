@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { ChevronDown } from 'lucide-react';
 import { usePreferences } from '../../PreferencesContext';
+import { formatAmount } from '../../lib/money';
 
 type AccountRow = {
   id: number;
@@ -450,7 +451,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                                     </div>
                                     <div className="text-right flex-shrink-0">
                                       {(a.balance_native ?? 0) > 0 && <span className="text-sm font-medium">{fmtCurrency(a.balance_native!)}</span>}
-                                      <span className="text-[10px] text-muted ml-1">{Number(a.balance || 0).toLocaleString('de-DE', { maximumFractionDigits: 6 })} {a.currency}</span>
+                                      <span className="text-[10px] text-muted ml-1">{formatAmount(Number(a.balance || 0))} {a.currency}</span>
                                     </div>
                                   </div>
                                 );
@@ -492,7 +493,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                                 {g.positions.map((p) => (
                                   <tr key={p.id} className="border-b border-border/30">
                                     <td className="px-4 py-2">{p.label}</td>
-                                    <td className="px-4 py-2 text-right">{(p.quantity || 0).toLocaleString('de-DE', { maximumFractionDigits: 6 })}</td>
+                                    <td className="px-4 py-2 text-right">{formatAmount(p.quantity || 0)}</td>
                                     <td className="px-4 py-2 text-right">{fmtCurrency(Number(p.unit_price || 0))}</td>
                                     <td className="px-4 py-2 text-right">{fmtCurrency(Number(p.unit_value || 0))}</td>
                                     <td className="px-4 py-2 text-right">{fmtCurrency(Number(p.valuation || 0))}</td>
@@ -514,7 +515,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                                 </div>
                                 <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-2 text-xs">
                                   <div className="text-muted">Qté</div>
-                                  <div className="text-right">{(p.quantity || 0).toLocaleString('de-DE', { maximumFractionDigits: 6 })}</div>
+                                  <div className="text-right">{formatAmount(p.quantity || 0)}</div>
                                   <div className="text-muted">Valeur</div>
                                   <div className="text-right">{fmtCurrency(Number(p.valuation || 0))}</div>
                                   <div className="text-muted">PRU / Actuel</div>

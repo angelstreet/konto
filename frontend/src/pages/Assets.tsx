@@ -12,6 +12,7 @@ import { lazy, Suspense } from 'react';
 const AssetMap = lazy(() => import('../components/AssetMap'));
 import ScopeSelect from '../components/ScopeSelect';
 import { usePreferences } from '../PreferencesContext';
+import { formatAmount } from '../lib/money';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { useFilter } from '../FilterContext';
 import { useApi, useAuthFetch, invalidateApi } from '../useApi';
@@ -439,7 +440,7 @@ export default function Assets() {
                         <div>
                           <p className="text-xs text-muted">Estimation DVF (prix du marché)</p>
                           <p className="text-lg font-bold text-accent-400">{fmt(form.estimated_value!)}</p>
-                          <p className="text-xs text-muted">{form.estimated_price_m2?.toLocaleString('fr-FR')} €/m²</p>
+                          <p className="text-xs text-muted">{form.estimated_price_m2 != null ? formatAmount(form.estimated_price_m2, {}, 'fr-FR') : ''} €/m²</p>
                         </div>
                         <div className="text-right">
                           <p className="text-xs text-muted">Votre estimation</p>
@@ -747,7 +748,7 @@ export default function Assets() {
                           <div>
                             <p className="text-[10px] text-muted uppercase">Estimation marché (DVF)</p>
                             <p className="text-accent-400 font-semibold">{f(a.estimated_value)}</p>
-                            {a.estimated_price_m2 && <p className="text-[10px] text-muted">{a.estimated_price_m2.toLocaleString('fr-FR')} €/m²</p>}
+                            {a.estimated_price_m2 && <p className="text-[10px] text-muted">{formatAmount(a.estimated_price_m2, {}, 'fr-FR')} €/m²</p>}
                           </div>
                           <div className="text-right">
                             <p className="text-[10px] text-muted uppercase">Votre estimation</p>

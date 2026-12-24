@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApi, useAuthFetch } from '../useApi';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { usePreferences } from '../PreferencesContext';
+import { formatAmount } from '../lib/money';
 
 interface IncomeEntry {
   id: number;
@@ -998,8 +999,8 @@ export default function Income() {
             <div className="space-y-3 mb-6">
               <div className="flex justify-between"><span className="text-muted">{t('year')}</span><span className="font-medium">{swissResult.year}</span></div>
               <div className="flex justify-between"><span className="text-muted">{t('employer')}</span><span className="font-medium">{swissResult.employer}</span></div>
-              <div className="flex justify-between"><span className="text-muted">{t('gross')} (CHF)</span><span className="font-medium font-mono">{swissResult.grossCHF.toLocaleString('fr-CH')}</span></div>
-              <div className="flex justify-between"><span className="text-muted">{t('net')} (CHF)</span><span className="font-medium font-mono">{swissResult.netCHF.toLocaleString('fr-CH')}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('gross')} (CHF)</span><span className="font-medium font-mono">{formatAmount(swissResult.grossCHF, {}, 'fr-CH')}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('net')} (CHF)</span><span className="font-medium font-mono">{formatAmount(swissResult.netCHF, {}, 'fr-CH')}</span></div>
             </div>
             <div className="flex gap-3">
               <button onClick={() => setSwissResult(null)} className="flex-1 px-4 py-2 border border-border rounded-lg hover:bg-surface-hover">{t('cancel')}</button>

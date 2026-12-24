@@ -4,6 +4,7 @@ import { useAuthFetch } from '../useApi';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { formatAmount } from '../lib/money';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
 function fmt(v: number) {
@@ -318,7 +319,7 @@ export default function SimulateurImmo() {
 <table>
 ${bankerCriteria.map(c => `  <tr><td>${c.label}</td><td style="color:${c.ok === 'green' ? '#059669' : c.ok === 'amber' ? '#d97706' : '#dc2626'}">${c.value} ${c.ok === 'green' ? '✓' : c.ok === 'amber' ? '⚠' : '✗'}</td></tr>`).join('\n')}
 </table>
-${dvfEstimate ? `<p style="font-size:12px;color:#888">Estimation DVF: ${dvfEstimate.pricePerM2.toLocaleString('fr-FR')} €/m² (${dvfEstimate.comparables} ventes comparables)</p>` : ''}
+${dvfEstimate ? `<p style="font-size:12px;color:#888">Estimation DVF: ${formatAmount(dvfEstimate.pricePerM2, {}, 'fr-FR')} €/m² (${dvfEstimate.comparables} ventes comparables)</p>` : ''}
 ${rentEstimate ? `<p style="font-size:12px;color:#888">Loyer estimé: ${fmt(rentEstimate.estimated_rent)}/mois (${fmt(rentEstimate.range.low)} – ${fmt(rentEstimate.range.high)})</p>` : ''}
 
 <div class="footer">Document généré par Konto — à titre indicatif uniquement</div>
@@ -456,7 +457,7 @@ ${rentEstimate ? `<p style="font-size:12px;color:#888">Loyer estimé: ${fmt(rent
           </div>
           {dvfEstimate && (
             <div className="text-xs text-muted">
-              DVF: {dvfEstimate.pricePerM2.toLocaleString('fr-FR')} €/m² ({dvfEstimate.comparables} ventes)
+              DVF: {formatAmount(dvfEstimate.pricePerM2, {}, 'fr-FR')} €/m² ({dvfEstimate.comparables} ventes)
               {dvfEstimate.range && <> · {fmt(dvfEstimate.range.low)} – {fmt(dvfEstimate.range.high)}</>}
             </div>
           )}

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Upload, FileText, Check, AlertTriangle } from 'lucide-react';
 import { API } from '../config';
 import { useAuthFetch } from '../useApi';
+import { formatCurrencyAmount } from '../lib/money';
 
 interface CsvRow {
   date: string;       // YYYY-MM-DD
@@ -220,7 +221,7 @@ export default function Import() {
     };
   }, [csvRows]);
 
-  const fmt = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n);
+  const fmt = (n: number) => formatCurrencyAmount(n, 'EUR');
 
   return (
     <div>

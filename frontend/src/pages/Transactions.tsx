@@ -8,6 +8,7 @@ import EyeToggle from '../components/EyeToggle';
 import ScopeSelect from '../components/ScopeSelect';
 import { useAuth } from '@clerk/clerk-react';
 import { usePreferences } from '../PreferencesContext';
+import { formatAmount as formatMoneyAmount } from '../lib/money';
 const clerkEnabledTx = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 interface Transaction {
@@ -279,8 +280,7 @@ export default function Transactions() {
   const formatAmount = (n: number, currency?: string | null): React.ReactNode => {
     let formatted: string;
     if (currency && cryptoCurrencies.has(currency)) {
-      const decimals = currency === 'BTC' ? 8 : 6;
-      formatted = `${new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: decimals }).format(n)} ${currency}`;
+      formatted = `${formatMoneyAmount(n, { minimumFractionDigits: 2 })} ${currency}`;
     } else {
       // Converts from the account's own currency, not just EUR.
       formatted = fmtCur(n, currency || 'EUR');

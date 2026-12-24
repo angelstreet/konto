@@ -7,6 +7,7 @@ import { useFilter } from '../FilterContext';
 import ScopeSelect from '../components/ScopeSelect';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { usePreferences } from '../PreferencesContext';
+import { formatAmount, formatCurrencyAmount } from '../lib/money';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import { useAuth } from '@clerk/clerk-react';
@@ -477,10 +478,10 @@ export default function Accounts() {
   const formatBalance = (n: number, currency?: string | null) => {
     const cur = currency || 'EUR';
     try {
-      return new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur }).format(n);
+      return formatCurrencyAmount(n, cur);
     } catch {
       // Non-ISO currency (crypto tokens like ARKM, POL, etc.)
-      return `${n.toLocaleString('de-DE', { maximumFractionDigits: 8 })} ${cur}`;
+      return `${formatAmount(n)} ${cur}`;
     }
   };
 
@@ -663,7 +664,7 @@ export default function Accounts() {
     return { count: csvRows.length, income: Math.round(income * 100) / 100, expenses: Math.round(expenses * 100) / 100, from: dates[0], to: dates[dates.length - 1] };
   }, [csvRows]);
 
-  const fmtCsv = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n);
+  const fmtCsv = (n: number) => formatCurrencyAmount(n, 'EUR');
 
   const allAccounts = accounts || [];
   const uniqueBanks = [...new Set(allAccounts.map(a => a.bank_name).filter(Boolean))] as string[];
