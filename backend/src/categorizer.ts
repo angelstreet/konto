@@ -123,6 +123,7 @@ export const SYSTEM_RULES: SystemRule[] = [
 export interface RuleContext {
   override?: string | null;
   userRules?: Array<{
+    id?: number;
     pattern: string;
     match_type?: string;
     matchType?: string;
@@ -130,6 +131,7 @@ export interface RuleContext {
     scope?: string | null;
     priority?: number | null;
     source?: string | null;
+    asset_id?: number | null;
   }>;
   counterpartyDefault?: string | null;
   usage?: string | null;
@@ -215,6 +217,35 @@ export function fallbackCategory(label: string | null | undefined): string {
   return UNCATEGORIZED_CATEGORY;
 }
 
+function activeUserRules(ctx: RuleContext) {
+  return (ctx.userRules || [])
+    .filter((r) => r && r.category && r.pattern && (r.source ? r.source !== 'system' : true))
+    .filter((r) => scopeMatches(r.scope, ctx.usage))
+    .sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0));
+}
+
+/**
+ * First user rule that matches the label (same order the category engine uses).
+ * `requireAsset` ignores rules that carry no asset link, so asset resolution can
+ * find the asset-bearing rule without being shadowed by a plain category rule.
+ */
+export function findMatchingUserRule(
+  label: string | null | undefined,
+  ctx: RuleContext = {},
+  opts: { requireAsset?: boolean } = {},
+) {
+  const rawUpper = String(label || '').toUpperCase();
+  const normalizedText = normalizeText(label || '');
+  const normalized = normalizeLabel(label || '');
+  const normKey = normalized.key;
+  const normFull = normalized.counterpartyKey;
+  for (const rule of activeUserRules(ctx)) {
+    if (opts.requireAsset && rule.asset_id == null) continue;
+    if (userRuleMatches(rule, rawUpper, normalizedText, normKey, normFull)) return rule;
+  }
+  return null;
+}
+
 /**
  * Priority rule engine:
  * transaction override -> user category rules -> counterparty default ->
@@ -226,20 +257,9 @@ export function classifyTransaction(label: string | null | undefined, ctx: RuleC
     return { category: override, ...categoryMeta(override), source: 'override' };
   }
 
-  const rawUpper = String(label || '').toUpperCase();
-  const normalizedText = normalizeText(label || '');
-  const normalized = normalizeLabel(label || '');
-  const normKey = normalized.key;
-  const normFull = normalized.counterpartyKey;
-
-  const userRules = (ctx.userRules || [])
-    .filter((r) => r && r.category && r.pattern && (r.source ? r.source !== 'system' : true))
-    .filter((r) => scopeMatches(r.scope, ctx.usage))
-    .sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0));
-  for (const rule of userRules) {
-    if (userRuleMatches(rule, rawUpper, normalizedText, normKey, normFull)) {
-      return { category: rule.category, ...categoryMeta(rule.category), source: 'user_rule' };
-    }
+  const matchedRule = findMatchingUserRule(label, ctx);
+  if (matchedRule) {
+    return { category: matchedRule.category, ...categoryMeta(matchedRule.category), source: 'user_rule' };
   }
 
   const cpDefault = ctx.counterpartyDefault?.trim();

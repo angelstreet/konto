@@ -990,6 +990,37 @@ export async function migrateDatabase() {
       ON transactions(bank_account_id, counterparty_key)
   `);
 
+  // --- Asset ROI linking (issue #18) ---
+  // A transaction, a recurring series or a user category rule can point at an
+  // asset. All three are nullable and additive: existing rows stay untouched.
+  try {
+    await db.execute("SELECT asset_id FROM transactions LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE transactions ADD COLUMN asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL");
+  }
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_transactions_asset
+      ON transactions(asset_id)
+  `);
+  try {
+    await db.execute("SELECT asset_id FROM recurring_series LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE recurring_series ADD COLUMN asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL");
+  }
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_recurring_series_asset
+      ON recurring_series(asset_id)
+  `);
+  try {
+    await db.execute("SELECT asset_id FROM category_rules LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE category_rules ADD COLUMN asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL");
+  }
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_category_rules_asset
+      ON category_rules(asset_id)
+  `);
+
   // Seed system category rules for users that do not have them yet.
   const missingSystemUsers = await db.execute(`
     SELECT id FROM users

@@ -4,6 +4,7 @@ import { dedupeTransactions } from './dedupe.js';
 import {
   SYSTEM_RULES,
   classifyTransaction,
+  findMatchingUserRule,
   categoryMeta,
   UNCATEGORIZED_CATEGORY,
 } from './categorizer.js';
@@ -25,6 +26,7 @@ export interface CategoryRuleRow {
   scope: string;
   priority: number;
   source: string;
+  asset_id?: number | null;
   created_at?: string;
 }
 
@@ -166,7 +168,82 @@ export interface ClassifiedTransactionRow {
   is_recurring?: boolean;
   recurring_id?: number | null;
   recurring_cadence?: string | null;
+  /** Resolved via: explicit tx link → matching user rule → recurring series. */
+  asset_id?: number | null;
+  asset_name?: string | null;
+  asset_source?: 'direct' | 'rule' | 'series' | null;
   [key: string]: any;
+}
+
+export interface AssetResolutionContext {
+  assetNames: Map<number, string>;
+  /** `${bank_account_id}|${counterparty_key}` → asset_id, for linked series. */
+  seriesAssets: Map<string, number>;
+}
+
+export async function loadAssetResolutionContext(userId: number): Promise<AssetResolutionContext> {
+  const [assetsRes, seriesRes] = await Promise.all([
+    db.execute({ sql: 'SELECT id, name FROM assets WHERE user_id = ?', args: [userId] }),
+    db.execute({
+      sql: `SELECT rs.bank_account_id, rs.asset_id, c.normalized_key
+            FROM recurring_series rs
+            JOIN counterparties c ON c.id = rs.counterparty_id
+            WHERE rs.user_id = ? AND rs.asset_id IS NOT NULL`,
+      args: [userId],
+    }),
+  ]);
+  const assetNames = new Map<number, string>();
+  for (const row of assetsRes.rows as any[]) {
+    assetNames.set(Number(row.id), String(row.name || ''));
+  }
+  const seriesAssets = new Map<string, number>();
+  for (const row of seriesRes.rows as any[]) {
+    seriesAssets.set(`${row.bank_account_id}|${row.normalized_key}`, Number(row.asset_id));
+  }
+  return { assetNames, seriesAssets };
+}
+
+/** Explicit tx asset → matching user rule asset → recurring series asset. */
+export function resolveTransactionAsset(
+  row: {
+    asset_id?: number | null;
+    label?: string | null;
+    counterparty_key?: string | null;
+    bank_account_id?: number | string;
+    account_usage?: string | null;
+    usage?: string | null;
+  },
+  ctx: ClassificationContext,
+  resolution: AssetResolutionContext,
+): { asset_id: number | null; asset_name: string | null; asset_source: 'direct' | 'rule' | 'series' | null } {
+  let assetId: number | null = row.asset_id != null ? Number(row.asset_id) : null;
+  let source: 'direct' | 'rule' | 'series' | null = assetId != null ? 'direct' : null;
+
+  if (assetId == null) {
+    const usage = row.account_usage || row.usage || null;
+    const rule = findMatchingUserRule(row.label || '', { userRules: ctx.rules, usage }, { requireAsset: true });
+    if (rule && rule.asset_id != null) {
+      assetId = Number(rule.asset_id);
+      source = 'rule';
+    }
+  }
+  if (assetId == null) {
+    const ck = row.counterparty_key || normalizeLabel(row.label || '').counterpartyKey;
+    const seriesAsset = resolution.seriesAssets.get(`${row.bank_account_id}|${ck}`);
+    if (seriesAsset != null) {
+      assetId = seriesAsset;
+      source = 'series';
+    }
+  }
+  if (assetId != null && !resolution.assetNames.has(assetId)) {
+    // Asset deleted, or owned by someone else: never expose it.
+    return { asset_id: null, asset_name: null, asset_source: null };
+  }
+  return {
+    asset_id: assetId,
+    asset_name: assetId != null ? resolution.assetNames.get(assetId) || null : null,
+    asset_source: source,
+  };
 }
 
 /**
@@ -181,7 +258,7 @@ export async function fetchClassifiedTransactions(
   const { where, params } = buildTransactionWhere(userId, q);
   const rows = await db.execute({
     sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label, t.category,
-                 t.category_override, t.counterparty_key, t.tx_hash, t.created_at,
+                 t.category_override, t.counterparty_key, t.asset_id, t.tx_hash, t.created_at,
                  ba.name as account_name, ba.custom_name as account_custom_name,
                  ba.currency as account_currency, ba.usage as account_usage,
                  ba.company_id as company_id
@@ -194,9 +271,11 @@ export async function fetchClassifiedTransactions(
     : dedupeTransactions(rows.rows as any[]);
   if (opts.classify === false) return deduped as ClassifiedTransactionRow[];
   const ctx = await loadClassificationContext(userId);
+  const resolution = await loadAssetResolutionContext(userId);
   return deduped.map((row) => {
     const cls = classifyDbRow(row, ctx);
-    return { ...row, ...cls } as ClassifiedTransactionRow;
+    const asset = resolveTransactionAsset({ ...row, counterparty_key: row.counterparty_key || cls.counterparty_key }, ctx, resolution);
+    return { ...row, ...cls, ...asset } as ClassifiedTransactionRow;
   });
 }
 
@@ -262,6 +341,8 @@ export interface RecurringSeriesResponse {
   next_expected: string | null;
   status: string;
   user_confirmed: boolean;
+  asset_id: number | null;
+  asset_name: string | null;
   category: string;
   icon: string;
   color: string;
@@ -279,10 +360,12 @@ async function fetchRecurringRows(userId: number, scope: 'personal' | 'professio
   if (scope) { where += ' AND rs.usage = ?'; params.push(scope); }
   const result = await db.execute({
     sql: `SELECT rs.*, c.normalized_key, c.display_name, c.kind,
-                 ba.name as account_name, ba.custom_name as account_custom_name
+                 ba.name as account_name, ba.custom_name as account_custom_name,
+                 a.name as asset_name
           FROM recurring_series rs
           LEFT JOIN counterparties c ON c.id = rs.counterparty_id
           LEFT JOIN bank_accounts ba ON ba.id = rs.bank_account_id
+          LEFT JOIN assets a ON a.id = rs.asset_id AND a.user_id = rs.user_id
           WHERE ${where}
           ORDER BY rs.expected_amount DESC, rs.id ASC`,
     args: params,
@@ -310,6 +393,8 @@ async function fetchRecurringRows(userId: number, scope: 'personal' | 'professio
       next_expected: nextExpected,
       status: row.status || 'active',
       user_confirmed: !!row.user_confirmed,
+      asset_id: row.asset_id != null ? Number(row.asset_id) : null,
+      asset_name: row.asset_name ?? null,
       category: row.category || 'autre',
       icon: meta.icon,
       color: meta.color,
@@ -570,11 +655,14 @@ export async function upsertUserRule(
     category: string;
     scope?: string;
     priority?: number;
+    asset_id?: number | null;
   },
 ): Promise<CategoryRuleRow> {
   const matchType = (input.match_type || 'contains').toLowerCase();
   const scope = input.scope || 'all';
   const priority = Number.isFinite(Number(input.priority)) ? Number(input.priority) : 100;
+  const hasAsset = input.asset_id !== undefined;
+  const assetId = hasAsset && input.asset_id !== null ? Number(input.asset_id) : null;
   const existing = await db.execute({
     sql: `SELECT * FROM category_rules
           WHERE user_id = ? AND pattern = ? AND match_type = ? AND scope = ? AND source = 'user'`,
@@ -582,17 +670,24 @@ export async function upsertUserRule(
   });
   if (existing.rows.length > 0) {
     const id = Number((existing.rows[0] as any).id);
-    await db.execute({
-      sql: 'UPDATE category_rules SET category = ?, priority = ? WHERE id = ?',
-      args: [input.category, priority, id],
-    });
+    if (hasAsset) {
+      await db.execute({
+        sql: 'UPDATE category_rules SET category = ?, priority = ?, asset_id = ? WHERE id = ?',
+        args: [input.category, priority, assetId, id],
+      });
+    } else {
+      await db.execute({
+        sql: 'UPDATE category_rules SET category = ?, priority = ? WHERE id = ?',
+        args: [input.category, priority, id],
+      });
+    }
     const updated = await db.execute({ sql: 'SELECT * FROM category_rules WHERE id = ?', args: [id] });
     return updated.rows[0] as any as CategoryRuleRow;
   }
   const ins = await db.execute({
-    sql: `INSERT INTO category_rules (user_id, pattern, match_type, category, scope, priority, source)
-          VALUES (?, ?, ?, ?, ?, ?, 'user')`,
-    args: [userId, input.pattern, matchType, input.category, scope, priority],
+    sql: `INSERT INTO category_rules (user_id, pattern, match_type, category, scope, priority, source, asset_id)
+          VALUES (?, ?, ?, ?, ?, ?, 'user', ?)`,
+    args: [userId, input.pattern, matchType, input.category, scope, priority, assetId],
   });
   const created = await db.execute({
     sql: 'SELECT * FROM category_rules WHERE id = ?',

@@ -11,9 +11,38 @@ import {
   ensureCounterparty,
   upsertUserRule,
   validCadence,
+  loadClassificationContext,
+  classifyDbRow,
+  loadAssetResolutionContext,
+  resolveTransactionAsset,
 } from '../classificationService.js';
 
 const router = new Hono();
+
+/**
+ * Validate an asset id supplied by the client. `null`/`''`/`'none'` clears the
+ * link. A non-numeric id is a 400; an asset owned by another user is a 404.
+ */
+async function validateAssetId(
+  userId: number,
+  raw: any,
+): Promise<{ ok: true; assetId: number | null } | { ok: false; status: 400 | 404; error: string }> {
+  if (raw === null || raw === undefined || raw === '' || raw === 'none') {
+    return { ok: true, assetId: null };
+  }
+  const assetId = Number(raw);
+  if (!Number.isFinite(assetId) || assetId <= 0) {
+    return { ok: false, status: 400, error: 'invalid asset_id' };
+  }
+  const owned = await db.execute({
+    sql: 'SELECT id FROM assets WHERE id = ? AND user_id = ?',
+    args: [assetId, userId],
+  });
+  if (owned.rows.length === 0) {
+    return { ok: false, status: 404, error: 'Asset not found' };
+  }
+  return { ok: true, assetId };
+}
 
 const MATCH_TYPES = new Set(['contains', 'equals', 'prefix', 'starts_with', 'regex']);
 
@@ -65,7 +94,17 @@ router.post('/api/category-rules', async (c) => {
   if (patternError) return c.json({ error: patternError }, 400);
   if (!Number.isFinite(priority)) return c.json({ error: 'priority must be a number' }, 400);
 
-  const rule = await upsertUserRule(userId, { pattern, match_type: matchType, category, scope, priority });
+  let assetId: number | null | undefined;
+  if (body.asset_id !== undefined) {
+    const check = await validateAssetId(userId, body.asset_id);
+    if (!check.ok) return c.json({ error: check.error }, check.status);
+    assetId = check.assetId;
+  }
+
+  const rule = await upsertUserRule(userId, {
+    pattern, match_type: matchType, category, scope, priority,
+    ...(assetId !== undefined ? { asset_id: assetId } : {}),
+  });
   return c.json({ rule });
 });
 
@@ -113,6 +152,11 @@ router.patch('/api/category-rules/:id', async (c) => {
     const priority = Number(body.priority);
     if (!Number.isFinite(priority)) return c.json({ error: 'priority must be a number' }, 400);
     updates.push('priority = ?'); args.push(priority);
+  }
+  if (body.asset_id !== undefined) {
+    const check = await validateAssetId(userId, body.asset_id);
+    if (!check.ok) return c.json({ error: check.error }, check.status);
+    updates.push('asset_id = ?'); args.push(check.assetId);
   }
   if (updates.length === 0) return c.json({ error: 'No fields to update' }, 400);
 
@@ -211,6 +255,11 @@ router.patch('/api/recurring/:id', async (c) => {
   if (body.usage !== undefined) {
     updates.push('usage = ?'); args.push(normalizeScope(body.usage));
   }
+  if (body.asset_id !== undefined) {
+    const check = await validateAssetId(userId, body.asset_id);
+    if (!check.ok) return c.json({ error: check.error }, check.status);
+    updates.push('asset_id = ?'); args.push(check.assetId);
+  }
   if (updates.length === 0) return c.json({ error: 'No fields to update' }, 400);
 
   updates.push("updated_at = datetime('now')");
@@ -228,12 +277,24 @@ router.patch('/api/transactions/:id/category', async (c) => {
   const id = parseInt(c.req.param('id'), 10);
   if (!Number.isFinite(id)) return c.json({ error: 'Invalid id' }, 400);
   const body = await c.req.json().catch(() => ({}));
-  const category = body.category === null || body.category === undefined
-    ? null
-    : String(body.category).trim() || null;
+  const categoryProvided = body.category !== undefined;
+  const assetProvided = body.asset_id !== undefined;
+  if (!categoryProvided && !assetProvided) {
+    return c.json({ error: 'No fields to update' }, 400);
+  }
+  const category = categoryProvided
+    ? (body.category === null ? null : String(body.category).trim() || null)
+    : undefined;
+
+  let assetId: number | null | undefined;
+  if (assetProvided) {
+    const check = await validateAssetId(userId, body.asset_id);
+    if (!check.ok) return c.json({ error: check.error }, check.status);
+    assetId = check.assetId;
+  }
 
   const txRes = await db.execute({
-    sql: `SELECT t.id, t.label, t.counterparty_key, t.category_override,
+    sql: `SELECT t.id, t.label, t.counterparty_key, t.category_override, t.asset_id,
                  ba.usage as account_usage
           FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
           WHERE t.id = ? AND ba.user_id = ?`,
@@ -242,31 +303,69 @@ router.patch('/api/transactions/:id/category', async (c) => {
   if (txRes.rows.length === 0) return c.json({ error: 'Not found' }, 404);
   const tx = txRes.rows[0] as any;
 
-  await db.execute({
-    sql: 'UPDATE transactions SET category_override = ? WHERE id = ?',
-    args: [category, id],
-  });
+  if (categoryProvided) {
+    await db.execute({
+      sql: 'UPDATE transactions SET category_override = ? WHERE id = ?',
+      args: [category ?? null, id],
+    });
+  }
+  if (assetProvided) {
+    await db.execute({
+      sql: 'UPDATE transactions SET asset_id = ? WHERE id = ?',
+      args: [assetId ?? null, id],
+    });
+  }
 
   let rule = null;
-  if (body.apply_to_counterparty && category) {
+  const effectiveCategory = categoryProvided
+    ? category
+    : (tx.category_override || await (async () => {
+        const ctx = await loadClassificationContext(userId);
+        return classifyDbRow({
+          label: tx.label,
+          category_override: tx.category_override,
+          counterparty_key: tx.counterparty_key,
+          account_usage: tx.account_usage,
+        }, ctx).category;
+      })());
+
+  if (body.apply_to_counterparty && (effectiveCategory || assetProvided)) {
     const norm = normalizeLabel(tx.label || '');
     const ck = tx.counterparty_key || norm.counterpartyKey;
-    await ensureCounterparty(userId, ck, norm.display, category);
+    if (categoryProvided && category) {
+      await ensureCounterparty(userId, ck, norm.display, category);
+    }
     rule = await upsertUserRule(userId, {
       pattern: norm.key,
       match_type: 'equals',
-      category,
+      category: effectiveCategory || 'autre',
       scope: 'all',
       priority: 150,
+      ...(assetProvided ? { asset_id: assetId ?? null } : {}),
     });
   }
+
+  const updatedRes = await db.execute({
+    sql: `SELECT t.id, t.label, t.counterparty_key, t.category_override, t.asset_id,
+                 ba.usage as account_usage
+          FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
+          WHERE t.id = ?`,
+    args: [id],
+  });
+  const updated = updatedRes.rows[0] as any;
+  const ctx = await loadClassificationContext(userId);
+  const resolution = await loadAssetResolutionContext(userId);
+  const resolvedAsset = resolveTransactionAsset(updated, ctx, resolution);
 
   return c.json({
     transaction: {
       id,
-      category_override: category,
-      category: category || null,
-      counterparty_key: tx.counterparty_key || normalizeLabel(tx.label || '').counterpartyKey,
+      category_override: updated.category_override ?? null,
+      category: updated.category_override ?? effectiveCategory ?? null,
+      counterparty_key: updated.counterparty_key || normalizeLabel(updated.label || '').counterpartyKey,
+      asset_id: resolvedAsset.asset_id,
+      asset_name: resolvedAsset.asset_name,
+      asset_source: resolvedAsset.asset_source,
     },
     rule,
   });
