@@ -26,6 +26,7 @@ import {
   isMortgageTransaction,
   manualMonthlyAmount,
 } from '../services/assetCashflow.js';
+import { buildAssetCashflowSummary } from '../services/assetCashflowSummary.js';
 
 const router = new Hono();
 
@@ -66,6 +67,78 @@ router.get('/api/assets', async (c) => {
   }
 
   return c.json(assets);
+});
+
+// Portfolio-level cashflow rollup for /assets, split into Personal, Pro and
+// All buckets. Registered before /api/assets/:id so it can never be swallowed
+// as an asset id.
+router.get('/api/assets/cashflow/summary', async (c) => {
+  const userId = await getUserId(c);
+
+  const rawPeriod = c.req.query('period') || '12m';
+  if (rawPeriod !== '12m' && rawPeriod !== 'ytd' && rawPeriod !== 'all') {
+    return c.json({ error: 'invalid period' }, 400);
+  }
+  const period = resolveCashflowPeriod(rawPeriod);
+  if (!period) return c.json({ error: 'invalid period' }, 400);
+
+  const assetType = c.req.query('asset_type') || 'real_estate';
+  if (assetType !== 'real_estate' && assetType !== 'all') {
+    return c.json({ error: 'invalid asset_type' }, 400);
+  }
+
+  const assetsRes = await db.execute({
+    sql: assetType === 'real_estate'
+      ? "SELECT * FROM assets WHERE user_id = ? AND type = 'real_estate'"
+      : 'SELECT * FROM assets WHERE user_id = ?',
+    args: [userId],
+  });
+  const assets = assetsRes.rows as any[];
+
+  // Classified transactions are fetched once for the period, then grouped by
+  // resolved asset_id; each transaction counts for at most one asset.
+  const query: any = {};
+  if (period.from) query.from = period.from;
+  if (period.to) query.to = period.to;
+  const userTransactions = await fetchClassifiedTransactions(userId, query);
+
+  // Linked loan schedule (monthly payment + insurance), user-scoped, reported
+  // separately and never added into actual outflows / net / ROI.
+  const loanIds = [...new Set(
+    assets
+      .map((a) => (a.linked_loan_account_id != null ? Number(a.linked_loan_account_id) : null))
+      .filter((id): id is number => id != null && Number.isFinite(id)),
+  )];
+  const loansByAccount: Record<number, number> = {};
+  if (loanIds.length > 0) {
+    const placeholders = loanIds.map(() => '?').join(', ');
+    const loanRes = await db.execute({
+      sql: `SELECT ba.id, ld.monthly_payment, ld.insurance_monthly
+            FROM bank_accounts ba
+            JOIN loan_details ld ON ld.bank_account_id = ba.id AND ld.user_id = ba.user_id
+            WHERE ba.user_id = ? AND ba.type = 'loan' AND ba.id IN (${placeholders})`,
+      args: [userId, ...loanIds],
+    });
+    for (const row of loanRes.rows as any[]) {
+      loansByAccount[Number(row.id)] =
+        (Number(row.monthly_payment) || 0) + (Number(row.insurance_monthly) || 0);
+    }
+  }
+
+  const summary = buildAssetCashflowSummary({
+    assets,
+    transactions: userTransactions as any,
+    loansByAccount,
+    period,
+  });
+
+  return c.json({
+    period: { key: period.key, from: period.from, to: period.to, months: summary.months },
+    asset_type: assetType,
+    all: summary.all,
+    personal: summary.personal,
+    professional: summary.professional,
+  });
 });
 
 router.get('/api/assets/:id', async (c) => {
