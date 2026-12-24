@@ -1,7 +1,7 @@
 import { API } from '../config';
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, SlidersHorizontal, X, RefreshCw, AlertTriangle, TrendingUp, TrendingDown, ChevronDown, Bitcoin, ArrowUp, Repeat, Pencil, Check } from 'lucide-react';
+import { ArrowLeftRight, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, SlidersHorizontal, X, RefreshCw, AlertTriangle, TrendingUp, TrendingDown, ChevronDown, Bitcoin, ArrowUp, Repeat, Pencil, Check, Link2 } from 'lucide-react';
 import { useFilter } from '../FilterContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
@@ -27,6 +27,9 @@ interface Transaction {
   is_recurring?: boolean;
   recurring_id?: number | null;
   recurring_cadence?: string | null;
+  asset_id?: number | null;
+  asset_name?: string | null;
+  asset_source?: string | null;
   account_name: string;
   account_custom_name: string | null;
   account_currency: string | null;
@@ -76,6 +79,12 @@ interface CategoryOption {
   color: string;
 }
 
+interface AssetOption {
+  id: number;
+  name: string;
+  type: string;
+}
+
 export default function Transactions() {
   const { t } = useTranslation();
   const categoryLabel = useCategoryLabel();
@@ -111,14 +120,17 @@ export default function Transactions() {
   const [yearFilter, setYearFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [assetFilter, setAssetFilter] = useState('');
+  const [assets, setAssets] = useState<AssetOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
   const [categoryDraft, setCategoryDraft] = useState('');
+  const [assetDraft, setAssetDraft] = useState('');
   const [applyAllSimilar, setApplyAllSimilar] = useState(false);
   const [savingCategory, setSavingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [availableYears, setAvailableYears] = useState<string[]>([]);
-  const hasActiveFilters = !!accountFilter || !!search || !!yearFilter || !!monthFilter || !!categoryFilter;
+  const hasActiveFilters = !!accountFilter || !!search || !!yearFilter || !!monthFilter || !!categoryFilter || !!assetFilter;
   const [syncing, setSyncing] = useState(false);
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [investmentsTotal, setInvestmentsTotal] = useState({ valuation: 0, diff: 0 });
@@ -134,7 +146,7 @@ export default function Transactions() {
   const hasPowensAccounts = powensAccounts.length > 0;
 
   // Synchronous cache read during render — prevents flicker
-  const txCacheKey = `${accountFilter}|${page}|${search}|${scope}|${yearFilter}|${monthFilter}|${categoryFilter}`;
+  const txCacheKey = `${accountFilter}|${page}|${search}|${scope}|${yearFilter}|${monthFilter}|${categoryFilter}|${assetFilter}`;
   const invCacheKey = `inv|${accountFilter}`;
   const [prevTxKey, setPrevTxKey] = useState('');
   const [prevInvKey, setPrevInvKey] = useState('');
@@ -213,6 +225,7 @@ export default function Transactions() {
     if (yearFilter) params.set('year', yearFilter);
     if (monthFilter) params.set('month', monthFilter);
     if (categoryFilter) params.set('category', categoryFilter);
+    if (assetFilter) params.set('asset_id', assetFilter);
     if (scope === 'personal') params.set('usage', 'personal');
     else if (scope === 'pro') params.set('usage', 'professional');
     else if (typeof scope === 'number') params.set('company_id', String(scope));
@@ -233,7 +246,7 @@ export default function Transactions() {
       });
 
     return () => controller.abort();
-  }, [page, accountFilter, search, yearFilter, monthFilter, categoryFilter, scope, fetchVersion]);
+  }, [page, accountFilter, search, yearFilter, monthFilter, categoryFilter, assetFilter, scope, fetchVersion]);
 
   // Fetch available categories for the filter and inline picker
   useEffect(() => {
@@ -241,6 +254,13 @@ export default function Transactions() {
       .then((d: { categories?: CategoryOption[] }) => setCategories(d.categories || []))
       .catch(() => {});
   }, []);
+
+  // Fetch assets for the filter and inline asset picker
+  useEffect(() => {
+    apiFetchJson(appendScope(`${API}/assets`))
+      .then((d: any) => setAssets(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  }, [scope, appendScope]);
 
   // Fetch accounts
   useEffect(() => {
@@ -299,6 +319,7 @@ export default function Transactions() {
   const startEditCategory = (tx: Transaction) => {
     setEditingCategoryId(tx.id);
     setCategoryDraft(tx.category || 'autre');
+    setAssetDraft(tx.asset_id != null ? String(tx.asset_id) : '');
     setApplyAllSimilar(false);
     setCategoryError(null);
   };
@@ -308,9 +329,14 @@ export default function Transactions() {
     setSavingCategory(true);
     setCategoryError(null);
     try {
+      const nextAssetId = assetDraft ? Number(assetDraft) : null;
       const res = await apiFetch(`${API}/transactions/${tx.id}/category`, {
         method: 'PATCH',
-        body: JSON.stringify({ category: categoryDraft, apply_to_counterparty: applyAllSimilar }),
+        body: JSON.stringify({
+          category: categoryDraft,
+          asset_id: nextAssetId,
+          apply_to_counterparty: applyAllSimilar,
+        }),
       });
       if (!res.ok) throw new Error(`API ${res.status}`);
       const payload = await res.json();
@@ -319,6 +345,12 @@ export default function Transactions() {
       const nextIcon = meta?.icon || tx.icon;
       const nextColor = meta?.color || tx.color;
       const nextSource = applyAllSimilar ? 'user_rule' : 'override';
+      const payloadAssetId = payload?.transaction?.asset_id !== undefined
+        ? payload.transaction.asset_id
+        : nextAssetId;
+      const payloadAssetName = payload?.transaction?.asset_name !== undefined
+        ? payload.transaction.asset_name
+        : (assets.find(a => a.id === nextAssetId)?.name || null);
       if (applyAllSimilar) {
         txCache.current.clear();
         setFetchVersion(v => v + 1);
@@ -332,6 +364,9 @@ export default function Transactions() {
                 category_source: nextSource,
                 icon: nextIcon,
                 color: nextColor,
+                asset_id: payloadAssetId ?? null,
+                asset_name: payloadAssetId != null ? payloadAssetName : null,
+                asset_source: applyAllSimilar ? 'rule' : (payloadAssetId != null ? 'direct' : null),
               }
             : item);
           txCache.current.set(txCacheKey, { transactions: next, total });
@@ -441,6 +476,19 @@ export default function Transactions() {
               </option>
             ))}
           </select>
+          <select
+            value={assetFilter}
+            onChange={e => { setAssetFilter(e.target.value); setPage(0); }}
+            className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent-500"
+          >
+            <option value="">{t('all_assets', 'All assets')}</option>
+            <option value="none">{t('unlinked_asset', 'Unlinked')}</option>
+            {assets.map(asset => (
+              <option key={asset.id} value={String(asset.id)}>
+                {asset.name}
+              </option>
+            ))}
+          </select>
           {availableYears.length > 0 && (
             <select
               value={yearFilter}
@@ -472,7 +520,7 @@ export default function Transactions() {
           <ScopeSelect />
           {hasActiveFilters && (
             <button
-              onClick={() => { setAccountFilter(''); setYearFilter(''); setMonthFilter(''); setCategoryFilter(''); setSearch(''); setSearchInput(''); setPage(0); }}
+              onClick={() => { setAccountFilter(''); setYearFilter(''); setMonthFilter(''); setCategoryFilter(''); setAssetFilter(''); setSearch(''); setSearchInput(''); setPage(0); }}
               className="flex items-center gap-1 text-xs text-muted hover:text-white"
             >
               <X size={12} /> {t('clear_filters')}
@@ -517,6 +565,19 @@ export default function Transactions() {
           {categories.map(cat => (
             <option key={cat.name} value={cat.name}>
               {cat.icon} {categoryLabel(cat.name)}
+            </option>
+          ))}
+        </select>
+        <select
+          value={assetFilter}
+          onChange={e => { setAssetFilter(e.target.value); setPage(0); }}
+          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
+        >
+          <option value="">{t('all_assets', 'All assets')}</option>
+          <option value="none">{t('unlinked_asset', 'Unlinked')}</option>
+          {assets.map(asset => (
+            <option key={asset.id} value={String(asset.id)}>
+              {asset.name}
             </option>
           ))}
         </select>
@@ -794,6 +855,15 @@ export default function Transactions() {
                           {t('recurring_badge', 'Recurring')}
                         </span>
                       )}
+                      {tx.asset_id != null && tx.asset_name && (
+                        <span
+                          title={t('linked_asset', 'Linked asset')}
+                          className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 text-[10px] font-medium flex-shrink-0 max-w-[140px] truncate"
+                        >
+                          <Link2 size={10} />
+                          {tx.asset_name}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className={`text-sm font-semibold flex-shrink-0 text-right ${
@@ -802,6 +872,7 @@ export default function Transactions() {
                     <span>{tx.amount >= 0 ? '+' : ''}{formatAmount(tx.amount, tx.account_currency)}</span>
                     {tx.category && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px]">{tx.icon} {categoryLabel(tx.category)}</p>}
                     {tx.is_recurring && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Repeat size={9} />{t('recurring_badge', 'Recurring')}</p>}
+                    {tx.asset_id != null && tx.asset_name && <p className="text-[10px] text-blue-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Link2 size={9} />{tx.asset_name}</p>}
                   </div>
                 </div>
                 {expandedId === tx.id && (
@@ -835,6 +906,19 @@ export default function Transactions() {
                             {categories.map(cat => (
                               <option key={cat.name} value={cat.name}>
                                 {cat.icon} {categoryLabel(cat.name)}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={assetDraft}
+                            onChange={e => setAssetDraft(e.target.value)}
+                            aria-label={t('asset', 'Asset')}
+                            className="w-full bg-background border border-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-accent-500"
+                          >
+                            <option value="">{t('no_asset', 'No asset')}</option>
+                            {assets.map(asset => (
+                              <option key={asset.id} value={String(asset.id)}>
+                                {asset.name}
                               </option>
                             ))}
                           </select>

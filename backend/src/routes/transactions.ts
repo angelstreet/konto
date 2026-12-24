@@ -25,10 +25,22 @@ router.get('/api/transactions', async (c) => {
   const year = c.req.query('year');
   const month = c.req.query('month'); // 1-12
   const categoryFilter = c.req.query('category');
+  const assetFilter = c.req.query('asset_id');
 
   let rows = await fetchClassifiedTransactions(userId, {
     accountId, usage, companyId, year, month, search,
   });
+
+  if (assetFilter !== undefined && assetFilter !== '') {
+    const wanted = String(assetFilter).trim().toLowerCase();
+    if (wanted === 'none' || wanted === 'unlinked' || wanted === 'null') {
+      rows = rows.filter((tx) => tx.asset_id == null);
+    } else {
+      const wantedId = Number(wanted);
+      if (!Number.isFinite(wantedId)) return c.json({ error: 'invalid asset_id' }, 400);
+      rows = rows.filter((tx) => tx.asset_id != null && Number(tx.asset_id) === wantedId);
+    }
+  }
 
   if (categoryFilter) {
     const wanted = categoryFilter.trim().toLowerCase();

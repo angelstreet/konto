@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Check, Pencil, X, AlertTriangle, RotateCcw, Ban } from 'lucide-react';
+import { ArrowLeft, Check, Pencil, X, AlertTriangle, RotateCcw, Ban, Link2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '../PreferencesContext';
 import { useAuthFetch } from '../useApi';
@@ -23,6 +23,8 @@ interface RecurringSeries {
   next_expected: string;
   status: string;
   user_confirmed: boolean;
+  asset_id: number | null;
+  asset_name: string | null;
   category: string;
   icon: string;
   color: string;
@@ -49,6 +51,12 @@ interface CategoryItem {
   name: string;
   icon: string;
   color: string;
+}
+
+interface AssetOption {
+  id: number;
+  name: string;
+  type: string;
 }
 
 type Scope = 'personal' | 'professional';
@@ -87,11 +95,13 @@ export default function Subscriptions() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [assets, setAssets] = useState<AssetOption[]>([]);
   const [showIgnored, setShowIgnored] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editAmount, setEditAmount] = useState('');
   const [editCadence, setEditCadence] = useState<RecurringSeries['cadence']>('monthly');
   const [editCategory, setEditCategory] = useState('');
+  const [editAsset, setEditAsset] = useState('');
   const [editNext, setEditNext] = useState('');
   const [savingId, setSavingId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -121,6 +131,13 @@ export default function Subscriptions() {
     authFetch(`${API}/categories`)
       .then((r) => (r.ok ? r.json() : { categories: [] }))
       .then((d: { categories?: CategoryItem[] }) => setCategories(d.categories || []))
+      .catch(() => {});
+  }, [authFetch]);
+
+  useEffect(() => {
+    authFetch(`${API}/assets`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d: AssetOption[]) => setAssets(Array.isArray(d) ? d : []))
       .catch(() => {});
   }, [authFetch]);
 
@@ -193,6 +210,7 @@ export default function Subscriptions() {
     setEditAmount(String(s.expected_amount));
     setEditCadence(s.cadence);
     setEditCategory(s.category);
+    setEditAsset(s.asset_id != null ? String(s.asset_id) : '');
     setEditNext(s.next_expected);
     setActionError(null);
   };
@@ -207,6 +225,7 @@ export default function Subscriptions() {
       expected_amount: amount,
       cadence: editCadence,
       category: editCategory,
+      asset_id: editAsset ? Number(editAsset) : null,
       next_expected: editNext,
       user_confirmed: true,
     });
@@ -377,6 +396,15 @@ export default function Subscriptions() {
                                         {t('recurring_missed_short', 'Missed')}
                                       </span>
                                     )}
+                                    {s.asset_id != null && s.asset_name && (
+                                      <span
+                                        title={t('linked_asset', 'Linked asset')}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 text-[10px] font-medium flex-shrink-0"
+                                      >
+                                        <Link2 size={10} />
+                                        {s.asset_name}
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
                                     <span>{t(CADENCE_KEYS[s.cadence] || 'recurring_cadence_monthly', s.cadence)}</span>
@@ -509,6 +537,21 @@ export default function Subscriptions() {
                                       {categories.map((c) => (
                                         <option key={c.name} value={c.name}>
                                           {c.icon} {categoryLabel(c.name)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <label className="text-[11px] text-muted space-y-1">
+                                    <span>{t('asset', 'Asset')}</span>
+                                    <select
+                                      value={editAsset}
+                                      onChange={(e) => setEditAsset(e.target.value)}
+                                      className="w-full bg-background border border-border rounded-md px-2 py-1.5 text-xs text-white focus:outline-none focus:border-accent-500"
+                                    >
+                                      <option value="">{t('no_asset', 'No asset')}</option>
+                                      {assets.map((a) => (
+                                        <option key={a.id} value={String(a.id)}>
+                                          {a.name}
                                         </option>
                                       ))}
                                     </select>
