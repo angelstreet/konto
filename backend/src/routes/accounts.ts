@@ -10,6 +10,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';
+import { isPowensConsentExpired, powensStateNeedsAuth } from '../powens/webhook.js';
 import { inferAndPersistLoanDetails } from './loans.js';
 
 // --- Helper: deduplicated bank account find-or-create ---
@@ -45,11 +46,6 @@ async function findBankAccountByProviderId(userId: number, companyId: number | n
   }
   return null;
 }
-
-/** Powens connection states that mean the user has to act before data flows again. */
-const POWENS_ACTION_STATES = new Set([
-  'scarequired', 'webauthrequired', 'wrongpass', 'actionneeded', 'validating', 'decoupled',
-]);
 
 const router = new Hono();
 
@@ -1078,9 +1074,10 @@ router.get('/api/bank/accounts', async (c) => {
       ? connState.get(String(row.provider_connection_id))
       : undefined;
     const expired = row.provider === 'powens' && !hasActivePowens ? 1 : 0;
-    const state = (conn?.provider_state || '').toLowerCase();
     const needsAuth = row.provider === 'powens' && (
-      !!row.sca_required || !!expired || POWENS_ACTION_STATES.has(state)
+      !!row.sca_required || !!expired
+      || powensStateNeedsAuth(conn?.provider_state)
+      || isPowensConsentExpired(conn?.consent_expires_at)
     );
     return {
       ...row,

@@ -24,6 +24,10 @@ function getClientIp(c: Context): string {
 }
 
 export async function geoBlockMiddleware(c: Context, next: Next) {
+  if (c.req.path === '/api/powens/webhook' || c.req.path.startsWith('/api/powens/webhook/')) {
+    return next();
+  }
+
   const cfCountry = c.req.header('CF-IPCountry');
   const ip = getClientIp(c);
 
