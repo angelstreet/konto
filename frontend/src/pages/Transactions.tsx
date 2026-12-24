@@ -1,13 +1,14 @@
 import { API } from '../config';
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, SlidersHorizontal, X, RefreshCw, AlertTriangle, TrendingUp, TrendingDown, ChevronDown, Bitcoin, ArrowUp } from 'lucide-react';
+import { ArrowLeftRight, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, SlidersHorizontal, X, RefreshCw, AlertTriangle, TrendingUp, TrendingDown, ChevronDown, Bitcoin, ArrowUp, Repeat, Pencil, Check } from 'lucide-react';
 import { useFilter } from '../FilterContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import ScopeSelect from '../components/ScopeSelect';
 import { useAuth } from '@clerk/clerk-react';
 import { usePreferences } from '../PreferencesContext';
+import { useCategoryLabel } from '../categoryI18n';
 const clerkEnabledTx = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 interface Transaction {
@@ -17,6 +18,15 @@ interface Transaction {
   amount: number;
   label: string;
   category: string | null;
+  category_source?: string | null;
+  category_override?: string | null;
+  icon?: string | null;
+  color?: string | null;
+  counterparty_key?: string | null;
+  display_name?: string | null;
+  is_recurring?: boolean;
+  recurring_id?: number | null;
+  recurring_cadence?: string | null;
   account_name: string;
   account_custom_name: string | null;
   account_currency: string | null;
@@ -60,8 +70,15 @@ interface CachedInvestments {
 
 const PAGE_SIZE = 100;
 
+interface CategoryOption {
+  name: string;
+  icon: string;
+  color: string;
+}
+
 export default function Transactions() {
   const { t } = useTranslation();
+  const categoryLabel = useCategoryLabel();
   let getTokenTx: (() => Promise<string | null>) | undefined;
   if (clerkEnabledTx) { try { const auth = useAuth(); getTokenTx = auth.getToken; } catch {} }
   const getTokenRef = useRef(getTokenTx);
@@ -93,8 +110,15 @@ export default function Transactions() {
   const [showFilters, setShowFilters] = useState(false);
   const [yearFilter, setYearFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
+  const [categoryDraft, setCategoryDraft] = useState('');
+  const [applyAllSimilar, setApplyAllSimilar] = useState(false);
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
   const [availableYears, setAvailableYears] = useState<string[]>([]);
-  const hasActiveFilters = !!accountFilter || !!search || !!yearFilter || !!monthFilter;
+  const hasActiveFilters = !!accountFilter || !!search || !!yearFilter || !!monthFilter || !!categoryFilter;
   const [syncing, setSyncing] = useState(false);
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [investmentsTotal, setInvestmentsTotal] = useState({ valuation: 0, diff: 0 });
@@ -110,7 +134,7 @@ export default function Transactions() {
   const hasPowensAccounts = powensAccounts.length > 0;
 
   // Synchronous cache read during render — prevents flicker
-  const txCacheKey = `${accountFilter}|${page}|${search}|${scope}|${yearFilter}|${monthFilter}`;
+  const txCacheKey = `${accountFilter}|${page}|${search}|${scope}|${yearFilter}|${monthFilter}|${categoryFilter}`;
   const invCacheKey = `inv|${accountFilter}`;
   const [prevTxKey, setPrevTxKey] = useState('');
   const [prevInvKey, setPrevInvKey] = useState('');
@@ -188,6 +212,7 @@ export default function Transactions() {
     if (search) params.set('search', search);
     if (yearFilter) params.set('year', yearFilter);
     if (monthFilter) params.set('month', monthFilter);
+    if (categoryFilter) params.set('category', categoryFilter);
     if (scope === 'personal') params.set('usage', 'personal');
     else if (scope === 'pro') params.set('usage', 'professional');
     else if (typeof scope === 'number') params.set('company_id', String(scope));
@@ -208,7 +233,14 @@ export default function Transactions() {
       });
 
     return () => controller.abort();
-  }, [page, accountFilter, search, yearFilter, monthFilter, scope, fetchVersion]);
+  }, [page, accountFilter, search, yearFilter, monthFilter, categoryFilter, scope, fetchVersion]);
+
+  // Fetch available categories for the filter and inline picker
+  useEffect(() => {
+    apiFetchJson(`${API}/categories`)
+      .then((d: { categories?: CategoryOption[] }) => setCategories(d.categories || []))
+      .catch(() => {});
+  }, []);
 
   // Fetch accounts
   useEffect(() => {
@@ -262,6 +294,56 @@ export default function Transactions() {
     e.preventDefault();
     setSearch(searchInput);
     setPage(0);
+  };
+
+  const startEditCategory = (tx: Transaction) => {
+    setEditingCategoryId(tx.id);
+    setCategoryDraft(tx.category || 'autre');
+    setApplyAllSimilar(false);
+    setCategoryError(null);
+  };
+
+  const saveCategory = async (tx: Transaction) => {
+    if (!categoryDraft) return;
+    setSavingCategory(true);
+    setCategoryError(null);
+    try {
+      const res = await apiFetch(`${API}/transactions/${tx.id}/category`, {
+        method: 'PATCH',
+        body: JSON.stringify({ category: categoryDraft, apply_to_counterparty: applyAllSimilar }),
+      });
+      if (!res.ok) throw new Error(`API ${res.status}`);
+      const payload = await res.json();
+      const meta = categories.find(c => c.name === categoryDraft);
+      const nextCategory = payload?.transaction?.category || categoryDraft;
+      const nextIcon = meta?.icon || tx.icon;
+      const nextColor = meta?.color || tx.color;
+      const nextSource = applyAllSimilar ? 'user_rule' : 'override';
+      if (applyAllSimilar) {
+        txCache.current.clear();
+        setFetchVersion(v => v + 1);
+      } else {
+        setTransactions(prev => {
+          const next = prev.map(item => item.id === tx.id
+            ? {
+                ...item,
+                category: nextCategory,
+                category_override: categoryDraft,
+                category_source: nextSource,
+                icon: nextIcon,
+                color: nextColor,
+              }
+            : item);
+          txCache.current.set(txCacheKey, { transactions: next, total });
+          return next;
+        });
+      }
+      setEditingCategoryId(null);
+    } catch {
+      setCategoryError(t('category_update_error', 'Could not update category'));
+    } finally {
+      setSavingCategory(false);
+    }
   };
 
   // Amounts are stored in EUR; show them in the user's display currency.
@@ -346,6 +428,19 @@ export default function Transactions() {
               </option>
             ))}
           </select>
+          <select
+            value={categoryFilter}
+            onChange={e => { setCategoryFilter(e.target.value); setPage(0); }}
+            className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent-500"
+          >
+            <option value="">{t('all_categories', 'All categories')}</option>
+            <option value="uncategorized">{t('uncategorized', 'Uncategorized')}</option>
+            {categories.map(cat => (
+              <option key={cat.name} value={cat.name}>
+                {cat.icon} {categoryLabel(cat.name)}
+              </option>
+            ))}
+          </select>
           {availableYears.length > 0 && (
             <select
               value={yearFilter}
@@ -377,7 +472,7 @@ export default function Transactions() {
           <ScopeSelect />
           {hasActiveFilters && (
             <button
-              onClick={() => { setAccountFilter(''); setYearFilter(''); setMonthFilter(''); setSearch(''); setSearchInput(''); setPage(0); }}
+              onClick={() => { setAccountFilter(''); setYearFilter(''); setMonthFilter(''); setCategoryFilter(''); setSearch(''); setSearchInput(''); setPage(0); }}
               className="flex items-center gap-1 text-xs text-muted hover:text-white"
             >
               <X size={12} /> {t('clear_filters')}
@@ -409,6 +504,19 @@ export default function Transactions() {
           {accounts.map(acc => (
             <option key={acc.id} value={acc.id}>
               {acc.custom_name || acc.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={categoryFilter}
+          onChange={e => { setCategoryFilter(e.target.value); setPage(0); }}
+          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
+        >
+          <option value="">{t('all_categories', 'All categories')}</option>
+          <option value="uncategorized">{t('uncategorized', 'Uncategorized')}</option>
+          {categories.map(cat => (
+            <option key={cat.name} value={cat.name}>
+              {cat.icon} {categoryLabel(cat.name)}
             </option>
           ))}
         </select>
@@ -669,19 +777,31 @@ export default function Transactions() {
                     <div className="flex items-center gap-2">
                       <p className="text-sm text-white truncate">{tx.label || '—'}</p>
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs text-muted">
+                    <div className="flex items-center gap-1.5 text-xs text-muted min-w-0">
                       <span className="sm:hidden">{formatDate(tx.date)}</span>
                       <span className="hidden sm:inline">{formatDate(tx.date)}</span>
                       <span className="opacity-40">·</span>
                       <span className="truncate">{tx.account_custom_name || tx.account_name}</span>
-                      {tx.category && <span className="text-accent-400 truncate hidden sm:inline">{tx.category}</span>}
+                      {tx.category && (
+                        <span className="inline-flex items-center gap-1 text-accent-400 truncate hidden sm:inline-flex">
+                          {tx.icon && <span>{tx.icon}</span>}
+                          {categoryLabel(tx.category)}
+                        </span>
+                      )}
+                      {tx.is_recurring && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-accent-500/15 text-accent-400 text-[10px] font-medium flex-shrink-0">
+                          <Repeat size={10} />
+                          {t('recurring_badge', 'Recurring')}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className={`text-sm font-semibold flex-shrink-0 text-right ${
                     tx.amount >= 0 ? 'text-green-400' : 'text-white'
                   }`}>
                     <span>{tx.amount >= 0 ? '+' : ''}{formatAmount(tx.amount, tx.account_currency)}</span>
-                    {tx.category && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px]">{tx.category}</p>}
+                    {tx.category && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px]">{tx.icon} {categoryLabel(tx.category)}</p>}
+                    {tx.is_recurring && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Repeat size={9} />{t('recurring_badge', 'Recurring')}</p>}
                   </div>
                 </div>
                 {expandedId === tx.id && (
@@ -702,7 +822,65 @@ export default function Transactions() {
                     </div>
                     <div>
                       <span className="text-muted">{t('category')}</span>
-                      <p className="text-accent-400">{tx.category || '—'}</p>
+                      {editingCategoryId === tx.id ? (
+                        <div className="mt-1 space-y-2">
+                          <select
+                            value={categoryDraft}
+                            onChange={e => setCategoryDraft(e.target.value)}
+                            className="w-full bg-background border border-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-accent-500"
+                          >
+                            {categories.length === 0 && (
+                              <option value={categoryDraft}>{categoryLabel(categoryDraft)}</option>
+                            )}
+                            {categories.map(cat => (
+                              <option key={cat.name} value={cat.name}>
+                                {cat.icon} {categoryLabel(cat.name)}
+                              </option>
+                            ))}
+                          </select>
+                          <label className="flex items-center gap-2 text-muted cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={applyAllSimilar}
+                              onChange={e => setApplyAllSimilar(e.target.checked)}
+                              className="accent-accent-500"
+                            />
+                            <span>{t('apply_to_all_similar', 'Apply to all similar')}</span>
+                          </label>
+                          {categoryError && <p className="text-red-400">{categoryError}</p>}
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => saveCategory(tx)}
+                              disabled={savingCategory}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-accent-500 text-black text-xs font-medium disabled:opacity-40"
+                            >
+                              <Check size={12} />
+                              {t('recurring_save', 'Save')}
+                            </button>
+                            <button
+                              onClick={() => { setEditingCategoryId(null); setCategoryError(null); }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border text-xs text-muted hover:text-white"
+                            >
+                              <X size={12} />
+                              {t('recurring_cancel', 'Cancel')}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <p className="text-accent-400 flex items-center gap-1">
+                            {tx.icon && <span>{tx.icon}</span>}
+                            {tx.category ? categoryLabel(tx.category) : '—'}
+                          </p>
+                          <button
+                            onClick={() => startEditCategory(tx)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border text-muted hover:text-accent-400 hover:border-accent-500/50"
+                          >
+                            <Pencil size={10} />
+                            {t('change_category', 'Change')}
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <div className="col-span-2">
                       <span className="text-muted">{t('label')}</span>

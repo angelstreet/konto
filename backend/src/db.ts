@@ -1,4 +1,5 @@
 import { createClient, Client } from '@libsql/client';
+import { SYSTEM_RULES } from './categorizer.js';
 
 // Mutable reference — enables hot-swap on token rotation
 let _client: Client = createClient({
@@ -634,14 +635,16 @@ export async function migrateDatabase() {
       phone TEXT,
       address TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
+    )
+  `);
 
+  await db.execute(`
     CREATE TABLE IF NOT EXISTS visual_reports (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL REFERENCES users(id),
       pdf_data BLOB NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
+    )
   `);
 
   // Check if PII still lives in users table (real emails, not placeholders)
@@ -904,6 +907,101 @@ export async function migrateDatabase() {
     const name = col.split(' ')[0];
     try { await db.execute(`SELECT ${name} FROM fiscal_data LIMIT 1`); } catch {
       await db.execute(`ALTER TABLE fiscal_data ADD COLUMN ${col}`);
+    }
+  }
+
+  // --- Classification & recurring bills schema (issue #16) ---
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS category_rules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      pattern TEXT NOT NULL,
+      match_type TEXT NOT NULL DEFAULT 'contains',
+      category TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'all',
+      priority INTEGER NOT NULL DEFAULT 100,
+      source TEXT NOT NULL DEFAULT 'user',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_unique
+      ON category_rules(user_id, pattern, match_type, scope, source)
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_category_rules_user ON category_rules(user_id)
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS counterparties (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      normalized_key TEXT NOT NULL,
+      display_name TEXT,
+      default_category TEXT,
+      kind TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_counterparties_user_key
+      ON counterparties(user_id, normalized_key)
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS recurring_series (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      counterparty_id INTEGER REFERENCES counterparties(id),
+      bank_account_id INTEGER REFERENCES bank_accounts(id),
+      usage TEXT NOT NULL DEFAULT 'personal',
+      cadence TEXT NOT NULL,
+      expected_amount REAL NOT NULL DEFAULT 0,
+      amount_varies INTEGER NOT NULL DEFAULT 0,
+      last_seen TEXT,
+      next_expected TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      user_confirmed INTEGER NOT NULL DEFAULT 0,
+      category TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_recurring_series_unique
+      ON recurring_series(user_id, counterparty_id, bank_account_id)
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_recurring_series_user ON recurring_series(user_id, usage)
+  `);
+
+  try {
+    await db.execute("SELECT category_override FROM transactions LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE transactions ADD COLUMN category_override TEXT");
+  }
+  try {
+    await db.execute("SELECT counterparty_key FROM transactions LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE transactions ADD COLUMN counterparty_key TEXT");
+  }
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_transactions_counterparty
+      ON transactions(bank_account_id, counterparty_key)
+  `);
+
+  // Seed system category rules for users that do not have them yet.
+  const missingSystemUsers = await db.execute(`
+    SELECT id FROM users
+    WHERE id NOT IN (SELECT DISTINCT user_id FROM category_rules WHERE source = 'system')
+  `);
+  for (const userRow of missingSystemUsers.rows as any[]) {
+    for (const rule of SYSTEM_RULES) {
+      await db.execute({
+        sql: `INSERT OR IGNORE INTO category_rules (user_id, pattern, match_type, category, scope, priority, source)
+              VALUES (?, ?, 'regex', ?, ?, ?, 'system')`,
+        args: [userRow.id, rule.pattern.source, rule.category, rule.scope, rule.priority],
+      });
     }
   }
 

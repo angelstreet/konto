@@ -12,6 +12,7 @@ import CategoryDonut from '../components/CategoryDonut';
 import CalendarHeatmap from '../components/CalendarHeatmap';
 import CategoryBreakdown from '../components/CategoryBreakdown';
 import { usePreferences } from '../PreferencesContext';
+import { useCategoryLabel, CADENCE_KEYS } from '../categoryI18n';
 
 const RANGES = [
   { key: 'all', label: 'Tout', days: 0 },
@@ -44,19 +45,48 @@ interface CategoriesData {
   uncategorized?: { total: number; count: number };
 }
 
+interface RecurringItem {
+  id: number;
+  display_name: string;
+  icon: string;
+  color: string;
+  category: string;
+  cadence: string;
+  expected_amount: number;
+  monthly_amount: number;
+  yearly_amount: number;
+  amount_varies: boolean;
+  missed: boolean;
+  user_confirmed: boolean;
+  next_expected: string;
+  status: string;
+}
+
+interface RecurringData {
+  series: RecurringItem[];
+  count: number;
+  total_monthly: number;
+  total_yearly: number;
+  fixed_count: number;
+  variable_count: number;
+  missed_count: number;
+}
+
 export default function Budget() {
   // Amounts are stored in EUR; show them in the user's display currency.
   const { formatCurrencyRounded: formatCurrency } = usePreferences();
   const navigate = useNavigate();
-  const { t: _t } = useTranslation();
+  const { t } = useTranslation();
+  const categoryLabel = useCategoryLabel();
   const authFetch = useAuthFetch();
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
-  const { appendScope } = useFilter();
+  const { appendScope, scope } = useFilter();
   const mask = (v: string) => hideAmounts ? <span className="amount-masked">{v}</span> : v;
   const [range, setRange] = useState('3m');
   const [viewMode, setViewMode] = useState<ViewMode>('graph');
   const [data, setData] = useState<CashflowData | null>(null);
   const [catData, setCatData] = useState<CategoriesData | null>(null);
+  const [recurring, setRecurring] = useState<RecurringData | null>(null);
   const [loading, setLoading] = useState(true);
   const barChartAnimated = useRef(false);
 
@@ -84,7 +114,17 @@ export default function Budget() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    authFetch(appendScope(`${API}/recurring`))
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => setRecurring(d))
+      .catch(() => {});
+  }, [scope]);
+
   const net = data ? data.net : 0;
+  const fixedRecurring = (recurring?.series || []).filter(s => !s.amount_varies && s.status !== 'ignored');
+  const fixedMonthly = fixedRecurring.reduce((sum, s) => sum + s.monthly_amount, 0);
+  const fixedYearly = fixedRecurring.reduce((sum, s) => sum + s.yearly_amount, 0);
 
   return (
     <div>
@@ -149,6 +189,78 @@ export default function Budget() {
               </p>
             </div>
           </div>
+
+          {/* Recurring fixed charges */}
+          {recurring && recurring.series.length > 0 && (
+            <div className="bg-surface rounded-xl border border-border p-4 mb-4">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-medium text-muted uppercase tracking-wide">
+                    {t('recurring_fixed_charges', 'Fixed recurring charges')}
+                  </h3>
+                  <p className="text-xs text-muted mt-0.5">
+                    {fixedRecurring.length} {t('recurring_fixed_count', 'fixed')}
+                    {recurring.variable_count > 0 && ` · ${recurring.variable_count} ${t('recurring_variable_count', 'variable')}`}
+                    {recurring.missed_count > 0 && (
+                      <span className="text-amber-400"> · {recurring.missed_count} {t('recurring_missed_short', 'missed')}</span>
+                    )}
+                  </p>
+                </div>
+                <button
+                  onClick={() => navigate('/subscriptions')}
+                  className="text-xs text-accent-400 hover:text-accent-300 flex-shrink-0 px-2 py-1 rounded-md border border-border"
+                >
+                  {t('recurring_view_all', 'View all')}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-sm mb-3">
+                <span className="font-semibold text-red-400">
+                  {mask(formatCurrency(fixedMonthly))}/{t('monthly_short', 'mo')}
+                </span>
+                <span className="text-muted">•</span>
+                <span className="text-muted">
+                  {mask(formatCurrency(fixedYearly))}/{t('yearly_short', 'yr')}
+                </span>
+                <span className="text-muted">•</span>
+                <span className="text-muted">
+                  {t('recurring_total_monthly', 'Monthly total')}: {mask(formatCurrency(recurring.total_monthly))}
+                </span>
+              </div>
+              {fixedRecurring.length === 0 ? (
+                <p className="text-xs text-muted">{t('recurring_empty_budget', 'No recurring fixed charges detected')}</p>
+              ) : (
+                <div className="divide-y divide-border/60">
+                  {fixedRecurring
+                    .slice()
+                    .sort((a, b) => b.monthly_amount - a.monthly_amount)
+                    .map(item => (
+                      <div key={item.id} className="flex items-center justify-between gap-2 py-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-base flex-shrink-0">{item.icon || '❓'}</span>
+                          <div className="min-w-0">
+                            <p className="text-sm text-white truncate">{item.display_name}</p>
+                            <p className="text-[11px] text-muted truncate">
+                              {categoryLabel(item.category)} · {t(CADENCE_KEYS[item.cadence] || 'recurring_cadence_monthly', item.cadence)}
+                              {item.missed && (
+                                <span className="text-amber-400"> · {t('recurring_missed_short', 'Missed')}</span>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <p className="text-sm font-semibold text-red-400">
+                            {mask(formatCurrency(item.monthly_amount))}/{t('monthly_short', 'mo')}
+                          </p>
+                          <p className="text-[10px] text-muted">
+                            {mask(formatCurrency(item.yearly_amount))}/{t('yearly_short', 'yr')}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* View toggle */}
           <div className="flex gap-2 mb-4">

@@ -1,6 +1,11 @@
 import { Hono } from 'hono';
 import db from '../db.js';
 import { categorizeTransaction } from '../categorizer.js';
+import {
+  fetchClassifiedTransactions,
+  getRecurringResponse,
+  recurringToLegacySubscription,
+} from '../classificationService.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
@@ -488,35 +493,28 @@ router.get('/api/analysis/categories', async (c) => {
   fromDate.setMonth(fromDate.getMonth() - months);
   const fromStr = fromDate.toISOString().split('T')[0];
 
-  let where = 'ba.user_id = ? AND t.date >= ?';
-  const params: any[] = [userId, fromStr];
-  if (usage === 'personal') { where += ' AND ba.usage = ?'; params.push('personal'); }
-  else if (usage === 'professional') { where += ' AND ba.usage = ?'; params.push('professional'); }
-
-  const txs = await db.execute({
-    sql: `SELECT t.amount, t.label FROM transactions t
-          JOIN bank_accounts ba ON t.bank_account_id = ba.id
-          WHERE ${where} AND t.amount < 0`,
-    args: params,
+  const txs = await fetchClassifiedTransactions(userId, {
+    usage,
+    from: fromStr,
+    amountSign: 'debit',
   });
 
   const catMap = new Map<string, { icon: string; color: string; total: number; count: number }>();
   let uncatTotal = 0, uncatCount = 0;
 
-  for (const row of txs.rows as any[]) {
-    const cat = categorizeTransaction(row.label || '');
-    if (cat.category === 'autre') {
+  for (const row of txs) {
+    if (row.category === 'autre') {
       uncatTotal += row.amount;
       uncatCount++;
     } else {
-      if (!catMap.has(cat.category)) catMap.set(cat.category, { icon: cat.icon, color: cat.color, total: 0, count: 0 });
-      const entry = catMap.get(cat.category)!;
+      if (!catMap.has(row.category)) catMap.set(row.category, { icon: row.icon, color: row.color, total: 0, count: 0 });
+      const entry = catMap.get(row.category)!;
       entry.total += row.amount;
       entry.count++;
     }
   }
 
-  const allExpenses = (txs.rows as any[]).reduce((s: number, r: any) => s + r.amount, 0);
+  const allExpenses = txs.reduce((s: number, r) => s + r.amount, 0);
   const categories = [...catMap.entries()].map(([name, v]) => ({
     name, icon: v.icon, color: v.color,
     total: Math.round(v.total * 100) / 100,
@@ -537,78 +535,16 @@ router.get('/api/analysis/categories', async (c) => {
 
 router.get('/api/analysis/subscriptions', async (c) => {
   const userId = await getUserId(c);
-  const usage = c.req.query('usage');
-
-  let where = 'ba.user_id = ?';
-  const params: any[] = [userId];
-  if (usage === 'personal') { where += ' AND ba.usage = ?'; params.push('personal'); }
-  else if (usage === 'professional') { where += ' AND ba.usage = ?'; params.push('professional'); }
-
-  const txs = await db.execute({
-    sql: `SELECT t.amount, t.label, t.date FROM transactions t
-          JOIN bank_accounts ba ON t.bank_account_id = ba.id
-          WHERE ${where} AND t.amount < 0
-          ORDER BY t.date DESC`,
-    args: params,
-  });
-
-  // Group by cleaned merchant name (first 3+ words, uppercased)
-  const merchantMap = new Map<string, { amounts: number[]; dates: string[]; label: string }>();
-  for (const row of txs.rows as any[]) {
-    const label = (row.label || '').trim().toUpperCase();
-    // Extract merchant: take first 2 meaningful words
-    const words = label.replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
-    const key = words.slice(0, 2).join(' ') || label.slice(0, 20);
-    if (!merchantMap.has(key)) merchantMap.set(key, { amounts: [], dates: [], label: row.label });
-    const entry = merchantMap.get(key)!;
-    entry.amounts.push(row.amount);
-    entry.dates.push(row.date);
-  }
-
-  const subscriptions: any[] = [];
-  for (const [merchant, data] of merchantMap.entries()) {
-    if (data.amounts.length < 2) continue;
-
-    // Check if amounts are within ±10% of each other
-    const avgAmount = data.amounts.reduce((s, a) => s + a, 0) / data.amounts.length;
-    const allSimilar = data.amounts.every(a => Math.abs(a - avgAmount) / Math.abs(avgAmount) <= 0.1);
-    if (!allSimilar) continue;
-
-    // Determine frequency: monthly if dates span with ~30d intervals, yearly if ~365d
-    const sortedDates = [...data.dates].sort();
-    let frequency: 'monthly' | 'yearly' | null = null;
-    if (sortedDates.length >= 2) {
-      const first = new Date(sortedDates[0]).getTime();
-      const last = new Date(sortedDates[sortedDates.length - 1]).getTime();
-      const avgDays = (last - first) / (sortedDates.length - 1) / 86400000;
-      if (avgDays >= 25 && avgDays <= 35) frequency = 'monthly';
-      else if (avgDays >= 340 && avgDays <= 390) frequency = 'yearly';
-    }
-    if (!frequency) continue;
-
-    const cat = categorizeTransaction(data.label);
-    const monthlyAmount = frequency === 'yearly' ? avgAmount / 12 : avgAmount;
-    subscriptions.push({
-      merchant,
-      amount: Math.round(avgAmount * 100) / 100,
-      frequency,
-      category: cat.category,
-      icon: cat.icon,
-      color: cat.color,
-      lastDate: sortedDates[sortedDates.length - 1],
-      totalYearly: Math.round(monthlyAmount * 12 * 100) / 100,
-      dates: sortedDates,
-    });
-  }
-
-  const totalMonthly = subscriptions.reduce((s, sub) => s + (sub.frequency === 'monthly' ? sub.amount : sub.amount / 12), 0);
-  const totalYearly = subscriptions.reduce((s, sub) => s + sub.totalYearly, 0);
+  const usage = c.req.query('usage') || c.req.query('scope');
+  const recurring = await getRecurringResponse(userId, usage);
+  const subscriptions = recurring.series.map(recurringToLegacySubscription);
 
   return c.json({
     subscriptions: subscriptions.sort((a, b) => a.amount - b.amount),
-    totalMonthly: Math.round(totalMonthly * 100) / 100,
-    totalYearly: Math.round(totalYearly * 100) / 100,
-    count: subscriptions.length,
+    totalMonthly: -recurring.total_monthly,
+    totalYearly: -recurring.total_yearly,
+    count: recurring.count,
+    series: recurring.series,
   });
 });
 
@@ -620,57 +556,32 @@ router.get('/api/analysis/summary', async (c) => {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
   const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().split('T')[0];
-
-  let where = 'ba.user_id = ?';
-  const params: any[] = [userId];
-  if (usage === 'personal') { where += ' AND ba.usage = ?'; params.push('personal'); }
-  else if (usage === 'professional') { where += ' AND ba.usage = ?'; params.push('professional'); }
+  const prevEndDate = new Date(`${monthStart}T00:00:00Z`);
+  prevEndDate.setUTCDate(prevEndDate.getUTCDate() - 1);
+  const prevEnd = prevEndDate.toISOString().slice(0, 10);
 
   const [currentTxs, prevTxs] = await Promise.all([
-    db.execute({
-      sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ${where} AND t.date >= ?`,
-      args: [...params, monthStart],
-    }),
-    db.execute({
-      sql: `SELECT t.amount FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ${where} AND t.date >= ? AND t.date < ?`,
-      args: [...params, prevMonthStart, monthStart],
-    }),
+    fetchClassifiedTransactions(userId, { usage, from: monthStart }),
+    fetchClassifiedTransactions(userId, { usage, from: prevMonthStart, to: prevEnd }),
   ]);
 
   let income = 0, expenses = 0;
   const catTotals = new Map<string, number>();
-  for (const row of currentTxs.rows as any[]) {
+  for (const row of currentTxs) {
     if (row.amount > 0) income += row.amount;
     else {
       expenses += row.amount;
-      const cat = categorizeTransaction(row.label || '');
-      catTotals.set(cat.category, (catTotals.get(cat.category) || 0) + row.amount);
+      catTotals.set(row.category, (catTotals.get(row.category) || 0) + row.amount);
     }
   }
 
   const topCategory = [...catTotals.entries()].sort((a, b) => a[1] - b[1])[0]?.[0] || null;
 
-  const prevTotal = (prevTxs.rows as any[]).reduce((s: number, r: any) => s + r.amount, 0);
+  const prevTotal = prevTxs.reduce((s, r) => s + r.amount, 0);
   const currentNet = income + expenses;
   const trend = prevTotal !== 0 ? `${currentNet >= prevTotal ? '+' : ''}${Math.round(((currentNet - prevTotal) / Math.abs(prevTotal)) * 100)}%` : '—';
 
-  // Subscriptions count (simplified: just count distinct monthly merchants from last 2 months)
-  const sub2mo = await db.execute({
-    sql: `SELECT t.label, t.amount FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id
-          WHERE ${where} AND t.amount < 0 AND t.date >= ?`,
-    args: [...params, prevMonthStart],
-  });
-  // Group label -> amounts, keep those appearing in both months
-  const subMap = new Map<string, number[]>();
-  for (const r of sub2mo.rows as any[]) {
-    const key = (r.label || '').trim().toUpperCase().split(/\s+/).slice(0, 2).join(' ');
-    if (!subMap.has(key)) subMap.set(key, []);
-    subMap.get(key)!.push(r.amount);
-  }
-  let subCount = 0, subMonthly = 0;
-  for (const [, amounts] of subMap.entries()) {
-    if (amounts.length >= 2) { subCount++; subMonthly += amounts[0]; }
-  }
+  const recurring = await getRecurringResponse(userId, usage);
 
   return c.json({
     budget: {
@@ -679,8 +590,8 @@ router.get('/api/analysis/summary', async (c) => {
       top_category: topCategory,
     },
     subscriptions: {
-      count: subCount,
-      monthly: Math.round(subMonthly * 100) / 100,
+      count: recurring.count,
+      monthly: -recurring.total_monthly,
     },
     cashflow: {
       current_month: Math.round(currentNet * 100) / 100,
