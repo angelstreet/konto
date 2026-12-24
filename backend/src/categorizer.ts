@@ -71,6 +71,9 @@ export const SYSTEM_RULES: SystemRule[] = [
   { id: 'sys-assurance-emprunteur', pattern: /ASSURANCE\s+(?:EMPRUNTEUR|PRET|CREDIT|DELEGATION)|EMPRUNTEUR\b|\bADI\b/, category: 'assurance emprunteur', scope: 'all', priority: 95 },
   // Generic assurance before logement: "ASSURANCE HABITATION" is insurance.
   { id: 'sys-assurance', pattern: /\bAXA\b|\bMAIF\b|\bALLIANZ\b|\bMACIF\b|\bMMA\b|\bASSURANCE\b|\bMUTUELLE\b|\bAPRIL\b|\bAVIVA\b|\bGENERALI\b|\bGROUPAMA\b|\bCNP\b|\bMATMUT\b|\bHARMONIE\b|\bMGEN\b|\bSWISSLIFE\b|\bSURAVENIR\b|\bPREDICA\b/, category: 'assurance', scope: 'all', priority: 90 },
+  // Home-insurance policy debits (HABITATION BQ<policy digits>, ASSURANCE HABITATION).
+  // Priority stays below impôts (82) so TAXE HABITATION is never swallowed.
+  { id: 'sys-assurance-habitation', pattern: /\bASSURANCE\s+HABITATION\b|\bHABITATION\s+BQ\d+/, category: 'assurance', scope: 'all', priority: 81 },
   // Loan instalments and mortgages.
   { id: 'sys-pret', pattern: /ECHEANCE\s+PRET|ECH\s*PRET|PRET\s+IMMOBILIER|PRET\s+IMM\b|PRET\s+PERSO|PRET\s+ETUDIANT|CREDIT\s+FONCIER|PLV\s+PARTIEL\s+ECH|REMBOURSEMENT\s+(?:PRET|CREDIT)|\bLOAN\b|\bMORTGAGE\b|\bECHEANCE\b.*\bPRET\b/, category: 'prêt', scope: 'all', priority: 88 },
   // Rent.
@@ -108,6 +111,11 @@ export const SYSTEM_RULES: SystemRule[] = [
   { id: 'sys-sante', pattern: /PHARMACIE|DOCTOLIB|\bCPAM\b|\bAMELI\b|HOPITAL|CLINIQUE|MEDECIN|DENTISTE|OPTICIEN|LABORATOIRE|MUTUELLE\s+SANTE/, category: 'santé', scope: 'all', priority: 58 },
   // Investments.
   { id: 'sys-investissement', pattern: /ACHAT.*BOURSE|BOURSE.*TITRES|ARBITRAGE|EQUILIBRAGE/, category: 'investissement', scope: 'all', priority: 55 },
+  // Investment / crypto / savings purchases and transfers.
+  { id: 'sys-investissement-achat', pattern: /\bACHAT\s+(?:CRYPTO(?:MONNAIES?)?|ACTIONS?|(?:BTC|ETH|SOL|USDC|USDT|XRP|ADA|AVAX|DOT|MATIC|POL|LTC|BCH|DOGE|BNB|LINK|ATOM|XLM|ALGO|UNI|AAVE|EURC|XTZ|NEAR|FIL|APT|ARB|OP|SUI|TON))\b/, category: 'investissement', scope: 'all', priority: 55 },
+  { id: 'sys-investissement-versement', pattern: /\bVERSEMENT\b.*(?:\bPER\b|COMPTE\s+TITRES?|\bESSENTIEL\b)|COMPTE\s+TITRE\s+ORDINAIRE/, category: 'investissement', scope: 'all', priority: 55 },
+  // Interest and dividends (below frais bancaires 70 so INTERETS DEBITEURS stays a bank fee).
+  { id: 'sys-investissement-interets', pattern: /\bINTERETS?\b(?!\s+DEBITEURS?)|\bDIVIDENDES?\b/, category: 'investissement', scope: 'all', priority: 54 },
   // Real estate management.
   { id: 'sys-immobilier', pattern: /GESTIONNAIRE|AGENCE\s+IMMO|GESTION\s+IMMO/, category: 'immobilier', scope: 'all', priority: 52 },
   // Legal.
