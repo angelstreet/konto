@@ -10,7 +10,19 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';
+import { counterpartyKey } from '../normalizer.js';
 import { inferAndPersistLoanDetails } from './loans.js';
+
+/** Deterministic tx_hash for Powens rows: provider id when present, else a stable hash of account/date/amount/label. */
+function powensTxHash(accountId: number, tx: any): string {
+  if (tx.id !== undefined && tx.id !== null && String(tx.id).trim() !== '') {
+    return `powens_${tx.id}`;
+  }
+  const label = (tx.original_wording || tx.wording || '').trim();
+  const date = String(tx.date || tx.rdate || '').slice(0, 10);
+  const value = Number(tx.value || 0).toFixed(2);
+  return `powens_f_${sha256(`${accountId}|${date}|${value}|${label}`).slice(0, 24)}`;
+}
 
 // --- Helper: deduplicated bank account find-or-create ---
 // Tries to find an existing account by (company_id, provider, provider_account_id) first,
@@ -1408,15 +1420,15 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
     }
 
     for (const tx of transactions) {
-      const baseLabel = (tx.original_wording || tx.wording || '').trim();
-      const fallbackKey = `${account.id}|${tx.date || tx.rdate}|${tx.value}|${baseLabel}`;
-      const txHash = tx.id ? `powens_${tx.id}` : `powens_f_${sha256(fallbackKey).slice(0, 20)}`;
+      const label = tx.original_wording || tx.wording || '';
+      const txHash = powensTxHash(account.id, tx);
       await db.execute({
-        sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash)
-              VALUES (?, ?, ?, ?, ?, ?)
+        sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash, counterparty_key)
+              VALUES (?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(bank_account_id, tx_hash) DO UPDATE SET
-                date=excluded.date, amount=excluded.amount, label=excluded.label, category=excluded.category`,
-        args: [account.id, tx.date || tx.rdate, tx.value, tx.original_wording || tx.wording, tx.category?.name || null, txHash]
+                date=excluded.date, amount=excluded.amount, label=excluded.label, category=excluded.category,
+                counterparty_key=COALESCE(excluded.counterparty_key, transactions.counterparty_key)`,
+        args: [account.id, tx.date || tx.rdate, tx.value, label, tx.category?.name || null, txHash, counterpartyKey(label)]
       });
     }
 
@@ -1614,13 +1626,15 @@ router.post('/api/bank/sync-all', async (c) => {
             bulkOffset += 500;
           }
           for (const tx of bulkAll) {
-            const txHash = tx.id ? `powens_${tx.id}` : null;
+            const label = tx.original_wording || tx.wording || '';
+            const txHash = powensTxHash(localAcc.id, tx);
             await db.execute({
-              sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash)
-                    VALUES (?, ?, ?, ?, ?, ?)
+              sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash, counterparty_key)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(bank_account_id, tx_hash) DO UPDATE SET
-                      date=excluded.date, amount=excluded.amount, label=excluded.label, category=excluded.category`,
-              args: [localAcc.id, tx.date || tx.rdate, tx.value, tx.original_wording || tx.wording, tx.category?.name || null, txHash]
+                      date=excluded.date, amount=excluded.amount, label=excluded.label, category=excluded.category,
+                      counterparty_key=COALESCE(excluded.counterparty_key, transactions.counterparty_key)`,
+              args: [localAcc.id, tx.date || tx.rdate, tx.value, label, tx.category?.name || null, txHash, counterpartyKey(label)]
             });
           }
           totalSynced += bulkAll.length;

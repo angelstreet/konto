@@ -2,7 +2,7 @@ import { API } from '../config';
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Home, Car, Watch, Package, Plus, Pencil, Trash2, ChevronDown, X, ArrowLeft, Scale
+  Home, Car, Watch, Package, Plus, Pencil, Trash2, ChevronDown, X, ArrowLeft, Scale, Link2
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
@@ -64,6 +64,14 @@ export default function Assets() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [cashflowPeriod, setCashflowPeriod] = useState<'12m' | 'ytd' | 'all'>('12m');
+  const [cashflow, setCashflow] = useState<any | null>(null);
+  const [cashflowLoading, setCashflowLoading] = useState(false);
+  const [cashflowError, setCashflowError] = useState<string | null>(null);
+  const [summaryAssetType, setSummaryAssetType] = useState<'real_estate' | 'all'>('real_estate');
+  const [summary, setSummary] = useState<any | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{ message: string; onConfirm: () => void } | null>(null);
   const [form, setForm] = useState({
     type: 'real_estate', name: '', purchase_price: '', notary_fees: '', travaux: '', purchase_date: '',
@@ -106,6 +114,63 @@ export default function Assets() {
     invalidateApi(accountsUrl);
     refetchAssets();
   };
+
+  // Actual bank cashflow for the expanded asset
+  useEffect(() => {
+    if (!expandedId) {
+      setCashflow(null);
+      setCashflowError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setCashflow(null);
+    setCashflowLoading(true);
+    setCashflowError(null);
+    authFetch(`${API}/assets/${expandedId}/cashflow?period=${cashflowPeriod}`, { signal: controller.signal })
+      .then(r => {
+        if (!r.ok) throw new Error(`API ${r.status}`);
+        return r.json();
+      })
+      .then(d => {
+        if (!controller.signal.aborted) setCashflow(d);
+      })
+      .catch((err: any) => {
+        if (!controller.signal.aborted && err?.name !== 'AbortError') {
+          setCashflowError(t('asset_cashflow_error', 'Could not load actual cashflow'));
+          setCashflow(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCashflowLoading(false);
+      });
+    return () => controller.abort();
+  }, [expandedId, cashflowPeriod, authFetch, t]);
+
+  // Portfolio-level cashflow summary (Personal / Pro / All), synced with the
+  // same period selector as the per-asset view.
+  useEffect(() => {
+    const controller = new AbortController();
+    setSummaryLoading(true);
+    setSummaryError(null);
+    authFetch(`${API}/assets/cashflow/summary?period=${cashflowPeriod}&asset_type=${summaryAssetType}`, { signal: controller.signal })
+      .then(r => {
+        if (!r.ok) throw new Error(`API ${r.status}`);
+        return r.json();
+      })
+      .then(d => {
+        if (!controller.signal.aborted) setSummary(d);
+      })
+      .catch((err: any) => {
+        if (!controller.signal.aborted && err?.name !== 'AbortError') {
+          setSummaryError(t('asset_summary_error', 'Could not load portfolio cashflow'));
+          setSummary(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSummaryLoading(false);
+      });
+    return () => controller.abort();
+  }, [cashflowPeriod, summaryAssetType, authFetch, t]);
 
   const loanAccounts = accounts.filter(a => a.type === 'loan');
 
@@ -315,6 +380,121 @@ export default function Assets() {
           </span>
         </div>
       )}
+
+      {/* Global portfolio cashflow summary — Personal / Pro / All */}
+      <div className="bg-surface rounded-xl border border-border p-3.5 mb-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+            {summaryAssetType === 'real_estate'
+              ? t('asset_summary_title', 'Global real estate: income vs loans & spending')
+              : t('asset_summary_title_all', 'Global assets: income vs loans & spending')}
+          </h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex gap-1 text-[11px]">
+              <button
+                onClick={() => setSummaryAssetType('real_estate')}
+                className={`px-2 py-0.5 rounded-md border transition-colors ${
+                  summaryAssetType === 'real_estate'
+                    ? 'bg-accent-500/20 border-accent-500/50 text-accent-400'
+                    : 'border-border text-muted hover:text-white'
+                }`}
+              >
+                {t('asset_summary_real_estate', 'Real estate')}
+              </button>
+              <button
+                onClick={() => setSummaryAssetType('all')}
+                className={`px-2 py-0.5 rounded-md border transition-colors ${
+                  summaryAssetType === 'all'
+                    ? 'bg-accent-500/20 border-accent-500/50 text-accent-400'
+                    : 'border-border text-muted hover:text-white'
+                }`}
+              >
+                {t('asset_summary_all_assets', 'All assets')}
+              </button>
+            </div>
+            <div className="flex gap-1 text-[11px]">
+              {(['12m', 'ytd', 'all'] as const).map(p => (
+                <button
+                  key={p}
+                  onClick={() => setCashflowPeriod(p)}
+                  className={`px-2 py-0.5 rounded-md border transition-colors ${
+                    cashflowPeriod === p
+                      ? 'bg-accent-500/20 border-accent-500/50 text-accent-400'
+                      : 'border-border text-muted hover:text-white'
+                  }`}
+                >
+                  {p === '12m' ? t('period_12m', '12 months') : p === 'ytd' ? t('period_ytd', 'YTD') : t('period_all', 'All')}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {summaryLoading ? (
+          <p className="text-xs text-muted">{t('asset_summary_loading', 'Loading portfolio cashflow...')}</p>
+        ) : summaryError ? (
+          <p className="text-xs text-red-400">{summaryError}</p>
+        ) : summary && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {([
+              { key: 'personal', labelKey: 'asset_summary_personal', fallback: 'Personal' },
+              { key: 'professional', labelKey: 'asset_summary_professional', fallback: 'Pro' },
+              { key: 'all', labelKey: 'asset_summary_all', fallback: 'All' },
+            ] as const).map(({ key, labelKey, fallback }) => {
+              const b = summary[key];
+              if (!b) return null;
+              const highlighted = (key === 'personal' && scope === 'personal') || (key === 'professional' && scope === 'pro');
+              const net = Number(b.net_cashflow) || 0;
+              const roiPct = b.actual_roi_pct;
+              return (
+                <div
+                  key={key}
+                  className={`rounded-lg border p-3 ${
+                    highlighted ? 'border-accent-500 ring-1 ring-accent-500/40 bg-accent-500/5' : 'border-border bg-black/20'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <p className="text-xs font-semibold text-white">{t(labelKey, fallback)}</p>
+                    <span className="text-[10px] text-muted whitespace-nowrap">
+                      {b.asset_count} · {f(b.total_valuation)}
+                    </span>
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted">{t('asset_summary_income', 'Income')}</span>
+                      <span className="text-green-400 font-medium">{f(b.actual_inflows)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted">{t('asset_summary_loans', 'Loans')}</span>
+                      <span className="text-red-400">{f(b.loan_outflows)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted">{t('asset_summary_other_spending', 'Other spending')}</span>
+                      <span className="text-red-400">{f(b.other_outflows)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 pt-1 border-t border-border/50">
+                      <span className="text-muted">{t('asset_summary_net_cashflow', 'Net cashflow')}</span>
+                      <span className={`font-semibold ${net >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                        {net >= 0 ? '+' : ''}{f(net)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted">{t('asset_summary_roi', 'ROI')}</span>
+                      {roiPct != null ? (
+                        <span className={`font-semibold ${Number(roiPct) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                          {Number(roiPct) >= 0 ? '+' : ''}{Number(roiPct).toFixed(2)}%
+                        </span>
+                      ) : (
+                        <span className="text-muted">—</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Mobile: Filter dropdown panel (toggled from header button) */}
       <div className="md:hidden mb-3">
@@ -827,6 +1007,210 @@ export default function Assets() {
                         </div>
                       );
                     })()}
+
+                    {/* Actual bank-linked income & outcome / ROI — manual estimates and loan stay separate */}
+                    <div className="mt-4 pt-3 border-t border-border/50">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                          {t('asset_actual_cashflow', 'Income & outcome / actual ROI')}
+                        </p>
+                        <div className="flex gap-1 text-[11px]">
+                          {(['12m', 'ytd', 'all'] as const).map(p => (
+                            <button
+                              key={p}
+                              onClick={e => { e.stopPropagation(); setCashflowPeriod(p); }}
+                              className={`px-2 py-0.5 rounded-md border transition-colors ${
+                                cashflowPeriod === p
+                                  ? 'bg-accent-500/20 border-accent-500/50 text-accent-400'
+                                  : 'border-border text-muted hover:text-white'
+                              }`}
+                            >
+                              {p === '12m' ? t('period_12m', '12 months') : p === 'ytd' ? t('period_ytd', 'YTD') : t('period_all', 'All')}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {cashflowLoading ? (
+                        <p className="text-xs text-muted">{t('asset_cashflow_loading', 'Loading actual cashflow...')}</p>
+                      ) : cashflowError ? (
+                        <p className="text-xs text-red-400">{cashflowError}</p>
+                      ) : cashflow && (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-3 gap-2 text-center">
+                            <div className="bg-green-500/5 border border-green-500/20 rounded-lg p-2">
+                              <p className="text-[10px] text-muted uppercase">{t('actual_income', 'Actual income')}</p>
+                              <p className="text-sm font-semibold text-green-400">{f(cashflow.actual.income)}</p>
+                            </div>
+                            <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-2">
+                              <p className="text-[10px] text-muted uppercase">{t('actual_outcome', 'Actual outcome')}</p>
+                              <p className="text-sm font-semibold text-red-400">{f(cashflow.actual.outcome)}</p>
+                            </div>
+                            <div className="bg-white/5 border border-border rounded-lg p-2">
+                              <p className="text-[10px] text-muted uppercase">{t('actual_net_cashflow', 'Actual net cashflow')}</p>
+                              <p className={`text-sm font-semibold ${cashflow.actual.net_cashflow >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                {cashflow.actual.net_cashflow >= 0 ? '+' : ''}{f(cashflow.actual.net_cashflow)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 text-xs">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-muted">{t('monthly', 'Monthly')} ({t('actual_net_cashflow', 'Actual net cashflow')})</span>
+                              <span className={cashflow.monthly.net_cashflow >= 0 ? 'text-green-400' : 'text-red-400'}>
+                                {cashflow.monthly.net_cashflow >= 0 ? '+' : ''}{f(cashflow.monthly.net_cashflow)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-muted">{t('annualized', 'Annualized')} ({t('actual_net_cashflow', 'Actual net cashflow')})</span>
+                              <span className={cashflow.annualized.net_cashflow >= 0 ? 'text-green-400' : 'text-red-400'}>
+                                {cashflow.annualized.net_cashflow >= 0 ? '+' : ''}{f(cashflow.annualized.net_cashflow)}
+                              </span>
+                            </div>
+                            {a.type === 'real_estate' && cashflow.roi.applicable ? (
+                              <>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-muted">{t('actual_roi', 'Actual ROI')}</span>
+                                  <span className={cashflow.roi.percent >= 0 ? 'text-green-400 font-semibold' : 'text-red-400 font-semibold'}>
+                                    {cashflow.roi.percent >= 0 ? '+' : ''}{Number(cashflow.roi.percent).toFixed(2)}%
+                                  </span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-muted">
+                                    {cashflow.roi.basis_source === 'acquisition_cost'
+                                      ? t('roi_basis_acquisition', 'Basis: acquisition cost')
+                                      : t('roi_basis_current_value', 'Basis: current value')}
+                                  </span>
+                                  <span>{f(cashflow.roi.basis)}</span>
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-muted">{t('net_cost_of_ownership', 'Net cost of ownership')}</span>
+                                  <span className="text-red-400 font-semibold">{f(cashflow.cost_of_ownership.net_cost_of_ownership)}</span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-muted">{t('total_outcome', 'Total outcome')}</span>
+                                  <span>{f(cashflow.cost_of_ownership.total_outcome)}</span>
+                                </div>
+                              </>
+                            )}
+                          </div>
+
+                          {/* Breakdown by category */}
+                          {cashflow.breakdown.by_category.length > 0 && (
+                            <div>
+                              <p className="text-[10px] text-muted uppercase mb-1">{t('by_category', 'By category')}</p>
+                              <div className="space-y-1">
+                                {cashflow.breakdown.by_category.map((c: any) => (
+                                  <div key={c.category} className="flex justify-between gap-2 text-xs">
+                                    <span className="text-muted truncate">{c.icon} {c.category}</span>
+                                    <span className="flex-shrink-0">
+                                      {c.income > 0 && <span className="text-green-400">+{f(c.income)}</span>}
+                                      {c.income > 0 && c.outcome > 0 && <span className="text-muted"> / </span>}
+                                      {c.outcome > 0 && <span className="text-red-400">-{f(c.outcome)}</span>}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Linked recurring series */}
+                          {cashflow.recurring.length > 0 && (
+                            <div>
+                              <p className="text-[10px] text-muted uppercase mb-1">{t('linked_series', 'Linked recurring series')}</p>
+                              <div className="space-y-1">
+                                {cashflow.recurring.map((r: any) => (
+                                  <div key={r.id} className="flex justify-between gap-2 text-xs">
+                                    <span className="text-muted truncate inline-flex items-center gap-1">
+                                      <Link2 size={10} className="text-blue-400" /> {r.icon} {r.display_name}
+                                    </span>
+                                    <span className={r.period_net >= 0 ? 'text-green-400' : 'text-red-400'}>
+                                      {r.period_net >= 0 ? '+' : ''}{f(r.period_net)}
+                                      <span className="text-muted"> ({r.period_count})</span>
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Linked transactions */}
+                          <div>
+                            <p className="text-[10px] text-muted uppercase mb-1">
+                              {t('linked_transactions', 'Linked transactions')} ({cashflow.transactions.length})
+                            </p>
+                            {cashflow.transactions.length === 0 ? (
+                              <p className="text-xs text-muted">{t('no_linked_transactions', 'No linked transactions for this period')}</p>
+                            ) : (
+                              <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                                {cashflow.transactions.slice(0, 50).map((tx: any) => (
+                                  <div key={tx.id} className="flex justify-between gap-2 text-xs">
+                                    <span className="text-muted truncate">
+                                      {tx.date?.slice(0, 10)} · {tx.label}
+                                      {tx.is_mortgage && (
+                                        <span className="ml-1 px-1 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px]">
+                                          {t('mortgage_badge', 'Mortgage')}
+                                        </span>
+                                      )}
+                                      {tx.is_recurring && (
+                                        <span className="ml-1 px-1 py-0.5 rounded bg-accent-500/15 text-accent-400 text-[9px]">
+                                          {t('recurring_badge', 'Recurring')}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className={`flex-shrink-0 ${tx.amount >= 0 ? 'text-green-400' : 'text-white'}`}>
+                                      {tx.amount >= 0 ? '+' : ''}{f(tx.amount)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Manual estimates — explicitly not part of actual totals */}
+                          <div className="bg-white/5 rounded-lg p-2">
+                            <p className="text-[10px] text-muted uppercase mb-1">
+                              {t('manual_estimates', 'Manual estimates (not included in actual)')}
+                            </p>
+                            <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
+                              <span className="text-muted">{t('monthly_revenues', 'Monthly revenues')}</span>
+                              <span className="text-right text-green-400">{f(cashflow.manual.monthly_revenues)}</span>
+                              <span className="text-muted">{t('monthly_costs', 'Monthly costs')}</span>
+                              <span className="text-right text-red-400">{f(cashflow.manual.monthly_costs)}</span>
+                              <span className="text-muted">{t('manual_net_cashflow', 'Manual net cashflow')}</span>
+                              <span className={`text-right ${cashflow.manual.monthly_net >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                {cashflow.manual.monthly_net >= 0 ? '+' : ''}{f(cashflow.manual.monthly_net)}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Linked loan — shown separately, never added to actual totals */}
+                          {cashflow.loan.linked && (
+                            <div className="bg-amber-500/5 border border-amber-500/20 rounded-lg p-2 text-xs">
+                              <p className="text-[10px] text-muted uppercase mb-1">
+                                {t('linked_loan_separate', 'Linked loan (shown separately, not added to actual totals)')}
+                              </p>
+                              {cashflow.loan.name && <p className="text-white truncate">{cashflow.loan.name}</p>}
+                              {!cashflow.loan.unavailable && (
+                                <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 mt-1">
+                                  <span className="text-muted">{t('mortgage_instalment', 'Instalment')}</span>
+                                  <span className="text-right">{f(cashflow.loan.monthly_total)}/{t('monthly_short', 'mo')}</span>
+                                  <span className="text-muted">{t('annualized', 'Annualized')}</span>
+                                  <span className="text-right">{f(cashflow.loan.annualized_total)}</span>
+                                </div>
+                              )}
+                              {cashflow.loan.mortgage_transaction_count > 0 && (
+                                <p className="text-[10px] text-amber-400 mt-1">
+                                  {t('mortgage_transactions', 'Linked mortgage transactions')}: {cashflow.loan.mortgage_transaction_count} · {f(cashflow.loan.mortgage_transactions_total)}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
 
                     {a.notes && <p className="mt-2 text-xs text-muted italic">{a.notes}</p>}
                   </div>

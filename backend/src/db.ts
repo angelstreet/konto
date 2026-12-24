@@ -1,4 +1,5 @@
 import { createClient, Client } from '@libsql/client';
+import { syncSystemRules } from './systemRules.js';
 
 // Mutable reference — enables hot-swap on token rotation
 let _client: Client = createClient({
@@ -634,14 +635,16 @@ export async function migrateDatabase() {
       phone TEXT,
       address TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
+    )
+  `);
 
+  await db.execute(`
     CREATE TABLE IF NOT EXISTS visual_reports (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL REFERENCES users(id),
       pdf_data BLOB NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
+    )
   `);
 
   // Check if PII still lives in users table (real emails, not placeholders)
@@ -905,6 +908,125 @@ export async function migrateDatabase() {
     try { await db.execute(`SELECT ${name} FROM fiscal_data LIMIT 1`); } catch {
       await db.execute(`ALTER TABLE fiscal_data ADD COLUMN ${col}`);
     }
+  }
+
+  // --- Classification & recurring bills schema (issue #16) ---
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS category_rules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      pattern TEXT NOT NULL,
+      match_type TEXT NOT NULL DEFAULT 'contains',
+      category TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'all',
+      priority INTEGER NOT NULL DEFAULT 100,
+      source TEXT NOT NULL DEFAULT 'user',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_unique
+      ON category_rules(user_id, pattern, match_type, scope, source)
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_category_rules_user ON category_rules(user_id)
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS counterparties (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      normalized_key TEXT NOT NULL,
+      display_name TEXT,
+      default_category TEXT,
+      kind TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_counterparties_user_key
+      ON counterparties(user_id, normalized_key)
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS recurring_series (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      counterparty_id INTEGER REFERENCES counterparties(id),
+      bank_account_id INTEGER REFERENCES bank_accounts(id),
+      usage TEXT NOT NULL DEFAULT 'personal',
+      cadence TEXT NOT NULL,
+      expected_amount REAL NOT NULL DEFAULT 0,
+      amount_varies INTEGER NOT NULL DEFAULT 0,
+      last_seen TEXT,
+      next_expected TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      user_confirmed INTEGER NOT NULL DEFAULT 0,
+      category TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_recurring_series_unique
+      ON recurring_series(user_id, counterparty_id, bank_account_id)
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_recurring_series_user ON recurring_series(user_id, usage)
+  `);
+
+  try {
+    await db.execute("SELECT category_override FROM transactions LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE transactions ADD COLUMN category_override TEXT");
+  }
+  try {
+    await db.execute("SELECT counterparty_key FROM transactions LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE transactions ADD COLUMN counterparty_key TEXT");
+  }
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_transactions_counterparty
+      ON transactions(bank_account_id, counterparty_key)
+  `);
+
+  // --- Asset ROI linking (issue #18) ---
+  // A transaction, a recurring series or a user category rule can point at an
+  // asset. All three are nullable and additive: existing rows stay untouched.
+  try {
+    await db.execute("SELECT asset_id FROM transactions LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE transactions ADD COLUMN asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL");
+  }
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_transactions_asset
+      ON transactions(asset_id)
+  `);
+  try {
+    await db.execute("SELECT asset_id FROM recurring_series LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE recurring_series ADD COLUMN asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL");
+  }
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_recurring_series_asset
+      ON recurring_series(asset_id)
+  `);
+  try {
+    await db.execute("SELECT asset_id FROM category_rules LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE category_rules ADD COLUMN asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL");
+  }
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_category_rules_asset
+      ON category_rules(asset_id)
+  `);
+
+  // Converge system category rules for every user to the current in-code
+  // SYSTEM_RULES (insert missing, update changed, delete obsolete) so existing
+  // users pick up rule changes automatically on deploy.
+  const users = await db.execute(`SELECT id FROM users`);
+  for (const userRow of users.rows as any[]) {
+    await syncSystemRules(db, Number(userRow.id));
   }
 
   // Generic key-value cache table (survives Vercel cold starts)

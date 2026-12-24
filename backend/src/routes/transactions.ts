@@ -7,6 +7,9 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';
+import { counterpartyKey } from '../normalizer.js';
+import { fetchClassifiedTransactions } from '../classificationService.js';
+import { getPersistedRecurringSeries } from '../classificationService.js';
 
 const router = new Hono();
 
@@ -21,32 +24,56 @@ router.get('/api/transactions', async (c) => {
   const companyId = c.req.query('company_id');
   const year = c.req.query('year');
   const month = c.req.query('month'); // 1-12
+  const categoryFilter = c.req.query('category');
+  const assetFilter = c.req.query('asset_id');
 
-  let where = 'ba.user_id = ?';
-  const params: any[] = [userId];
-
-  if (accountId) { where += ' AND t.bank_account_id = ?'; params.push(accountId); }
-  if (search) { where += ' AND t.label LIKE ?'; params.push(`%${search}%`); }
-  if (year && month) {
-    const m = month.padStart(2, '0');
-    where += " AND t.date >= ? AND t.date < ?";
-    const startDate = `${year}-${m}-01`;
-    const nextMonth = parseInt(month) === 12 ? `${parseInt(year) + 1}-01-01` : `${year}-${String(parseInt(month) + 1).padStart(2, '0')}-01`;
-    params.push(startDate, nextMonth);
-  } else if (year) { where += " AND strftime('%Y', t.date) = ?"; params.push(year); }
-  if (usage === 'personal') { where += ' AND ba.usage = ?'; params.push('personal'); }
-  else if (usage === 'professional') { where += ' AND ba.usage = ?'; params.push('professional'); }
-  else if (companyId) { where += ' AND ba.company_id = ?'; params.push(companyId); }
-
-  const totalResult = await db.execute({ sql: `SELECT COUNT(*) as count FROM transactions t LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id WHERE ${where}`, args: params });
-  const total = (totalResult.rows[0] as any).count;
-
-  const rows = await db.execute({
-    sql: `SELECT t.*, ba.name as account_name, ba.custom_name as account_custom_name, ba.currency as account_currency
-          FROM transactions t LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id
-          WHERE ${where} ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?`,
-    args: [...params, limit, offset]
+  let rows = await fetchClassifiedTransactions(userId, {
+    accountId, usage, companyId, year, month, search,
   });
+
+  if (assetFilter !== undefined && assetFilter !== '') {
+    const wanted = String(assetFilter).trim().toLowerCase();
+    if (wanted === 'none' || wanted === 'unlinked' || wanted === 'null') {
+      rows = rows.filter((tx) => tx.asset_id == null);
+    } else {
+      const wantedId = Number(wanted);
+      if (!Number.isFinite(wantedId)) return c.json({ error: 'invalid asset_id' }, 400);
+      rows = rows.filter((tx) => tx.asset_id != null && Number(tx.asset_id) === wantedId);
+    }
+  }
+
+  if (categoryFilter) {
+    const wanted = categoryFilter.trim().toLowerCase();
+    rows = rows.filter((tx) => {
+      if (wanted === 'uncategorized' || wanted === 'non_classe' || wanted === 'non-classe') {
+        return tx.category === 'autre';
+      }
+      return String(tx.category || '').toLowerCase() === wanted;
+    });
+  }
+
+  // Mark recurring transactions so the list can show a badge.
+  try {
+    const recurring = await getPersistedRecurringSeries(userId);
+    const recurringMap = new Map(recurring.map((s) => [`${s.bank_account_id}|${s.counterparty_key}`, s]));
+    for (const tx of rows) {
+      const match = recurringMap.get(`${tx.bank_account_id}|${tx.counterparty_key}`);
+      if (match) {
+        tx.is_recurring = true;
+        tx.recurring_id = match.id;
+        tx.recurring_cadence = match.cadence;
+      } else {
+        tx.is_recurring = false;
+        tx.recurring_id = null;
+        tx.recurring_cadence = null;
+      }
+    }
+  } catch {
+    // Recurring detection must never break the transaction list.
+  }
+
+  const total = rows.length;
+  const transactions = rows.slice(offset, offset + limit);
 
   // Get available years for the filter (scoped to account if filtered)
   let yearsWhere = 'ba.user_id = ?';
@@ -61,7 +88,7 @@ router.get('/api/transactions', async (c) => {
   });
   const years = yearsResult.rows.map((r: any) => r.year).filter(Boolean);
 
-  return c.json({ transactions: rows.rows, total, limit, offset, years });
+  return c.json({ transactions, total, limit, offset, years });
 });
 
 // --- Company info from SIREN ---
@@ -114,10 +141,10 @@ router.post('/api/import/csv', async (c) => {
 
     const txHash = `${batchId}_${date}_${amt}_${(row.label || '').slice(0, 30).replace(/[^a-zA-Z0-9]/g, '')}`;
     await db.execute({
-      sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash)
-            VALUES (?, ?, ?, ?, NULL, ?)
+      sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash, counterparty_key)
+            VALUES (?, ?, ?, ?, NULL, ?, ?)
             ON CONFLICT(bank_account_id, tx_hash) DO NOTHING`,
-      args: [account_id, date, amt, row.label || '', txHash],
+      args: [account_id, date, amt, row.label || '', txHash, counterpartyKey(row.label || '')],
     });
     existingKeys.add(key);
     imported++;

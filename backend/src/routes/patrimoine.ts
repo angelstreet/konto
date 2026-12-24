@@ -11,6 +11,22 @@ import { netWorthEur } from '../money.js';
 import { parseSmoobuCredentials, smoobuFetch } from '../smoobu-client.js';
 import { estimatePropertyPrice } from '../services/propertyEstimation.js';
 import { createPatrimoineSnapshot } from '../services/snapshots.js';
+import { fetchClassifiedTransactions, getPersistedRecurringSeries } from '../classificationService.js';
+import { categoryMeta } from '../categorizer.js';
+import {
+  round2,
+  resolveCashflowPeriod,
+  monthsForAllPeriod,
+  summarizeTransactions,
+  annualize,
+  monthlyAverage,
+  computeRoi,
+  computeCostOfOwnership,
+  acquisitionCost,
+  isMortgageTransaction,
+  manualMonthlyAmount,
+} from '../services/assetCashflow.js';
+import { buildAssetCashflowSummary } from '../services/assetCashflowSummary.js';
 
 const router = new Hono();
 
@@ -18,18 +34,19 @@ const router = new Hono();
 // ========== ASSETS ==========
 
 router.get('/api/assets', async (c) => {
+  const userId = await getUserId(c);
   const type = c.req.query('type');
   const usage = c.req.query('usage');
   const companyId = c.req.query('company_id');
-  let where = '1=1';
-  const params: any[] = [];
+  let where = 'a.user_id = ?';
+  const params: any[] = [userId];
   if (type) { where += ' AND a.type = ?'; params.push(type); }
   if (usage === 'personal') { where += " AND (a.usage = 'personal' OR a.usage IS NULL) AND a.company_id IS NULL"; }
   else if (usage === 'professional') { where += " AND (a.usage = 'professional' OR a.company_id IS NOT NULL)"; }
   if (companyId) { where += ' AND a.company_id = ?'; params.push(companyId); }
 
   const result = await db.execute({
-    sql: `SELECT a.*, ba.name as loan_name, ba.balance as loan_balance FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id WHERE ${where} ORDER BY a.created_at DESC`,
+    sql: `SELECT a.*, ba.name as loan_name, ba.balance as loan_balance FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id AND ba.user_id = a.user_id WHERE ${where} ORDER BY a.created_at DESC`,
     args: params
   });
   const assets = result.rows as any[];
@@ -52,8 +69,81 @@ router.get('/api/assets', async (c) => {
   return c.json(assets);
 });
 
+// Portfolio-level cashflow rollup for /assets, split into Personal, Pro and
+// All buckets. Registered before /api/assets/:id so it can never be swallowed
+// as an asset id.
+router.get('/api/assets/cashflow/summary', async (c) => {
+  const userId = await getUserId(c);
+
+  const rawPeriod = c.req.query('period') || '12m';
+  if (rawPeriod !== '12m' && rawPeriod !== 'ytd' && rawPeriod !== 'all') {
+    return c.json({ error: 'invalid period' }, 400);
+  }
+  const period = resolveCashflowPeriod(rawPeriod);
+  if (!period) return c.json({ error: 'invalid period' }, 400);
+
+  const assetType = c.req.query('asset_type') || 'real_estate';
+  if (assetType !== 'real_estate' && assetType !== 'all') {
+    return c.json({ error: 'invalid asset_type' }, 400);
+  }
+
+  const assetsRes = await db.execute({
+    sql: assetType === 'real_estate'
+      ? "SELECT * FROM assets WHERE user_id = ? AND type = 'real_estate'"
+      : 'SELECT * FROM assets WHERE user_id = ?',
+    args: [userId],
+  });
+  const assets = assetsRes.rows as any[];
+
+  // Classified transactions are fetched once for the period, then grouped by
+  // resolved asset_id; each transaction counts for at most one asset.
+  const query: any = {};
+  if (period.from) query.from = period.from;
+  if (period.to) query.to = period.to;
+  const userTransactions = await fetchClassifiedTransactions(userId, query);
+
+  // Linked loan schedule (monthly payment + insurance), user-scoped, reported
+  // separately and never added into actual outflows / net / ROI.
+  const loanIds = [...new Set(
+    assets
+      .map((a) => (a.linked_loan_account_id != null ? Number(a.linked_loan_account_id) : null))
+      .filter((id): id is number => id != null && Number.isFinite(id)),
+  )];
+  const loansByAccount: Record<number, number> = {};
+  if (loanIds.length > 0) {
+    const placeholders = loanIds.map(() => '?').join(', ');
+    const loanRes = await db.execute({
+      sql: `SELECT ba.id, ld.monthly_payment, ld.insurance_monthly
+            FROM bank_accounts ba
+            JOIN loan_details ld ON ld.bank_account_id = ba.id AND ld.user_id = ba.user_id
+            WHERE ba.user_id = ? AND ba.type = 'loan' AND ba.id IN (${placeholders})`,
+      args: [userId, ...loanIds],
+    });
+    for (const row of loanRes.rows as any[]) {
+      loansByAccount[Number(row.id)] =
+        (Number(row.monthly_payment) || 0) + (Number(row.insurance_monthly) || 0);
+    }
+  }
+
+  const summary = buildAssetCashflowSummary({
+    assets,
+    transactions: userTransactions as any,
+    loansByAccount,
+    period,
+  });
+
+  return c.json({
+    period: { key: period.key, from: period.from, to: period.to, months: summary.months },
+    asset_type: assetType,
+    all: summary.all,
+    personal: summary.personal,
+    professional: summary.professional,
+  });
+});
+
 router.get('/api/assets/:id', async (c) => {
-  const result = await db.execute({ sql: 'SELECT * FROM assets WHERE id = ?', args: [c.req.param('id')] });
+  const userId = await getUserId(c);
+  const result = await db.execute({ sql: 'SELECT * FROM assets WHERE id = ? AND user_id = ?', args: [c.req.param('id'), userId] });
   if (result.rows.length === 0) return c.json({ error: 'Not found' }, 404);
   const asset = result.rows[0] as any;
   const costs = await db.execute({ sql: 'SELECT * FROM asset_costs WHERE asset_id = ?', args: [asset.id] });
@@ -63,11 +153,307 @@ router.get('/api/assets/:id', async (c) => {
   return c.json(asset);
 });
 
+// Actual income, outcome, cashflow and ROI for one asset, from linked bank
+// transactions. Manual estimates and the linked loan stay separate lines and
+// are never added into the actual totals.
+router.get('/api/assets/:id/cashflow', async (c) => {
+  const userId = await getUserId(c);
+  const assetId = parseInt(c.req.param('id'), 10);
+  if (!Number.isFinite(assetId)) return c.json({ error: 'Invalid id' }, 400);
+
+  const assetRes = await db.execute({
+    sql: 'SELECT * FROM assets WHERE id = ? AND user_id = ?',
+    args: [assetId, userId],
+  });
+  if (assetRes.rows.length === 0) return c.json({ error: 'Not found' }, 404);
+  const asset = assetRes.rows[0] as any;
+
+  const period = resolveCashflowPeriod(c.req.query('period'));
+  if (!period) return c.json({ error: 'invalid period' }, 400);
+
+  const now = new Date();
+
+  // Deduped, classified transactions for the period; each row resolves at most
+  // one asset (explicit tx link → user rule → recurring series), so a
+  // transaction is counted exactly once even if linked several ways.
+  const query: any = {};
+  if (period.from) query.from = period.from;
+  if (period.to) query.to = period.to;
+  const userTransactions = await fetchClassifiedTransactions(userId, query);
+  const linkedRaw = userTransactions.filter(
+    (tx) => tx.asset_id != null && Number(tx.asset_id) === assetId,
+  );
+
+  const recurring = await getPersistedRecurringSeries(userId);
+  const seriesByKey = new Map<string, any>();
+  for (const s of recurring) {
+    seriesByKey.set(`${s.bank_account_id}|${s.counterparty_key}`, s);
+  }
+
+  const linkedTransactions = linkedRaw.map((tx) => {
+    const series = seriesByKey.get(`${tx.bank_account_id}|${tx.counterparty_key}`);
+    const mortgage = isMortgageTransaction(tx, asset.linked_loan_account_id);
+    return {
+      ...tx,
+      is_recurring: !!series,
+      recurring_id: series ? series.id : null,
+      recurring_name: series ? series.display_name : null,
+      recurring_cadence: series ? series.cadence : null,
+      is_mortgage: mortgage,
+    };
+  });
+
+  const months = period.months ?? monthsForAllPeriod(linkedTransactions, now);
+  const totals = summarizeTransactions(linkedTransactions);
+  const annualizedIncome = annualize(totals.income, months);
+  const annualizedOutcome = annualize(totals.outcome, months);
+  const annualizedNet = round2(annualizedIncome - annualizedOutcome);
+  const monthlyIncome = monthlyAverage(totals.income, months);
+  const monthlyOutcome = monthlyAverage(totals.outcome, months);
+  const monthlyNet = round2(monthlyIncome - monthlyOutcome);
+
+  const roi = computeRoi({
+    type: asset.type,
+    current_value: asset.current_value,
+    purchase_price: asset.purchase_price,
+    notary_fees: asset.notary_fees,
+    travaux: asset.travaux,
+    annualizedNetCashflow: annualizedNet,
+  });
+  const costOfOwnership = computeCostOfOwnership(totals, {
+    income: annualizedIncome,
+    outcome: annualizedOutcome,
+    net_cashflow: annualizedNet,
+    count: totals.count,
+  });
+
+  // Breakdown by category
+  const categoryBuckets = new Map<string, { category: string; icon: string; color: string; income: number; outcome: number; count: number }>();
+  for (const tx of linkedTransactions) {
+    const category = tx.category || 'autre';
+    if (!categoryBuckets.has(category)) {
+      const meta = categoryMeta(category);
+      categoryBuckets.set(category, { category, icon: meta.icon, color: meta.color, income: 0, outcome: 0, count: 0 });
+    }
+    const bucket = categoryBuckets.get(category)!;
+    const amount = Number(tx.amount) || 0;
+    if (amount >= 0) bucket.income += amount;
+    else bucket.outcome += Math.abs(amount);
+    bucket.count += 1;
+  }
+  const byCategory = [...categoryBuckets.values()]
+    .map((b) => ({
+      ...b,
+      income: round2(b.income),
+      outcome: round2(b.outcome),
+      net: round2(b.income - b.outcome),
+    }))
+    .sort((a, b) => (b.income + b.outcome) - (a.income + a.outcome));
+
+  // Breakdown by recurring series (linked transactions that belong to a series)
+  const seriesBuckets = new Map<number, { recurring_id: number; display_name: string; cadence: string; income: number; outcome: number; count: number }>();
+  for (const tx of linkedTransactions) {
+    if (tx.recurring_id == null) continue;
+    const id = Number(tx.recurring_id);
+    if (!seriesBuckets.has(id)) {
+      seriesBuckets.set(id, {
+        recurring_id: id,
+        display_name: tx.recurring_name || '—',
+        cadence: tx.recurring_cadence || 'monthly',
+        income: 0,
+        outcome: 0,
+        count: 0,
+      });
+    }
+    const bucket = seriesBuckets.get(id)!;
+    const amount = Number(tx.amount) || 0;
+    if (amount >= 0) bucket.income += amount;
+    else bucket.outcome += Math.abs(amount);
+    bucket.count += 1;
+  }
+  const byRecurring = [...seriesBuckets.values()]
+    .map((b) => ({
+      ...b,
+      income: round2(b.income),
+      outcome: round2(b.outcome),
+      net: round2(b.income - b.outcome),
+    }))
+    .sort((a, b) => (b.income + b.outcome) - (a.income + a.outcome));
+
+  // Linked recurring series (explicitly linked to this asset)
+  const linkedRecurring = recurring
+    .filter((s) => s.asset_id != null && Number(s.asset_id) === assetId)
+    .map((s) => {
+      const bucket = seriesBuckets.get(s.id);
+      return {
+        id: s.id,
+        display_name: s.display_name,
+        counterparty_key: s.counterparty_key,
+        account_name: s.account_name,
+        cadence: s.cadence,
+        expected_amount: s.expected_amount,
+        amount_varies: s.amount_varies,
+        monthly_amount: s.monthly_amount,
+        yearly_amount: s.yearly_amount,
+        status: s.status,
+        user_confirmed: s.user_confirmed,
+        usage: s.usage,
+        category: s.category,
+        icon: s.icon,
+        color: s.color,
+        asset_id: s.asset_id,
+        asset_name: s.asset_name,
+        period_income: bucket ? round2(bucket.income) : 0,
+        period_outcome: bucket ? round2(bucket.outcome) : 0,
+        period_net: bucket ? round2(bucket.income - bucket.outcome) : 0,
+        period_count: bucket ? bucket.count : 0,
+      };
+    });
+
+  const transactions = linkedTransactions.map((tx) => ({
+    id: tx.id,
+    date: tx.date,
+    amount: Number(tx.amount) || 0,
+    label: tx.label || '',
+    category: tx.category || 'autre',
+    icon: tx.icon,
+    color: tx.color,
+    display_name: tx.display_name,
+    bank_account_id: tx.bank_account_id,
+    account_name: (tx as any).account_custom_name || (tx as any).account_name || null,
+    asset_id: tx.asset_id,
+    asset_name: tx.asset_name,
+    asset_source: tx.asset_source,
+    is_recurring: tx.is_recurring,
+    recurring_id: tx.recurring_id,
+    recurring_name: tx.recurring_name,
+    recurring_cadence: tx.recurring_cadence,
+    is_mortgage: tx.is_mortgage,
+  }));
+
+  // Manual estimates, kept apart from the actual totals
+  const costsRes = await db.execute({ sql: 'SELECT * FROM asset_costs WHERE asset_id = ? ORDER BY id', args: [assetId] });
+  const revenuesRes = await db.execute({ sql: 'SELECT * FROM asset_revenues WHERE asset_id = ? ORDER BY id', args: [assetId] });
+  const manualCosts = costsRes.rows as any[];
+  const manualRevenues = revenuesRes.rows as any[];
+  const manualMonthlyCosts = manualCosts.reduce((sum, r) => sum + manualMonthlyAmount(r.amount, r.frequency), 0);
+  const monthlyRent = asset.property_usage === 'rented_long' && asset.monthly_rent ? Number(asset.monthly_rent) : 0;
+  const manualMonthlyRevenues = monthlyRent + manualRevenues.reduce((sum, r) => sum + manualMonthlyAmount(r.amount, r.frequency), 0);
+  const manual = {
+    included_in_actual_totals: false,
+    costs: manualCosts.map((r) => ({ id: r.id, label: r.label, amount: Number(r.amount), frequency: r.frequency, category: r.category ?? null })),
+    revenues: manualRevenues.map((r) => ({ id: r.id, label: r.label, amount: Number(r.amount), frequency: r.frequency })),
+    monthly_rent: round2(monthlyRent),
+    monthly_costs: round2(manualMonthlyCosts),
+    monthly_revenues: round2(manualMonthlyRevenues),
+    monthly_net: round2(manualMonthlyRevenues - manualMonthlyCosts),
+    annual_costs: round2(manualMonthlyCosts * 12),
+    annual_revenues: round2(manualMonthlyRevenues * 12),
+    annual_net: round2((manualMonthlyRevenues - manualMonthlyCosts) * 12),
+  };
+
+  // Linked loan (shown separately, never added on top of linked mortgage transactions)
+  const mortgageTransactions = linkedTransactions.filter((tx) => tx.is_mortgage);
+  const mortgageTotal = round2(mortgageTransactions.reduce((sum, tx) => sum + Math.abs(Math.min(Number(tx.amount) || 0, 0)), 0));
+  let loan: any = {
+    linked: false,
+    included_in_actual_totals: false,
+    mortgage_transaction_count: mortgageTransactions.length,
+    mortgage_transactions_total: mortgageTotal,
+    overlaps_linked_mortgage_transactions: mortgageTransactions.length > 0,
+  };
+  if (asset.linked_loan_account_id) {
+    const loanRes = await db.execute({
+      sql: `SELECT ba.id, ba.name, ba.balance, ld.interest_rate, ld.monthly_payment, ld.insurance_monthly,
+                   ld.duration_months, ld.source
+            FROM bank_accounts ba
+            LEFT JOIN loan_details ld ON ld.bank_account_id = ba.id AND ld.user_id = ba.user_id
+            WHERE ba.id = ? AND ba.user_id = ? AND ba.type = 'loan' LIMIT 1`,
+      args: [asset.linked_loan_account_id, userId],
+    });
+    const row = loanRes.rows[0] as any;
+    if (row) {
+      const monthlyPayment = Number(row.monthly_payment) || 0;
+      const insurance = Number(row.insurance_monthly) || 0;
+      const monthlyTotal = round2(monthlyPayment + insurance);
+      loan = {
+        ...loan,
+        linked: true,
+        account_id: Number(row.id),
+        name: row.name,
+        balance: Math.abs(Math.min(Number(row.balance) || 0, 0)),
+        interest_rate: row.interest_rate != null ? Number(row.interest_rate) : null,
+        monthly_payment: round2(monthlyPayment),
+        insurance_monthly: round2(insurance),
+        monthly_total: monthlyTotal,
+        annualized_total: round2(monthlyTotal * 12),
+      };
+    } else {
+      loan = { ...loan, linked: true, account_id: Number(asset.linked_loan_account_id), name: null, unavailable: true };
+    }
+  }
+
+  const breakdown = { by_category: byCategory, by_recurring: byRecurring };
+
+  return c.json({
+    asset: {
+      id: assetId,
+      name: asset.name,
+      type: asset.type,
+      current_value: asset.current_value != null ? Number(asset.current_value) : null,
+      purchase_price: asset.purchase_price != null ? Number(asset.purchase_price) : null,
+      notary_fees: asset.notary_fees != null ? Number(asset.notary_fees) : null,
+      travaux: asset.travaux != null ? Number(asset.travaux) : null,
+      acquisition_cost: acquisitionCost(asset) || null,
+    },
+    period: { key: period.key, from: period.from, to: period.to, months },
+    actual: {
+      income: totals.income,
+      outcome: totals.outcome,
+      net_cashflow: totals.net_cashflow,
+      monthly_income: monthlyIncome,
+      monthly_outcome: monthlyOutcome,
+      monthly_net_cashflow: monthlyNet,
+      annualized_income: annualizedIncome,
+      annualized_outcome: annualizedOutcome,
+      annualized_net_cashflow: annualizedNet,
+      transaction_count: totals.count,
+      actual_roi: roi.ratio,
+      actual_roi_percent: roi.percent,
+      by_category: byCategory,
+      by_recurring: byRecurring,
+    },
+    // Top-level conveniences for the common fields
+    income: totals.income,
+    outcome: totals.outcome,
+    net_cashflow: totals.net_cashflow,
+    actual_income: totals.income,
+    actual_outcome: totals.outcome,
+    monthly: { income: monthlyIncome, outcome: monthlyOutcome, net_cashflow: monthlyNet },
+    annualized: { income: annualizedIncome, outcome: annualizedOutcome, net_cashflow: annualizedNet },
+    actual_roi: roi.ratio,
+    actual_roi_percent: roi.percent,
+    actual_yield: roi.ratio,
+    actual_yield_percent: roi.percent,
+    roi,
+    cost_of_ownership: costOfOwnership,
+    net_cost_of_ownership: costOfOwnership.net_cost_of_ownership,
+    total_outcome: totals.outcome,
+    total_income: totals.income,
+    breakdown,
+    transactions,
+    recurring: linkedRecurring,
+    manual,
+    loan,
+  });
+});
+
 router.post('/api/assets', async (c) => {
+  const userId = await getUserId(c);
   const body = await c.req.json() as any;
   const result = await db.execute({
-    sql: `INSERT INTO assets (type, name, purchase_price, notary_fees, travaux, purchase_date, current_value, current_value_date, photo_url, linked_loan_account_id, notes, address, citycode, latitude, longitude, surface, property_type, estimated_value, estimated_price_m2, estimation_date, property_usage, monthly_rent, tenant_name, kozy_property_id, usage, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [body.type, body.name, body.purchase_price || null, body.notary_fees || null, body.travaux || null, body.purchase_date || null, body.current_value || null, body.current_value_date || null, body.photo_url || null, body.linked_loan_account_id || null, body.notes || null, body.address || null, body.citycode || null, body.latitude || null, body.longitude || null, body.surface || null, body.property_type || null, body.estimated_value || null, body.estimated_price_m2 || null, body.estimated_value ? new Date().toISOString() : null, body.property_usage || 'principal', body.monthly_rent || null, body.tenant_name || null, body.kozy_property_id || null, body.usage || 'personal', body.company_id || null]
+    sql: `INSERT INTO assets (user_id, type, name, purchase_price, notary_fees, travaux, purchase_date, current_value, current_value_date, photo_url, linked_loan_account_id, notes, address, citycode, latitude, longitude, surface, property_type, estimated_value, estimated_price_m2, estimation_date, property_usage, monthly_rent, tenant_name, kozy_property_id, usage, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [userId, body.type, body.name, body.purchase_price || null, body.notary_fees || null, body.travaux || null, body.purchase_date || null, body.current_value || null, body.current_value_date || null, body.photo_url || null, body.linked_loan_account_id || null, body.notes || null, body.address || null, body.citycode || null, body.latitude || null, body.longitude || null, body.surface || null, body.property_type || null, body.estimated_value || null, body.estimated_price_m2 || null, body.estimated_value ? new Date().toISOString() : null, body.property_usage || 'principal', body.monthly_rent || null, body.tenant_name || null, body.kozy_property_id || null, body.usage || 'personal', body.company_id || null]
   });
 
   const newId = Number(result.lastInsertRowid);
@@ -86,8 +472,12 @@ router.post('/api/assets', async (c) => {
 });
 
 router.patch('/api/assets/:id', async (c) => {
+  const userId = await getUserId(c);
   const id = c.req.param('id');
   const body = await c.req.json() as any;
+
+  const owned = await db.execute({ sql: 'SELECT id FROM assets WHERE id = ? AND user_id = ?', args: [id, userId] });
+  if (owned.rows.length === 0) return c.json({ error: 'Not found' }, 404);
 
   const fields = ['type', 'name', 'purchase_price', 'notary_fees', 'travaux', 'purchase_date', 'current_value', 'current_value_date', 'photo_url', 'linked_loan_account_id', 'notes', 'address', 'citycode', 'latitude', 'longitude', 'surface', 'property_type', 'estimated_value', 'estimated_price_m2', 'estimation_date', 'property_usage', 'monthly_rent', 'tenant_name', 'kozy_property_id', 'usage', 'company_id'];
   const updates: string[] = [];
@@ -96,7 +486,7 @@ router.patch('/api/assets/:id', async (c) => {
     if (f in body) { updates.push(`${f} = ?`); values.push(body[f]); }
   }
   if (updates.length) {
-    await db.execute({ sql: `UPDATE assets SET ${updates.join(', ')} WHERE id = ?`, args: [...values, id] });
+    await db.execute({ sql: `UPDATE assets SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`, args: [...values, id, userId] });
   }
 
   if (body.costs) {
@@ -117,10 +507,17 @@ router.patch('/api/assets/:id', async (c) => {
 });
 
 router.delete('/api/assets/:id', async (c) => {
+  const userId = await getUserId(c);
   const id = c.req.param('id');
+  const owned = await db.execute({ sql: 'SELECT id FROM assets WHERE id = ? AND user_id = ?', args: [id, userId] });
+  if (owned.rows.length === 0) return c.json({ error: 'Not found' }, 404);
+  // Unlink references before deleting (FK ON DELETE SET NULL also covers this).
+  await db.execute({ sql: 'UPDATE transactions SET asset_id = NULL WHERE asset_id = ?', args: [id] });
+  await db.execute({ sql: 'UPDATE recurring_series SET asset_id = NULL WHERE asset_id = ?', args: [id] });
+  await db.execute({ sql: 'UPDATE category_rules SET asset_id = NULL WHERE asset_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM asset_costs WHERE asset_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM asset_revenues WHERE asset_id = ?', args: [id] });
-  await db.execute({ sql: 'DELETE FROM assets WHERE id = ?', args: [id] });
+  await db.execute({ sql: 'DELETE FROM assets WHERE id = ? AND user_id = ?', args: [id, userId] });
   return c.json({ ok: true });
 });
 
@@ -357,22 +754,17 @@ router.get('/api/dashboard/history', async (c) => {
 // ========== BUDGET / CASHFLOW ==========
 
 router.get('/api/budget/cashflow', async (c) => {
+  const userId = await getUserId(c);
   const from = c.req.query('from') || new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0];
   const to = c.req.query('to') || new Date().toISOString().split('T')[0];
   const usage = c.req.query('usage');
   const company_id = c.req.query('company_id');
 
-  let where = 't.date >= ? AND t.date <= ?';
-  const args: any[] = [from, to];
-  if (usage === 'personal') { where += " AND (ba.usage = 'personal' OR ba.usage IS NULL)"; }
-  else if (usage === 'professional') { where += " AND ba.usage = 'professional'"; }
-  else if (company_id) { where += ' AND ba.company_id = ?'; args.push(company_id); }
-
-  const result = await db.execute({
-    sql: `SELECT t.date, t.amount, t.label, t.category, ba.usage
-          FROM transactions t LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id
-          WHERE ${where} ORDER BY t.date`,
-    args
+  const txs = await fetchClassifiedTransactions(userId, {
+    usage,
+    companyId: company_id,
+    from,
+    to,
   });
 
   let totalIncome = 0, totalExpense = 0;
@@ -381,8 +773,8 @@ router.get('/api/budget/cashflow', async (c) => {
   // Categories that are internal movements, not real income/expense
   const EXCLUDED_CATS = new Set(['virement', 'retrait']);
 
-  for (const tx of result.rows as any[]) {
-    const cat = tx.category || 'Autre';
+  for (const tx of txs) {
+    const cat = tx.category || 'autre';
     if (!byCategory[cat]) byCategory[cat] = { income: 0, expense: 0, count: 0 };
     if (tx.amount >= 0) { byCategory[cat].income += tx.amount; }
     else { byCategory[cat].expense += Math.abs(tx.amount); }
