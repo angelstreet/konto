@@ -323,6 +323,20 @@ async function fetchRecurringRows(userId: number, scope: 'personal' | 'professio
   });
 }
 
+/**
+ * Read persisted recurring series for list badges without re-running detection.
+ * Only seeds detection once for users with no persisted series yet.
+ */
+export async function getPersistedRecurringSeries(userId: number): Promise<RecurringSeriesResponse[]> {
+  const countRes = await db.execute({
+    sql: 'SELECT COUNT(*) as cnt FROM recurring_series WHERE user_id = ?',
+    args: [userId],
+  });
+  const count = Number((countRes.rows[0] as any)?.cnt || 0);
+  if (count === 0) return detectAndPersistRecurring(userId);
+  return fetchRecurringRows(userId, null);
+}
+
 export async function detectAndPersistRecurring(
   userId: number,
   opts: { persist?: boolean; today?: string } = {},
@@ -383,7 +397,7 @@ export async function detectAndPersistRecurring(
             sql: `UPDATE recurring_series
                   SET cadence = ?, expected_amount = ?, amount_varies = ?, last_seen = ?,
                       next_expected = ?, usage = ?, category = ?,
-                      status = CASE WHEN status = 'ignored' THEN 'ignored' ELSE 'active' END,
+                      status = CASE WHEN status IN ('ignored', 'paused') THEN status ELSE 'active' END,
                       updated_at = datetime('now')
                   WHERE id = ?`,
             args: [
@@ -451,16 +465,17 @@ export async function getRecurringResponse(
   const scope = normalizeScopeParam(scopeParam);
   const all = await detectAndPersistRecurring(userId);
   const series = scope ? all.filter((s) => s.usage === scope) : all;
-  const totalMonthly = series.reduce((s, r) => s + r.monthly_amount, 0);
-  const totalYearly = series.reduce((s, r) => s + r.yearly_amount, 0);
+  const activeSeries = series.filter((s) => s.status === 'active');
+  const totalMonthly = activeSeries.reduce((s, r) => s + r.monthly_amount, 0);
+  const totalYearly = activeSeries.reduce((s, r) => s + r.yearly_amount, 0);
   return {
     series,
-    count: series.length,
+    count: activeSeries.length,
     total_monthly: Math.round(totalMonthly * 100) / 100,
     total_yearly: Math.round(totalYearly * 100) / 100,
-    fixed_count: series.filter((s) => !s.amount_varies).length,
-    variable_count: series.filter((s) => s.amount_varies).length,
-    missed_count: series.filter((s) => s.missed).length,
+    fixed_count: activeSeries.filter((s) => !s.amount_varies).length,
+    variable_count: activeSeries.filter((s) => s.amount_varies).length,
+    missed_count: activeSeries.filter((s) => s.missed).length,
     scope: scope || 'all',
   };
 }

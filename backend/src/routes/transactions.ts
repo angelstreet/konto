@@ -9,7 +9,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
 import { categorizeTransaction } from '../categorizer.js';
 import { counterpartyKey } from '../normalizer.js';
 import { fetchClassifiedTransactions } from '../classificationService.js';
-import { detectAndPersistRecurring } from '../classificationService.js';
+import { getPersistedRecurringSeries } from '../classificationService.js';
 
 const router = new Hono();
 
@@ -42,7 +42,7 @@ router.get('/api/transactions', async (c) => {
 
   // Mark recurring transactions so the list can show a badge.
   try {
-    const recurring = await detectAndPersistRecurring(userId);
+    const recurring = await getPersistedRecurringSeries(userId);
     const recurringMap = new Map(recurring.map((s) => [`${s.bank_account_id}|${s.counterparty_key}`, s]));
     for (const tx of rows) {
       const match = recurringMap.get(`${tx.bank_account_id}|${tx.counterparty_key}`);

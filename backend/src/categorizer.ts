@@ -68,7 +68,7 @@ export interface SystemRule {
  */
 export const SYSTEM_RULES: SystemRule[] = [
   // Assurance emprunteur before prêt (labels carry both "ASSURANCE" and "PRET").
-  { id: 'sys-assurance-emprunteur', pattern: /ASSURANCE\s+(?:EMPRUNTEUR|PRET|CREDIT|DELEGATION)|EMPRUNTEUR\b/, category: 'assurance emprunteur', scope: 'all', priority: 95 },
+  { id: 'sys-assurance-emprunteur', pattern: /ASSURANCE\s+(?:EMPRUNTEUR|PRET|CREDIT|DELEGATION)|EMPRUNTEUR\b|\bADI\b/, category: 'assurance emprunteur', scope: 'all', priority: 95 },
   // Generic assurance before logement: "ASSURANCE HABITATION" is insurance.
   { id: 'sys-assurance', pattern: /\bAXA\b|\bMAIF\b|\bALLIANZ\b|\bMACIF\b|\bMMA\b|\bASSURANCE\b|\bMUTUELLE\b|\bAPRIL\b|\bAVIVA\b|\bGENERALI\b|\bGROUPAMA\b|\bCNP\b|\bMATMUT\b|\bHARMONIE\b|\bMGEN\b|\bSWISSLIFE\b|\bSURAVENIR\b|\bPREDICA\b/, category: 'assurance', scope: 'all', priority: 90 },
   // Loan instalments and mortgages.
@@ -77,10 +77,10 @@ export const SYSTEM_RULES: SystemRule[] = [
   { id: 'sys-loyer', pattern: /\bLOYER\b|\bPENSION\b|\bKEYLIA\b/, category: 'loyer', scope: 'all', priority: 85 },
   // Co-ownership charges / property manager (copro charges -> charges/syndic).
   { id: 'sys-charges-syndic', pattern: /\bCOPRO\b|COPROPRIETE|CHARGES\s+COPRO|\bSYNDIC\b|\bFONCIA\b|\bNEXITY\b|\bORPI\b|\bSELOGER\b|CONCIERGERIE/, category: 'charges/syndic', scope: 'all', priority: 84 },
-  // Generic housing (never matches HABITATION alone, that belongs to assurance).
-  { id: 'sys-logement', pattern: /\bLOGEMENT\b|RESIDENCE\s+PRINCIPALE|\bHABITATION\b/, category: 'logement', scope: 'all', priority: 40 },
+  // Generic housing (never matches HABITATION alone; TAXE HABITATION is impôts).
+  { id: 'sys-logement', pattern: /\bLOGEMENT\b|RESIDENCE\s+PRINCIPALE/, category: 'logement', scope: 'all', priority: 40 },
   // Taxes and public contributions.
-  { id: 'sys-impots', pattern: /DIRECTION\s+GENERALE|IMPOTS|DGFIP|TRESOR\s+PUBLIC|AMENDES?|IMP[OÔ]T|PREL\.?OBL|PREL\.?SOC|URSSAF|TAXE\s+FONCIERE|FINANCES\s+PUBLIQUES|DOUANES|CUSTOMS/, category: 'impôts', scope: 'all', priority: 82 },
+  { id: 'sys-impots', pattern: /DIRECTION\s+GENERALE|IMPOTS|DGFIP|TRESOR\s+PUBLIC|AMENDES?|IMP[OÔ]T|PREL\.?OBL|PREL\.?SOC|URSSAF|TAXE\s+(?:FONCIERE|HABITATION)|FINANCES\s+PUBLIQUES|DOUANES|CUSTOMS/, category: 'impôts', scope: 'all', priority: 82 },
   // Energy split by utility.
   { id: 'sys-electricite', pattern: /\bEDF\b|ELECTRICITE\s+DE\s+FRANCE|ELECTRICITE|DIRECT\s+ENERGIE|EKWATEUR|OHM\s+ENERGIE|OCTOPUS\s+ENERGY|ENGIE\s+ELECTRICITE|TOTALENERGIES\s+ELECTRICITE/, category: 'électricité', scope: 'all', priority: 80 },
   { id: 'sys-gaz', pattern: /\bENGIE\b|\bGRDF\b|\bGDF\b|\bGAZ\b|TOTALENERGIES|\bANTARGAZ\b|\bPRIMAGAZ\b|\bBUTAGAZ\b/, category: 'gaz', scope: 'all', priority: 79 },
@@ -91,7 +91,7 @@ export const SYSTEM_RULES: SystemRule[] = [
   // Hosting (before generic SaaS and travel).
   { id: 'sys-hebergement', pattern: /AIRBNB|BOOKING\.COM|ABRITEL|SMOOBU|LODGIS|HERBERGEMENT|HEBERGEMENT|\bHOSTING\b|OVH\s+(?:VPS|SERVEUR|HOSTING)|GANDI|INFOMANIAK|HETZNER|DIGITALOCEAN|LINODE|SCALEWAY\s+(?:VPS|SERVEUR)/, category: 'hébergement', scope: 'all', priority: 74 },
   // Professional SaaS — must run before shopping so card payments keep the merchant.
-  { id: 'sys-logiciels-pro', pattern: /MICROSOFT|OFFICE\s*365|GOOGLE\s+WORKSPACE|GOOGLE\s+CLOUD|GSUITE|\bAWS\b|AMAZON\s+WEB|OVH|SCALEWAY|GITHUB|GITLAB|SLACK|NOTION|FIGMA|ATLASSIAN|JIRA|CONFLUENCE|OPENAI|ANTHROPIC|\bCLAUDE\b|ADOBE|STRIPE|HUBSPOT|SALESFORCE|TWILIO|VERCEL|NETLIFY|DATADOG|SENTRY|ZOHO|DROPBOX|LINKEDIN|ZOOM|DOCUSIGN|PENNYLANE|QONTO|SHINE|SQUARE|HOLDED|SILAE|ACCOMPLIS|SWILE|MIRO|ASANA|TRELLO|LINEAR|SUPABASE|CLOUDFLARE|HEROKU|APPLE\.COM\/BILL|ICLOUD|MICROSOFT\s*365/, category: 'logiciels pro', scope: 'all', priority: 72 },
+  { id: 'sys-logiciels-pro', pattern: /MICROSOFT|OFFICE\s*365|GOOGLE\s+WORKSPACE|GOOGLE\s+CLOUD|GSUITE|\bAWS\b|AMAZON\s+WEB|OVH|SCALEWAY|GITHUB|GITLAB|SLACK|NOTION|FIGMA|ATLASSIAN|JIRA|CONFLUENCE|OPENAI|ANTHROPIC|\bCLAUDE\b|ADOBE|STRIPE|HUBSPOT|SALESFORCE|TWILIO|VERCEL|NETLIFY|DATADOG|SENTRY|ZOHO|DROPBOX|LINKEDIN|ZOOM|DOCUSIGN|PENNYLANE|QONTO|SHINE|SQUARE|HOLDED|SILAE|ACCOMPLIS|SWILE|MIRO|ASANA|TRELLO|LINEAR|SUPABASE|CLOUDFLARE|HEROKU|APPLE\.COM\/BILL|ICLOUD|MICROSOFT\s*365|\bCURSOR\b/, category: 'logiciels pro', scope: 'all', priority: 72 },
   // Bank fees.
   { id: 'sys-frais-bancaires', pattern: /COTISATION|TENUE\s+DE\s+COMPTE|COMMISSION\s+D'?INTERVENTION|FRAIS\s+CONVENTION|FRAIS\s+PAIE\s+CB|F\s*COTIS|FRAIS\s+GESTION|FRAIS\s+DE\s+TENUE|FRAIS\s+DOSSIER|FACT\s+SGT|FACTURE\s+SGT|\bSGT\b|FRAIS\s+BANCAIRES|AGIOS|INTERETS\s+DEBITEURS/, category: 'frais bancaires', scope: 'all', priority: 70 },
   // Auto.
@@ -190,17 +190,27 @@ function userRuleMatches(
   return normalizedText.includes(p) || normKey.includes(p) || normFull.includes(p);
 }
 
-/** Apply the seeded system rules only. */
+const SYSTEM_RULES_BY_PRIORITY = [...SYSTEM_RULES].sort((a, b) => b.priority - a.priority);
+
+/** Uppercase and strip accents while preserving punctuation used by patterns. */
+function accentStrippedUpper(input: string | null | undefined): string {
+  return String(input || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+}
+
+/** Apply the seeded system rules only, highest priority first. */
 export function matchSystemRule(label: string | null | undefined): string | null {
-  const upper = String(label || '').toUpperCase();
-  for (const rule of SYSTEM_RULES) {
+  const upper = accentStrippedUpper(label);
+  for (const rule of SYSTEM_RULES_BY_PRIORITY) {
     if (rule.pattern.test(upper)) return rule.category;
   }
   return null;
 }
 
 export function fallbackCategory(label: string | null | undefined): string {
-  const upper = String(label || '').toUpperCase();
+  const upper = accentStrippedUpper(label);
   if (/\bPRLV\b|PRELEVEMENT|\bSEPA\b/.test(upper)) return 'prélèvement';
   return UNCATEGORIZED_CATEGORY;
 }

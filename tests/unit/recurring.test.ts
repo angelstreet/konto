@@ -135,6 +135,20 @@ describe('detectRecurring cadences', () => {
     expect(detectRecurring(txs, { today: '2025-04-01' })).toHaveLength(0);
   });
 
+  test('distinct same-day same-amount series with tx hashes are both detected', () => {
+    const txs = [
+      tx({ id: 'n1', date: '2025-01-10', amount: -15, label: 'PRLV SEPA NETFLIX', tx_hash: 'h1' }),
+      tx({ id: 'n2', date: '2025-02-10', amount: -15, label: 'PRLV SEPA NETFLIX', tx_hash: 'h2' }),
+      tx({ id: 'n3', date: '2025-03-10', amount: -15, label: 'PRLV SEPA NETFLIX', tx_hash: 'h3' }),
+      tx({ id: 's1', date: '2025-01-10', amount: -15, label: 'PRLV SEPA SPOTIFY', tx_hash: 'h4' }),
+      tx({ id: 's2', date: '2025-02-10', amount: -15, label: 'PRLV SEPA SPOTIFY', tx_hash: 'h5' }),
+      tx({ id: 's3', date: '2025-03-10', amount: -15, label: 'PRLV SEPA SPOTIFY', tx_hash: 'h6' }),
+    ];
+    const series = detectRecurring(txs, { today: '2025-04-01' });
+    expect(series).toHaveLength(2);
+    expect(series.map((s) => s.display).sort()).toEqual(['NETFLIX', 'SPOTIFY']);
+  });
+
   test('addMonths clamps to month end', () => {
     expect(addMonths('2025-01-31', 1)).toBe('2025-02-28');
     expect(addMonths('2024-01-31', 1)).toBe('2024-02-29');

@@ -77,6 +77,10 @@ beforeAll(async () => {
   txIds.picardie = await seedTx(accPersonalA, '2026-09-04', -30, 'PAIEMENT CB PICARDIE', 'a_pic');
   txIds.sgt = await seedTx(accPersonalA, '2026-09-05', -15, 'PRLV SEPA FACT SGT', 'a_sgt');
   txIds.copro = await seedTx(accPersonalA, '2026-09-06', -200, 'PRLV SEPA CHARGES COPRO', 'a_copro');
+  await seedTx(accPersonalA, '2026-09-07', -180, 'TAXE HABITATION 2026', 'a_taxe_hab');
+  await seedTx(accPersonalA, '2026-09-08', -90, 'PRÉLÈVEMENT ÉLECTRICITÉ DIRECT', 'a_elec_acc');
+  await seedTx(accPersonalA, '2026-09-09', -45, 'PRLV SEPA CA BRIE-PICARDIE ADI CONTRAT 445566', 'a_adi');
+  await seedTx(accPersonalA, '2026-09-10', -20, 'PAIEMENT CB CURSOR', 'a_cursor');
 
   // Read-side dedupe group: same account/date/amount, one hashless + matching label
   await seedTx(accPersonalA, '2026-08-15', -45.5, 'PRLV SEPA SPOTIFY', 'dup_hash_1');
@@ -136,6 +140,10 @@ describe('GET /api/transactions — classification, dedupe, filters', () => {
     expect(byLabel.get('PRLV SEPA CHARGES COPRO').category).toBe('charges/syndic');
     expect(byLabel.get('PAIEMENT CB PICARDIE').category).not.toBe('alimentation');
     expect(byLabel.get('PRLV SEPA EDF CLI 12345678').category).toBe('électricité');
+    expect(byLabel.get('TAXE HABITATION 2026').category).toBe('impôts');
+    expect(byLabel.get('PRÉLÈVEMENT ÉLECTRICITÉ DIRECT').category).toBe('électricité');
+    expect(byLabel.get('PRLV SEPA CA BRIE-PICARDIE ADI CONTRAT 445566').category).toBe('assurance emprunteur');
+    expect(byLabel.get('PAIEMENT CB CURSOR').category).toBe('logiciels pro');
   });
 
   it('collapses duplicate rows read-side without deleting them', async () => {
@@ -154,7 +162,7 @@ describe('GET /api/transactions — classification, dedupe, filters', () => {
   it('filters by category and by uncategorized', async () => {
     const elec = await req(`/api/transactions?category=${encodeURIComponent('électricité')}&limit=100`);
     expect(elec.status).toBe(200);
-    expect(elec.body.total).toBe(3);
+    expect(elec.body.total).toBe(4);
     expect(elec.body.transactions.every((t: any) => t.category === 'électricité')).toBe(true);
 
     const uncat = await req('/api/transactions?category=uncategorized&limit=100');
@@ -371,5 +379,91 @@ describe('analysis categories and summary use the classifier', () => {
     expect(res.body.budget).toBeTruthy();
     expect(res.body.subscriptions.count).toBeGreaterThanOrEqual(2);
     expect(res.body.subscriptions.monthly).toBeLessThan(0);
+  });
+});
+
+describe('recurring status persistence, active totals and read-only list', () => {
+  it('keeps paused status across GET /api/recurring and excludes it from totals', async () => {
+    const before = await req('/api/recurring?scope=personal');
+    const target = before.body.series.find((s: any) => s.display_name === 'EDF');
+    expect(target).toBeTruthy();
+    expect(target.status).toBe('active');
+
+    const patch = await req(`/api/recurring/${target.id}`, 'test-user-a', {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'paused' }),
+    });
+    expect(patch.status).toBe(200);
+    expect(patch.body.series.status).toBe('paused');
+
+    const after1 = await req('/api/recurring?scope=personal');
+    const paused1 = after1.body.series.find((s: any) => s.id === target.id);
+    expect(paused1.status).toBe('paused');
+
+    const after2 = await req('/api/recurring?scope=personal');
+    const paused2 = after2.body.series.find((s: any) => s.id === target.id);
+    expect(paused2.status).toBe('paused');
+    expect(after2.body.total_monthly).toBeCloseTo(before.body.total_monthly - target.monthly_amount, 2);
+    expect(after2.body.total_yearly).toBeCloseTo(before.body.total_yearly - target.yearly_amount, 2);
+    expect(after2.body.count).toBe(before.body.count - 1);
+
+    await req(`/api/recurring/${target.id}`, 'test-user-a', {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'active' }),
+    });
+  });
+
+  it('excludes ignored series from total_monthly and total_yearly', async () => {
+    const before = await req('/api/recurring?scope=personal');
+    const target = before.body.series.find((s: any) => s.display_name === 'NETFLIX');
+    expect(target).toBeTruthy();
+
+    const patch = await req(`/api/recurring/${target.id}`, 'test-user-a', {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'ignored' }),
+    });
+    expect(patch.status).toBe(200);
+
+    const after = await req('/api/recurring?scope=personal');
+    expect(after.body.series.find((s: any) => s.id === target.id).status).toBe('ignored');
+    expect(after.body.total_monthly).toBeCloseTo(before.body.total_monthly - target.monthly_amount, 2);
+    expect(after.body.total_yearly).toBeCloseTo(before.body.total_yearly - target.yearly_amount, 2);
+    expect(after.body.fixed_count).toBe(before.body.fixed_count - (target.amount_varies ? 0 : 1));
+    expect(after.body.variable_count).toBe(before.body.variable_count - (target.amount_varies ? 1 : 0));
+
+    await req(`/api/recurring/${target.id}`, 'test-user-a', {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'active' }),
+    });
+  });
+
+  it('GET /api/transactions reads persisted recurring rows without running detection upserts', async () => {
+    // New recurring trio inserted after detection has already persisted rows for user A.
+    await seedTx(accPersonalA, '2026-10-15', -21, 'PRLV SEPA NOUVEAU SERVEUR', 'ns1');
+    await seedTx(accPersonalA, '2026-11-15', -21, 'PRLV SEPA NOUVEAU SERVEUR', 'ns2');
+    await seedTx(accPersonalA, '2026-12-15', -21, 'PRLV SEPA NOUVEAU SERVEUR', 'ns3');
+
+    const before = await db.execute({
+      sql: `SELECT COUNT(*) as cnt FROM recurring_series rs
+            JOIN counterparties c ON c.id = rs.counterparty_id
+            WHERE rs.user_id = ? AND c.normalized_key = 'NOUVEAU SERVEUR'`,
+      args: [userA],
+    });
+    expect(Number((before.rows[0] as any).cnt)).toBe(0);
+
+    const list = await req('/api/transactions?search=NOUVEAU SERVEUR&limit=10');
+    expect(list.status).toBe(200);
+    expect(list.body.total).toBe(3);
+
+    const afterList = await db.execute({
+      sql: `SELECT COUNT(*) as cnt FROM recurring_series rs
+            JOIN counterparties c ON c.id = rs.counterparty_id
+            WHERE rs.user_id = ? AND c.normalized_key = 'NOUVEAU SERVEUR'`,
+      args: [userA],
+    });
+    expect(Number((afterList.rows[0] as any).cnt)).toBe(0);
+
+    const recurring = await req('/api/recurring?scope=personal');
+    expect(recurring.body.series.some((s: any) => s.display_name === 'NOUVEAU SERVEUR')).toBe(true);
   });
 });

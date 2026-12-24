@@ -93,6 +93,25 @@ describe('system rule engine false-positive fixes', () => {
     expect(classifyTransaction('PRLV SEPA ASSURANCE EMPRUNTEUR').category).toBe('assurance emprunteur');
   });
 
+  test('TAXE HABITATION 2026 is impôts, not logement', () => {
+    const r = classifyTransaction('TAXE HABITATION 2026');
+    expect(r.category).toBe('impôts');
+    expect(r.source).toBe('system_rule');
+    expect(classifyTransaction('PRLV SEPA HABITATION INCONNUE').category).not.toBe('logement');
+  });
+
+  test('accented PRÉLÈVEMENT ÉLECTRICITÉ DIRECT is électricité', () => {
+    expect(classifyTransaction('PRÉLÈVEMENT ÉLECTRICITÉ DIRECT').category).toBe('électricité');
+  });
+
+  test('CA BRIE-PICARDIE ADI CONTRAT is assurance emprunteur', () => {
+    expect(classifyTransaction('PRLV SEPA CA BRIE-PICARDIE ADI CONTRAT 445566').category).toBe('assurance emprunteur');
+  });
+
+  test('PAIEMENT CB CURSOR is logiciels pro', () => {
+    expect(classifyTransaction('PAIEMENT CB CURSOR').category).toBe('logiciels pro');
+  });
+
   test('legacy categorizeTransaction still returns icon and color', () => {
     const r = categorizeTransaction('PRLV SEPA EDF');
     expect(r.category).toBe('électricité');
@@ -219,5 +238,15 @@ describe('read-side deduplication', () => {
       row({ id: 2, tx_hash: null }),
     ];
     expect(dedupeTransactions(rows)).toHaveLength(1);
+  });
+
+  test('keeps distinct hashless transactions with different normalized labels', () => {
+    const rows = [
+      row({ id: 1, tx_hash: null, label: 'CARTE BOULANGERIE DUPONT', amount: -15 }),
+      row({ id: 2, tx_hash: null, label: 'CARTE PHARMACIE CENTRALE', amount: -15 }),
+    ];
+    const out = dedupeTransactions(rows);
+    expect(out).toHaveLength(2);
+    expect(out.map((r) => r.id)).toEqual([1, 2]);
   });
 });

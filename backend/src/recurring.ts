@@ -13,6 +13,7 @@ export interface RecurringInputTx {
   category?: string | null;
   usage?: string | null;
   counterparty_key?: string | null;
+  tx_hash?: string | null;
 }
 
 export interface DetectedRecurringSeries {
@@ -119,7 +120,7 @@ export function detectRecurring(
       id: tx.id ?? `row_${index}`,
       date: dayString(tx.date),
       amount: Number(tx.amount),
-      tx_hash: null as string | null,
+      tx_hash: tx.tx_hash ?? null,
     }));
 
   const deduped = dedupeTransactions(debits);

@@ -56,8 +56,14 @@ export function dedupeTransactions<T extends DedupeRow>(rows: T[]): T[] {
     const withoutHash = group.filter((r) => !hasHash(r));
 
     if (withHash.length === 0) {
-      // All rows are hashless duplicates of each other: keep the first one.
-      result.push(group[0]);
+      // All rows are hashless: keep distinct normalized labels, collapse true duplicates.
+      const seen = new Set<string>();
+      for (const row of group) {
+        const nk = normalizedKey(row);
+        if (seen.has(nk)) continue;
+        seen.add(nk);
+        result.push(row);
+      }
       continue;
     }
 
