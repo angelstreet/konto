@@ -27,6 +27,7 @@ import {
   manualMonthlyAmount,
 } from '../services/assetCashflow.js';
 import { buildAssetCashflowSummary } from '../services/assetCashflowSummary.js';
+import { PROPERTY_COST_PATTERNS } from '../propertyCostPatterns.js';
 
 const router = new Hono();
 
@@ -1276,12 +1277,6 @@ router.get('/api/kozy/properties', async (c) => {
 // ========== PROPERTY ROI — Smoobu Revenue vs Bank Costs ==========
 
 
-// Property cost matching patterns (label keywords → apartment ID)
-const PROPERTY_COST_PATTERNS: { apartmentId: number; patterns: string[] }[] = [
-  { apartmentId: 1981817, patterns: ['maison', '33854'] },
-  { apartmentId: 1981820, patterns: ['480589', 'balcon'] },
-  { apartmentId: 2105584, patterns: ['480570', 'jardin'] },
-];
 
 // Everything the sell-or-hold page needs for one property, in one call: the
 // value, the acquisition, and above all the linked loan — read from

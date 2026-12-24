@@ -295,6 +295,51 @@ describe('read-side deduplication', () => {
     expect(dedupeTransactions(rows)).toHaveLength(1);
   });
 
+  test('collapses reconnect duplicates with different hashes and shortened labels, keeping the richer label and preserved fields', () => {
+    const rows = [
+      row({ id: 1, tx_hash: 'powens_old', label: 'PAIEMENT CB CARREFOUR MARKET PARIS', category_override: null, asset_id: 7 }),
+      row({ id: 2, tx_hash: 'powens_new', label: 'PAIEMENT CB CARREFOUR MARKET', category_override: 'alimentation', asset_id: null }),
+    ];
+    const out = dedupeTransactions(rows);
+    expect(out).toHaveLength(1);
+    expect(out[0].label).toBe('PAIEMENT CB CARREFOUR MARKET PARIS');
+    expect(out[0].category_override).toBe('alimentation');
+    expect(out[0].asset_id).toBe(7);
+    expect(rows[0].category_override).toBeNull(); // input rows untouched
+  });
+
+  test('collapses reconnect duplicates when the richer label arrives second', () => {
+    const rows = [
+      row({ id: 1, tx_hash: 'powens_new', label: 'CARTE BOULANGERIE PAUL', category_override: 'alimentation', asset_id: null }),
+      row({ id: 2, tx_hash: 'powens_old', label: 'CARTE BOULANGERIE PAUL CENTRE VILLE', category_override: null, asset_id: 12 }),
+    ];
+    const out = dedupeTransactions(rows);
+    expect(out).toHaveLength(1);
+    expect(out[0].label).toBe('CARTE BOULANGERIE PAUL CENTRE VILLE');
+    expect(out[0].category_override).toBe('alimentation');
+    expect(out[0].asset_id).toBe(12);
+  });
+
+  test('keeps two hashed rows with identical labels as distinct charges', () => {
+    const rows = [
+      row({ id: 1, tx_hash: 'powens_a', label: 'PAIEMENT CB BOULANGERIE PAUL' }),
+      row({ id: 2, tx_hash: 'powens_b', label: 'PAIEMENT CB BOULANGERIE PAUL' }),
+    ];
+    const out = dedupeTransactions(rows);
+    expect(out).toHaveLength(2);
+    expect(out.map((r) => r.id)).toEqual([1, 2]);
+  });
+
+  test('never merges shortened labels across different accounts, dates or amounts', () => {
+    const rows = [
+      row({ id: 1, tx_hash: 'a', label: 'PAIEMENT CB CARREFOUR MARKET' }),
+      row({ id: 2, tx_hash: 'b', label: 'PAIEMENT CB CARREFOUR MARKET PARIS', bank_account_id: 2 }),
+      row({ id: 3, tx_hash: 'c', label: 'PAIEMENT CB CARREFOUR MARKET PARIS', date: '2026-01-11' }),
+      row({ id: 4, tx_hash: 'd', label: 'PAIEMENT CB CARREFOUR MARKET PARIS', amount: -13 }),
+    ];
+    expect(dedupeTransactions(rows)).toHaveLength(4);
+  });
+
   test('keeps distinct hashless transactions with different normalized labels', () => {
     const rows = [
       row({ id: 1, tx_hash: null, label: 'CARTE BOULANGERIE DUPONT', amount: -15 }),
