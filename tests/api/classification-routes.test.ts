@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 let app: any;
 let db: any;
+let dbMod: any;
 let tempDir: string;
 let userA: number;
 let userB: number;
@@ -48,7 +49,7 @@ beforeAll(async () => {
   process.env.TURSO_DATABASE_URL = `file:${join(tempDir, 'test.db')}`;
   delete process.env.TURSO_AUTH_TOKEN;
 
-  const dbMod = await import('../../backend/src/db.js');
+  dbMod = await import('../../backend/src/db.js');
   db = dbMod.default;
   await dbMod.initDatabase();
   await dbMod.migrateDatabase();
@@ -465,5 +466,124 @@ describe('recurring status persistence, active totals and read-only list', () =>
 
     const recurring = await req('/api/recurring?scope=personal');
     expect(recurring.body.series.some((s: any) => s.display_name === 'NOUVEAU SERVEUR')).toBe(true);
+  });
+});
+
+describe('boosted classification coverage and system rule convergence', () => {
+  it('classifies investment, interest and home-insurance labels through the API', async () => {
+    const acc = await seedAccount(userB, 'personal', 'Coverage synthetic');
+    const expected: Array<[string, string]> = [
+      ['PRLV SEPA ACHAT CRYPTO', 'investissement'],
+      ['PRLV SEPA ACHAT BTC', 'investissement'],
+      ['PRLV SEPA ACHAT ETH', 'investissement'],
+      ['PRLV SEPA ACHAT SOL', 'investissement'],
+      ['PRLV SEPA ACHAT USDC', 'investissement'],
+      ['PRLV SEPA ACHAT ACTIONS', 'investissement'],
+      ['PRLV SEPA VERSEMENT PER', 'investissement'],
+      ['PRLV SEPA VERSEMENT COMPTE TITRES', 'investissement'],
+      ['PRLV SEPA VERSEMENT COMPTE TITRE ORDINAIRE', 'investissement'],
+      ['PRLV SEPA VERSEMENT ESSENTIEL', 'investissement'],
+      ["PRLV SEPA PAIEMENT D'INTÉRÊTS", 'investissement'],
+      ["PRLV SEPA PAIEMENT D'INTERETS", 'investissement'],
+      ['PRLV SEPA PAIEMENT DIVIDENDES', 'investissement'],
+      ['PRLV SEPA HABITATION BQ000000', 'assurance'],
+      ['PRLV SEPA ASSURANCE HABITATION', 'assurance'],
+      ['PRLV SEPA TAXE HABITATION BQ000000', 'impôts'],
+      ['PRLV SEPA INTERETS DEBITEURS', 'frais bancaires'],
+    ];
+    let i = 0;
+    for (const [label] of expected) {
+      i += 1;
+      await seedTx(acc, '2026-09-20', -10 - i, label, `coverage_${i}`);
+    }
+
+    const res = await req('/api/transactions?limit=500', 'test-user-b');
+    expect(res.status).toBe(200);
+    const byLabel = new Map<string, any>();
+    for (const tx of res.body.transactions) byLabel.set(tx.label, tx);
+    for (const [label, category] of expected) {
+      expect(byLabel.get(label)?.category, label).toBe(category);
+    }
+  });
+
+  it('converges existing system rows on GET /api/category-rules while preserving user rules and asset links', async () => {
+    const { SYSTEM_RULES } = await import('../../backend/src/categorizer.js');
+    const syncUserId = await dbMod.ensureUser('test-user-sync');
+
+    const assetRes = await db.execute({
+      sql: `INSERT INTO assets (user_id, type, name) VALUES (?, 'other', 'Synthetic asset')`,
+      args: [syncUserId],
+    });
+    const assetId = Number(assetRes.lastInsertRowid);
+
+    // Simulate a user seeded with a previous SYSTEM_RULES set of the same size:
+    // one changed rule (wrong category/priority, with an asset link), one stale
+    // rule, and one current rule missing.
+    const changedRule = SYSTEM_RULES[0];
+    let changedRowId = 0;
+    for (let idx = 0; idx < SYSTEM_RULES.length; idx += 1) {
+      const rule = SYSTEM_RULES[idx];
+      if (idx === SYSTEM_RULES.length - 1) continue; // leave one current rule missing
+      const isChanged = idx === 0;
+      const ins = await db.execute({
+        sql: `INSERT INTO category_rules (user_id, pattern, match_type, category, scope, priority, source, asset_id)
+              VALUES (?, ?, 'regex', ?, ?, ?, 'system', ?)`,
+        args: [
+          syncUserId,
+          rule.pattern.source,
+          isChanged ? 'shopping' : rule.category,
+          rule.scope,
+          isChanged ? 1 : rule.priority,
+          isChanged ? assetId : null,
+        ],
+      });
+      if (isChanged) changedRowId = Number(ins.lastInsertRowid);
+    }
+    await db.execute({
+      sql: `INSERT INTO category_rules (user_id, pattern, match_type, category, scope, priority, source)
+            VALUES (?, 'SYNTHETIC OBSOLETE SYSTEM RULE', 'regex', 'autre', 'all', 5, 'system')`,
+      args: [syncUserId],
+    });
+    await db.execute({
+      sql: `INSERT INTO category_rules (user_id, pattern, match_type, category, scope, priority, source)
+            VALUES (?, 'SYNTHETIC USER RULE', 'contains', 'loisirs', 'personal', 123, 'user')`,
+      args: [syncUserId],
+    });
+
+    const res = await req('/api/category-rules', 'test-user-sync');
+    expect(res.status).toBe(200);
+
+    const expectedPatterns = SYSTEM_RULES.map((r: any) => r.pattern.source).sort();
+    const syncSystemRows = (rules: any[]) => rules.filter((r) => r.source === 'system');
+    const system = syncSystemRows(res.body.rules);
+    expect(system.map((r: any) => r.pattern).sort()).toEqual(expectedPatterns);
+    expect(system).toHaveLength(SYSTEM_RULES.length);
+
+    const changed = system.find((r: any) => r.pattern === changedRule.pattern.source);
+    expect(changed.id).toBe(changedRowId);
+    expect(changed.category).toBe(changedRule.category);
+    expect(changed.priority).toBe(changedRule.priority);
+    expect(changed.scope).toBe(changedRule.scope);
+    expect(changed.match_type).toBe('regex');
+    expect(changed.asset_id).toBe(assetId);
+
+    expect(res.body.rules.some((r: any) => r.pattern === 'SYNTHETIC OBSOLETE SYSTEM RULE')).toBe(false);
+    const userRules = res.body.rules.filter((r: any) => r.source === 'user');
+    expect(userRules).toHaveLength(1);
+    expect(userRules[0]).toMatchObject({
+      pattern: 'SYNTHETIC USER RULE',
+      match_type: 'contains',
+      category: 'loisirs',
+      scope: 'personal',
+      priority: 123,
+    });
+
+    // Idempotent: a second sync leaves the same rows intact.
+    const again = await req('/api/category-rules', 'test-user-sync');
+    expect(syncSystemRows(again.body.rules).map((r: any) => r.pattern).sort()).toEqual(expectedPatterns);
+    expect(again.body.rules.filter((r: any) => r.source === 'user')).toHaveLength(1);
+    const changedAgain = again.body.rules.find((r: any) => r.pattern === changedRule.pattern.source && r.source === 'system');
+    expect(changedAgain.id).toBe(changedRowId);
+    expect(changedAgain.asset_id).toBe(assetId);
   });
 });

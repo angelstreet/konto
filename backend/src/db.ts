@@ -1,5 +1,5 @@
 import { createClient, Client } from '@libsql/client';
-import { SYSTEM_RULES } from './categorizer.js';
+import { syncSystemRules } from './systemRules.js';
 
 // Mutable reference — enables hot-swap on token rotation
 let _client: Client = createClient({
@@ -1021,19 +1021,12 @@ export async function migrateDatabase() {
       ON category_rules(asset_id)
   `);
 
-  // Seed system category rules for users that do not have them yet.
-  const missingSystemUsers = await db.execute(`
-    SELECT id FROM users
-    WHERE id NOT IN (SELECT DISTINCT user_id FROM category_rules WHERE source = 'system')
-  `);
-  for (const userRow of missingSystemUsers.rows as any[]) {
-    for (const rule of SYSTEM_RULES) {
-      await db.execute({
-        sql: `INSERT OR IGNORE INTO category_rules (user_id, pattern, match_type, category, scope, priority, source)
-              VALUES (?, ?, 'regex', ?, ?, ?, 'system')`,
-        args: [userRow.id, rule.pattern.source, rule.category, rule.scope, rule.priority],
-      });
-    }
+  // Converge system category rules for every user to the current in-code
+  // SYSTEM_RULES (insert missing, update changed, delete obsolete) so existing
+  // users pick up rule changes automatically on deploy.
+  const users = await db.execute(`SELECT id FROM users`);
+  for (const userRow of users.rows as any[]) {
+    await syncSystemRules(db, Number(userRow.id));
   }
 
   // Generic key-value cache table (survives Vercel cold starts)

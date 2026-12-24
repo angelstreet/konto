@@ -2,12 +2,12 @@ import db from './db.js';
 import { normalizeLabel } from './normalizer.js';
 import { dedupeTransactions } from './dedupe.js';
 import {
-  SYSTEM_RULES,
   classifyTransaction,
   findMatchingUserRule,
   categoryMeta,
   UNCATEGORIZED_CATEGORY,
 } from './categorizer.js';
+import { syncSystemRules } from './systemRules.js';
 import {
   detectRecurring,
   cadenceMonthlyAmount,
@@ -54,18 +54,7 @@ export function normalizeScopeParam(scope: string | null | undefined): 'personal
 }
 
 export async function ensureSystemRules(userId: number): Promise<void> {
-  const existing = await db.execute({
-    sql: "SELECT COUNT(*) as cnt FROM category_rules WHERE user_id = ? AND source = 'system'",
-    args: [userId],
-  });
-  if (Number((existing.rows[0] as any)?.cnt || 0) >= SYSTEM_RULES.length) return;
-  for (const rule of SYSTEM_RULES) {
-    await db.execute({
-      sql: `INSERT OR IGNORE INTO category_rules (user_id, pattern, match_type, category, scope, priority, source)
-            VALUES (?, ?, 'regex', ?, ?, ?, 'system')`,
-      args: [userId, rule.pattern.source, rule.category, rule.scope, rule.priority],
-    });
-  }
+  await syncSystemRules(db, userId);
 }
 
 export async function loadClassificationContext(userId: number): Promise<ClassificationContext> {

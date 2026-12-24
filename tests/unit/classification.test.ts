@@ -121,6 +121,61 @@ describe('system rule engine false-positive fixes', () => {
   });
 });
 
+describe('boosted classification coverage (investment, interest, home insurance)', () => {
+  test.each([
+    // Investment / crypto / savings purchases and transfers
+    ['PRLV SEPA ACHAT CRYPTO', 'investissement'],
+    ['PRLV SEPA ACHAT BTC', 'investissement'],
+    ['PRLV SEPA ACHAT ETH', 'investissement'],
+    ['PRLV SEPA ACHAT SOL', 'investissement'],
+    ['PRLV SEPA ACHAT USDC', 'investissement'],
+    ['PRLV SEPA ACHAT USDT', 'investissement'],
+    ['PRLV SEPA ACHAT XRP', 'investissement'],
+    ['PRLV SEPA ACHAT ACTIONS', 'investissement'],
+    ['PRLV SEPA VERSEMENT PER', 'investissement'],
+    ['PRLV SEPA VERSEMENT COMPTE TITRES', 'investissement'],
+    ['PRLV SEPA VERSEMENT COMPTE TITRE ORDINAIRE', 'investissement'],
+    ['PRLV SEPA COMPTE TITRE ORDINAIRE', 'investissement'],
+    ['PRLV SEPA VERSEMENT ESSENTIEL', 'investissement'],
+    // Existing investment rule keeps working
+    ['PRLV SEPA ACHAT BOURSE', 'investissement'],
+    ['PRLV SEPA BOURSE TITRES', 'investissement'],
+    ['PRLV SEPA ARBITRAGE', 'investissement'],
+    ['PRLV SEPA EQUILIBRAGE', 'investissement'],
+    // Interest and dividends (accented and unaccented)
+    ["PRLV SEPA PAIEMENT D'INTÉRÊTS", 'investissement'],
+    ["PRLV SEPA PAIEMENT D'INTERETS", 'investissement'],
+    ['VIREMENT INTÉRÊTS', 'investissement'],
+    ['VIREMENT INTERETS', 'investissement'],
+    ['PRLV SEPA PAIEMENT DIVIDENDES', 'investissement'],
+    ['VIREMENT DIVIDENDE', 'investissement'],
+    // Home-insurance policy debits
+    ['PRLV SEPA HABITATION BQ000000', 'assurance'],
+    ['PRLV SEPA ASSURANCE HABITATION', 'assurance'],
+    ['PRLV SEPA ASSURANCE HABITATION BQ000000', 'assurance'],
+  ])('%s -> %s', (label, expected) => {
+    const r = classifyTransaction(label);
+    expect(r.category).toBe(expected);
+    expect(r.source).toBe('system_rule');
+  });
+
+  test('TAXE HABITATION stays impôts', () => {
+    expect(classifyTransaction('TAXE HABITATION 2026').category).toBe('impôts');
+    expect(classifyTransaction('PRLV SEPA TAXE HABITATION BQ000000').category).toBe('impôts');
+  });
+
+  test('INTERETS DEBITEURS stays frais bancaires (accented and unaccented)', () => {
+    expect(classifyTransaction('PRLV SEPA INTERETS DEBITEURS').category).toBe('frais bancaires');
+    expect(classifyTransaction('PRLV SEPA INTÉRÊTS DÉBITEURS').category).toBe('frais bancaires');
+  });
+
+  test('bare HABITATION is neither logement nor assurance', () => {
+    const r = classifyTransaction('PRLV SEPA HABITATION INCONNUE');
+    expect(r.category).not.toBe('logement');
+    expect(r.category).not.toBe('assurance');
+  });
+});
+
 describe('priority rule engine', () => {
   const base = { pattern: 'NETFLIX', match_type: 'contains', category: 'shopping', scope: 'all', priority: 100 };
 
