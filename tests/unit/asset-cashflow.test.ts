@@ -119,6 +119,13 @@ describe('ROI and cost of ownership', () => {
   it('detects mortgage transactions and converts manual frequencies', () => {
     expect(isMortgageTransaction({ category: 'prêt' }, null)).toBe(true);
     expect(isMortgageTransaction({ label: 'PRLV SEPA ECHEANCE PRET 123' }, null)).toBe(true);
+    expect(isMortgageTransaction({ label: 'ECH PRET CAP+IN 33854 212160 02' }, null)).toBe(true);
+    expect(isMortgageTransaction({ label: 'ECH. PRET CAP+IN 33854 212160 02' }, null)).toBe(true);
+    expect(isMortgageTransaction({ label: 'ÉCHÉANCE PRÊT IMMO' }, null)).toBe(true);
+    expect(isMortgageTransaction({ label: 'REMBOURSEMENT DE PRÊT' }, null)).toBe(true);
+    expect(isMortgageTransaction({ label: 'PAIEMENT CB BOULANGERIE PAUL' }, null)).toBe(false);
+    expect(isMortgageTransaction({ label: 'ECHANGE PRET A PORTER' }, null)).toBe(false);
+    expect(isMortgageTransaction({ label: 'PRET IMMOBILIER' }, null)).toBe(false);
     expect(isMortgageTransaction({ bank_account_id: 9 }, 9)).toBe(true);
     expect(isMortgageTransaction({ bank_account_id: 3, label: 'EDF', category: 'électricité' }, 9)).toBe(false);
     expect(manualMonthlyAmount(1200, 'yearly')).toBe(100);

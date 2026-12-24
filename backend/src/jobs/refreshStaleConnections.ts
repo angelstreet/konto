@@ -4,6 +4,7 @@ import 'dotenv/config';
 import { cronMonitor } from './cronMonitor.js';
 import { decrypt } from '../crypto.js';
 import { refreshPowensToken } from '../shared.js';
+import { syncPowensTransactions } from '../powensSync.js';
 
 const JOB_NAME = 'refresh-stale-connections';
 const POWENS_DOMAIN = process.env.POWENS_DOMAIN || 'your-domain.biapi.pro';
@@ -196,22 +197,7 @@ async function refreshStaleConnections() {
           if (txRes.ok) {
             const txData = await txRes.json() as any;
             const transactions = txData.transactions || [];
-            for (const tx of transactions) {
-              await db.execute({
-                sql: `
-                  INSERT OR IGNORE INTO transactions
-                  (bank_account_id, date, amount, label, category)
-                  VALUES (?, ?, ?, ?, ?)
-                `,
-                args: [
-                  ba.id,
-                  tx.date || tx.rdate,
-                  tx.value || tx.amount,
-                  tx.original_wording || tx.wording,
-                  tx.category?.name || null,
-                ],
-              });
-            }
+            await syncPowensTransactions(db, ba.id, transactions);
             txsFetched += transactions.length;
           }
         }

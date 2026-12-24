@@ -420,7 +420,7 @@ export async function detectAndPersistRecurring(
 
   const rowsRes = await db.execute({
     sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label,
-                 t.category_override, t.counterparty_key, t.tx_hash,
+                 t.category_override, t.asset_id, t.counterparty_key, t.tx_hash,
                  ba.usage as account_usage
           FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
           WHERE ba.user_id = ? AND t.amount < 0 AND t.date IS NOT NULL
@@ -583,7 +583,7 @@ export function recurringToLegacySubscription(series: RecurringSeriesResponse) {
 export async function getCounterparties(userId: number, opts: { uncategorized?: boolean } = {}) {
   const rowsRes = await db.execute({
     sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label,
-                 t.category_override, t.counterparty_key, t.tx_hash, ba.usage as account_usage
+                 t.category_override, t.asset_id, t.counterparty_key, t.tx_hash, ba.usage as account_usage
           FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
           WHERE ba.user_id = ? ORDER BY t.date DESC, t.id DESC`,
     args: [userId],

@@ -14,6 +14,8 @@ export interface RecurringInputTx {
   usage?: string | null;
   counterparty_key?: string | null;
   tx_hash?: string | null;
+  category_override?: string | null;
+  asset_id?: number | null;
 }
 
 export interface DetectedRecurringSeries {
