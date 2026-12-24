@@ -33,6 +33,7 @@ import loansRoutes from './routes/loans.js';
 import fiscalRoutes from './routes/fiscal.js';
 import incomeRoutes from './routes/income.js';
 import integrationRoutes from './routes/integration.js';
+import classificationRoutes from './routes/classification.js';
 import oauthAuthorizeRoutes from './routes/oauth-authorize.js';
 import oauthTokenRoutes from './routes/oauth-token.js';
 
@@ -381,6 +382,7 @@ app.route('', toolsRoutes);
 app.route('', driveRoutes);
 app.route('', preferencesRoutes);
 app.route('', integrationRoutes);
+app.route('', classificationRoutes);
 app.route('', apiV1Routes);
 app.route('', loansRoutes);
 app.route('', fiscalRoutes);

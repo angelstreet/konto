@@ -11,6 +11,7 @@ import { netWorthEur } from '../money.js';
 import { parseSmoobuCredentials, smoobuFetch } from '../smoobu-client.js';
 import { estimatePropertyPrice } from '../services/propertyEstimation.js';
 import { createPatrimoineSnapshot } from '../services/snapshots.js';
+import { fetchClassifiedTransactions } from '../classificationService.js';
 
 const router = new Hono();
 
@@ -357,22 +358,17 @@ router.get('/api/dashboard/history', async (c) => {
 // ========== BUDGET / CASHFLOW ==========
 
 router.get('/api/budget/cashflow', async (c) => {
+  const userId = await getUserId(c);
   const from = c.req.query('from') || new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0];
   const to = c.req.query('to') || new Date().toISOString().split('T')[0];
   const usage = c.req.query('usage');
   const company_id = c.req.query('company_id');
 
-  let where = 't.date >= ? AND t.date <= ?';
-  const args: any[] = [from, to];
-  if (usage === 'personal') { where += " AND (ba.usage = 'personal' OR ba.usage IS NULL)"; }
-  else if (usage === 'professional') { where += " AND ba.usage = 'professional'"; }
-  else if (company_id) { where += ' AND ba.company_id = ?'; args.push(company_id); }
-
-  const result = await db.execute({
-    sql: `SELECT t.date, t.amount, t.label, t.category, ba.usage
-          FROM transactions t LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id
-          WHERE ${where} ORDER BY t.date`,
-    args
+  const txs = await fetchClassifiedTransactions(userId, {
+    usage,
+    companyId: company_id,
+    from,
+    to,
   });
 
   let totalIncome = 0, totalExpense = 0;
@@ -381,8 +377,8 @@ router.get('/api/budget/cashflow', async (c) => {
   // Categories that are internal movements, not real income/expense
   const EXCLUDED_CATS = new Set(['virement', 'retrait']);
 
-  for (const tx of result.rows as any[]) {
-    const cat = tx.category || 'Autre';
+  for (const tx of txs) {
+    const cat = tx.category || 'autre';
     if (!byCategory[cat]) byCategory[cat] = { income: 0, expense: 0, count: 0 };
     if (tx.amount >= 0) { byCategory[cat].income += tx.amount; }
     else { byCategory[cat].expense += Math.abs(tx.amount); }
