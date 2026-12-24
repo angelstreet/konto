@@ -1,13 +1,14 @@
 import { API } from '../config';
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts';
-import { ArrowLeft, GraduationCap, Upload, ChevronDown, Loader2 } from 'lucide-react';
+import { ArrowLeft, Upload, ChevronDown, Loader2 } from 'lucide-react';
 import { useApi, useAuthFetch } from '../useApi';
 import { usePreferences } from '../PreferencesContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import AlertDialog from '../components/AlertDialog';
+import LoanLearn from '../components/LoanLearn';
 
 type LoanDetailResponse = {
   loan: {
@@ -23,26 +24,37 @@ type LoanDetailResponse = {
     start_date: string | null;
     end_date: string | null;
     duration_months: number | null;
+    schedule_status?: string;
+    payoff_date?: string | null;
+    payment_derived?: boolean;
   };
+  schedule?: {
+    date: string;
+    capital: number;
+    interest: number;
+    insurance: number;
+    payment: number;
+    remaining: number;
+  }[];
   monthly_breakdown: {
     capital: number | null;
     interest: number | null;
     insurance: number;
   };
   totals: {
-    loan_cost: number;
-    capital_total: number;
-    interest_insurance_total: number;
-    interest_total: number;
-    insurance_total: number;
+    loan_cost: number | null;
+    capital_total: number | null;
+    interest_insurance_total: number | null;
+    interest_total: number | null;
+    insurance_total: number | null;
     fees_total: number;
-    repaid_total: number;
-    repaid_capital: number;
-    repaid_interest: number;
-    repaid_insurance: number;
+    repaid_total: number | null;
+    repaid_capital: number | null;
+    repaid_interest: number | null;
+    repaid_insurance: number | null;
     remaining_total: number;
-    remaining_to_repay: number;
-    remaining_pct: number;
+    remaining_to_repay: number | null;
+    remaining_pct: number | null;
   };
   timeline: { year: number; remaining: number }[];
   linked_assets: {
@@ -71,12 +83,6 @@ type LoanDetailResponse = {
   }[];
 };
 
-const LEARN_ITEMS = [
-  'Réévaluez votre assurance emprunteur tous les 12-18 mois.',
-  'Un remboursement partiel anticipé réduit fortement le coût total en début de prêt.',
-  'Suivez votre taux d’endettement après chaque nouveau crédit.',
-];
-
 export default function LoanDetail() {
   const { loanId } = useParams();
   const { t } = useTranslation();
@@ -84,6 +90,7 @@ export default function LoanDetail() {
   const { formatCurrency } = usePreferences();
   const { hideAmounts } = useAmountVisibility();
   const [tab, setTab] = useState<'summary' | 'monthly' | 'learn' | 'assets'>('summary');
+  const [scheduleYear, setScheduleYear] = useState<string | null>(null);
   const [expandedAssetId, setExpandedAssetId] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -91,6 +98,12 @@ export default function LoanDetail() {
   const [alertDialog, setAlertDialog] = useState<{open: boolean; title: string; message: string; variant: 'success' | 'error' | 'info'}>({open: false, title: '', message: '', variant: 'info'});
 
   const { data, loading, refetch } = useApi<LoanDetailResponse>(`${API}/loans/${loanId}`);
+  const scheduleRows = data?.schedule || [];
+  const scheduleYears = useMemo(
+    () => Array.from(new Set(scheduleRows.map((row) => row.date.slice(0, 4)))),
+    [scheduleRows],
+  );
+  const activeScheduleYear = scheduleYear && scheduleYears.includes(scheduleYear) ? scheduleYear : scheduleYears[0];
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -122,6 +135,16 @@ export default function LoanDetail() {
   const fc = (amount: number | null | undefined) => {
     const value = amount || 0;
     return hideAmounts ? <span className="amount-masked">{formatCurrency(value)}</span> : formatCurrency(value);
+  };
+  const money = (amount: number | null | undefined) => {
+    if (amount == null) return t('loan_no_data');
+    return fc(amount);
+  };
+  const scheduleNote = (status: string | undefined) => {
+    if (!status || status === 'projected') return null;
+    const key = `loan_schedule_${status}`;
+    const text = t(key);
+    return text === key ? t('loan_no_data') : text;
   };
 
 
@@ -168,89 +191,123 @@ export default function LoanDetail() {
         </div>
       </div>
 
-      <div className="md:hidden mb-3 flex rounded-lg border border-border overflow-hidden text-sm">
+      <div className="mb-3 flex rounded-lg border border-border overflow-hidden text-sm">
         <button className={`flex-1 py-2 ${tab === 'summary' ? 'bg-surface text-white' : 'text-muted'}`} onClick={() => setTab('summary')}>{t('loan_tabs_summary') || 'Synthèse'}</button>
         <button className={`flex-1 py-2 ${tab === 'monthly' ? 'bg-surface text-white' : 'text-muted'}`} onClick={() => setTab('monthly')}>{t('loan_tabs_monthly') || 'Mensualité'}</button>
         <button className={`flex-1 py-2 ${tab === 'learn' ? 'bg-surface text-white' : 'text-muted'}`} onClick={() => setTab('learn')}>{t('loan_tabs_learn') || 'Apprendre'}</button>
         <button className={`flex-1 py-2 ${tab === 'assets' ? 'bg-surface text-white' : 'text-muted'}`} onClick={() => setTab('assets')}>{t('loan_tabs_linked_assets') || 'Actifs liés'}</button>
       </div>
 
-      {(tab === 'summary' || tab === 'monthly' || window.innerWidth >= 768) && (
+      {tab === 'summary' && (
         <div className="grid grid-cols-1 xl:grid-cols-7 gap-3 mb-3">
           <div className="xl:col-span-3 bg-surface rounded-xl border border-border p-3">
             <div className="text-sm text-muted mb-2">{t('loan_remaining_timeline') || 'Évolution du capital restant dû'}</div>
-            <div className="h-40">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data.timeline}>
-                  <XAxis dataKey="year" tick={{ fill: '#8d9099', fontSize: 11 }} />
-                  <YAxis tick={{ fill: '#8d9099', fontSize: 11 }} width={80} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
-                  <Tooltip formatter={(value: any) => formatCurrency(Number(value || 0))} />
-                  <Area type="monotone" dataKey="remaining" stroke="#c7a26b" fillOpacity={1} fill="url(#loanDetailArea)" />
-                  <defs>
-                    <linearGradient id="loanDetailArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#6f5530" stopOpacity={0.7} />
-                      <stop offset="95%" stopColor="#1b1a17" stopOpacity={0.2} />
-                    </linearGradient>
-                  </defs>
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            {data.timeline.length >= 2 ? (
+              <div className="h-40">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={data.timeline}>
+                    <XAxis dataKey="year" tick={{ fill: '#8d9099', fontSize: 11 }} />
+                    <YAxis tick={{ fill: '#8d9099', fontSize: 11 }} width={80} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
+                    <Tooltip formatter={(value: any) => formatCurrency(Number(value || 0))} />
+                    <Area type="monotone" dataKey="remaining" stroke="#c7a26b" fillOpacity={1} fill="url(#loanDetailArea)" />
+                    <defs>
+                      <linearGradient id="loanDetailArea" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#6f5530" stopOpacity={0.7} />
+                        <stop offset="95%" stopColor="#1b1a17" stopOpacity={0.2} />
+                      </linearGradient>
+                    </defs>
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="h-40 flex items-center text-sm text-muted">{scheduleNote(data.loan.schedule_status) || t('loan_no_data')}</div>
+            )}
           </div>
 
           <div className="xl:col-span-2 bg-surface rounded-xl border border-border p-4">
             <div className="text-xs text-muted uppercase">{t('loan_monthly') || 'Mensualité'}</div>
             <div className="text-3xl mt-1">{data.loan.monthly_payment != null ? fc(data.loan.monthly_payment) : (t('loan_no_data') || 'Pas de données')}</div>
             <div className="mt-3 space-y-1 text-sm">
-              <div className="flex justify-between"><span className="text-muted">{t('loan_installments_paid') || 'Échéances payées'}</span><span>{data.loan.installments_paid ?? '-'}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('loan_capital') || 'Capital'}</span><span>{money(data.monthly_breakdown.capital)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('loan_interest') || 'Intérêts'}</span><span>{money(data.monthly_breakdown.interest)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('loan_insurance') || 'Assurance'}</span><span>{money(data.monthly_breakdown.insurance)}</span></div>
+              <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">{t('loan_installments_paid') || 'Échéances payées'}</span><span>{data.loan.installments_paid ?? '-'}</span></div>
               <div className="flex justify-between"><span className="text-muted">{t('loan_installments_left') || 'Échéances restantes'}</span><span>{data.loan.installments_left ?? '-'}</span></div>
             </div>
           </div>
 
           <div className="xl:col-span-2 bg-surface rounded-xl border border-border p-4">
-            <div className="text-xs text-muted uppercase">Total</div>
-            <div className="text-3xl mt-1">{fc(data.totals.loan_cost)}</div>
+            <div className="text-xs text-muted uppercase">{t('loan_total_cost')}</div>
+            <div className="text-3xl mt-1">{money(data.totals.loan_cost)}</div>
             <div className="mt-3 space-y-1 text-sm">
-              <div className="flex justify-between"><span className="text-muted">{t('loan_capital') || 'Capital'}</span><span>{fc(data.totals.capital_total)}</span></div>
-              <div className="flex justify-between"><span className="text-muted">{t('loan_interest') || 'Intérêts'}</span><span>{fc(data.totals.interest_total ?? data.totals.interest_insurance_total)}</span></div>
-              <div className="flex justify-between"><span className="text-muted">{t('loan_insurance') || 'Assurance'}</span><span>{fc(data.totals.insurance_total ?? 0)}</span></div>
-              <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">{t('loan_total_repaid') || 'Total remboursé'}</span><span>{fc(data.totals.repaid_total)}</span></div>
-              <div className="flex justify-between"><span className="text-muted">{t('loan_remaining_total') || 'Reste à rembourser'}</span><span>{fc(data.totals.remaining_to_repay)}</span></div>
-              <div className="flex justify-between"><span className="text-muted">Reste %</span><span>{Math.round(data.totals.remaining_pct)} %</span></div>
-              {data.loan.duration_months && <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">Durée</span><span>{Math.round(data.loan.duration_months / 12)} ans ({data.loan.duration_months} mois)</span></div>}
-              {data.loan.start_date && <div className={`flex justify-between${data.loan.duration_months ? '' : ' pt-2 border-t border-border'}`}><span className="text-muted">Date de début</span><span>{data.loan.start_date}</span></div>}
+              <div className="flex justify-between"><span className="text-muted">{t('loan_capital') || 'Capital'}</span><span>{money(data.totals.capital_total)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('loan_interest') || 'Intérêts'}</span><span>{money(data.totals.interest_total)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('loan_insurance') || 'Assurance'}</span><span>{money(data.totals.insurance_total)}</span></div>
+              <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">{t('loan_total_repaid') || 'Total remboursé'}</span><span>{money(data.totals.repaid_total)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('loan_remaining_total') || 'Reste à rembourser'}</span><span>{money(data.totals.remaining_to_repay)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('loan_remaining_pct')}</span><span>{data.totals.remaining_pct != null ? `${Math.round(data.totals.remaining_pct)} %` : t('loan_no_data')}</span></div>
+              {data.loan.start_date && <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">Date de début</span><span>{data.loan.start_date}</span></div>}
               {data.loan.end_date && <div className="flex justify-between"><span className="text-muted">{t('loan_end_date') || 'Date de fin'}</span><span>{data.loan.end_date}</span></div>}
             </div>
           </div>
         </div>
       )}
 
-
-      {(tab === 'monthly' || window.innerWidth >= 768) && (
-        <div className="md:hidden bg-surface rounded-xl border border-border p-4 mb-3">
-          <div className="text-xs text-muted uppercase mb-2">{t('loan_monthly') || 'Mensualité'}</div>
-          <div className="text-sm text-muted">{t('loan_installments_paid') || 'Échéances payées'}: {data.loan.installments_paid ?? '-'}</div>
-          <div className="text-sm text-muted">{t('loan_installments_left') || 'Échéances restantes'}: {data.loan.installments_left ?? '-'}</div>
-          <div className="text-sm text-muted">{t('loan_end_date') || 'Date de fin'}: {data.loan.end_date || '-'}</div>
-        </div>
-      )}
-
-      {(tab === 'learn' || window.innerWidth >= 768) && (
-        <div className={`${window.innerWidth >= 768 ? 'mb-3' : ''}`}>
-          {tab === 'learn' && (
-            <div className="space-y-2 mb-3">
-              {LEARN_ITEMS.map((item) => (
-                <div key={item} className="bg-surface rounded-xl border border-border p-3">
-                  <div className="flex items-center gap-2 text-accent-300 mb-1"><GraduationCap size={14} /> <span className="font-medium">{t('loan_tip') || 'Conseil'}</span></div>
-                  <div className="text-sm text-muted">{item}</div>
-                </div>
-              ))}
+      {tab === 'monthly' && (
+        <div className="bg-surface rounded-xl border border-border p-4 mb-3">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="text-sm font-medium">{t('loan_schedule_title')}</div>
+            {scheduleYears.length > 1 && (
+              <select
+                className="text-xs rounded-md border border-border bg-background px-2 py-1"
+                value={activeScheduleYear || ''}
+                onChange={(e) => setScheduleYear(e.target.value)}
+              >
+                {scheduleYears.map((year) => <option key={year} value={year}>{year}</option>)}
+              </select>
+            )}
+          </div>
+          <p className="text-xs text-muted mb-3">{t('loan_schedule_basis')}</p>
+          {data.loan.payment_derived && <p className="text-xs text-muted mb-3">{t('loan_schedule_derived')}</p>}
+          {scheduleRows.length === 0 ? (
+            <p className="text-sm text-muted">{scheduleNote(data.loan.schedule_status) || t('loan_no_data')}</p>
+          ) : (
+            <div className="overflow-auto max-h-96">
+              <table className="w-full text-sm">
+                <thead className="text-muted">
+                  <tr>
+                    <th className="text-left py-2">{t('loan_schedule_year')}</th>
+                    <th className="text-right py-2">{t('loan_capital')}</th>
+                    <th className="text-right py-2">{t('loan_interest')}</th>
+                    <th className="text-right py-2">{t('loan_insurance')}</th>
+                    <th className="text-right py-2">{t('loan_remaining_principal')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scheduleRows.filter((row) => row.date.slice(0, 4) === activeScheduleYear).map((row) => (
+                    <tr key={row.date} className="border-t border-border/60">
+                      <td className="py-1.5">{row.date}</td>
+                      <td className="py-1.5 text-right">{fc(row.capital)}</td>
+                      <td className="py-1.5 text-right">{fc(row.interest)}</td>
+                      <td className="py-1.5 text-right">{fc(row.insurance)}</td>
+                      <td className="py-1.5 text-right">{fc(row.remaining)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
       )}
 
-      {(tab === 'assets' || window.innerWidth >= 768) && (
-        <>
+      {tab === 'learn' && (
+        <div className="mb-3">
+          <LoanLearn />
+        </div>
+      )}
+
+      {(tab === 'assets' || tab === 'summary') && (
+        <div className={tab === 'summary' ? 'hidden md:block' : ''}>
           <div className="text-sm font-semibold mb-2">{t('loan_tabs_linked_assets') || 'Actifs liés'}</div>
           <div className="space-y-2">
             {data.linked_assets.length === 0 && (
@@ -375,7 +432,7 @@ export default function LoanDetail() {
               );
             })}
           </div>
-        </>
+        </div>
       )}
       <AlertDialog
         open={alertDialog.open}

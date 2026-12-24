@@ -1,5 +1,25 @@
 // Sandbox mode — intercepts API calls and returns mock data
 // All edits stored in localStorage, never hits real backend
+import {
+  LOAN_LEARN_TOPICS,
+  buildLoanSchedule,
+  borrowingCapacity,
+  incomeFromRows,
+  loanTotals,
+  scheduleSummary,
+  sumYearlyRemaining,
+  CAPACITY_RATE_ASSUMPTION,
+} from '../../backend/src/loanSchedule';
+
+// Same invented household as the /income route. The loans overview prices
+// borrowing capacity from it, so the two cannot drift.
+const SANDBOX_INCOME = [
+  { id: 1, year: 2022, employer: 'Capgemini', job_title: 'Développeur Full Stack', country: 'FR', gross_annual: 42000, net_annual: 32500, start_date: '2020-09-01', end_date: '2022-12-31', company_id: null, company_name: null },
+  { id: 2, year: 2023, employer: 'Capgemini', job_title: 'Lead Developer', country: 'FR', gross_annual: 48000, net_annual: 37000, start_date: '2023-01-01', end_date: '2023-12-31', company_id: null, company_name: null },
+  { id: 3, year: 2024, employer: 'Sunrise Technologies', job_title: 'Senior Full Stack Engineer', country: 'FR', gross_annual: 54000, net_annual: 41500, start_date: '2024-01-01', end_date: null, company_id: null, company_name: null },
+  { id: 4, year: 2025, employer: 'Sunrise Technologies', job_title: 'Senior Full Stack Engineer', country: 'FR', gross_annual: 58000, net_annual: 44500, start_date: '2025-01-01', end_date: null, company_id: null, company_name: null },
+  { id: 5, year: 2026, employer: 'Sunrise Technologies', job_title: 'Senior Full Stack Engineer', country: 'FR', gross_annual: 60000, net_annual: 46000, start_date: '2026-01-01', end_date: null, company_id: null, company_name: null },
+];
 
 const SANDBOX_KEY = 'konto_sandbox';
 const SANDBOX_DATA_KEY = 'konto_sandbox_data';
@@ -147,13 +167,7 @@ function routeSandboxRequest(path: string, method: string, body: any, data: any)
   // Loans
   if (route === '/loans' && method === 'GET') return buildLoansPayload(data, query);
   if (route === '/loans/learn' && method === 'GET') {
-    return {
-      items: [
-        { id: 'rate-negotiation', title: 'Negotiate your rate', summary: 'Compare at least 3 lenders and request a matching offer.' },
-        { id: 'insurance-switch', title: 'Switch borrower insurance', summary: 'Delegating insurance often reduces total cost.' },
-        { id: 'early-repayment', title: 'Use early repayments smartly', summary: 'Prioritize the most expensive loan first.' },
-      ],
-    };
+    return { items: LOAN_LEARN_TOPICS.map((id) => ({ id })) };
   }
   if (route === '/loans/notifications' && method === 'GET') return { notifications: data.loan_notifications || [] };
   if (route === '/loans/export.csv' && method === 'GET') {
@@ -228,21 +242,13 @@ function routeSandboxRequest(path: string, method: string, body: any, data: any)
     acc.last_sync = new Date().toISOString();
     data.accounts[idx] = acc;
     const detailsIdx = (data.loan_details || []).findIndex((d: any) => d.bank_account_id === id);
-    const nextDetails = {
-      bank_account_id: id,
-      principal_amount: parsed.principal_amount ?? null,
-      start_date: parsed.start_date ?? null,
-      end_date: parsed.end_date ?? null,
-      duration_months: parsed.duration_months ?? null,
-      installments_paid: parsed.installments_paid ?? null,
-      interest_rate: parsed.interest_rate ?? null,
-      monthly_payment: parsed.monthly_payment ?? null,
-      insurance_monthly: parsed.insurance_monthly ?? 0,
-      fees_total: parsed.fees_total ?? 0,
-      loan_type: parsed.loan_type || 'amortizing',
-      source: parsed.source || 'manual',
-    };
-    if (detailsIdx >= 0) data.loan_details[detailsIdx] = { ...data.loan_details[detailsIdx], ...nextDetails };
+    const prev = detailsIdx >= 0 ? data.loan_details[detailsIdx] : {};
+    const nextDetails: any = { ...prev, bank_account_id: id };
+    for (const field of ['principal_amount', 'start_date', 'end_date', 'duration_months', 'installments_paid', 'interest_rate', 'monthly_payment', 'insurance_monthly', 'fees_total', 'loan_type', 'source']) {
+      if (parsed[field] !== undefined) nextDetails[field] = parsed[field];
+    }
+    if (!nextDetails.source) nextDetails.source = 'manual';
+    if (detailsIdx >= 0) data.loan_details[detailsIdx] = nextDetails;
     else data.loan_details = [...(data.loan_details || []), nextDetails];
     return { ok: true };
   }
@@ -530,15 +536,7 @@ function routeSandboxRequest(path: string, method: string, body: any, data: any)
 
   // Income
   if (route === '/income' && method === 'GET') {
-    return {
-      entries: [
-        { id: 1, year: 2022, employer: 'Capgemini', job_title: 'Développeur Full Stack', country: 'FR', gross_annual: 42000, net_annual: 32500, start_date: '2020-09-01', end_date: '2022-12-31', company_id: null, company_name: null },
-        { id: 2, year: 2023, employer: 'Capgemini', job_title: 'Lead Developer', country: 'FR', gross_annual: 48000, net_annual: 37000, start_date: '2023-01-01', end_date: '2023-12-31', company_id: null, company_name: null },
-        { id: 3, year: 2024, employer: 'Sunrise Technologies', job_title: 'Senior Full Stack Engineer', country: 'FR', gross_annual: 54000, net_annual: 41500, start_date: '2024-01-01', end_date: null, company_id: null, company_name: null },
-        { id: 4, year: 2025, employer: 'Sunrise Technologies', job_title: 'Senior Full Stack Engineer', country: 'FR', gross_annual: 58000, net_annual: 44500, start_date: '2025-01-01', end_date: null, company_id: null, company_name: null },
-        { id: 5, year: 2026, employer: 'Sunrise Technologies', job_title: 'Senior Full Stack Engineer', country: 'FR', gross_annual: 60000, net_annual: 46000, start_date: '2026-01-01', end_date: null, company_id: null, company_name: null },
-      ]
-    };
+    return { entries: SANDBOX_INCOME };
   }
   if (route === '/income' && method === 'POST') {
     return { id: Date.now(), ...parsed };
@@ -856,35 +854,40 @@ function buildDashboardHistory(data: any, query: string) {
   };
 }
 
+function monthsBetweenDates(start: string | null, end: string | null): number | null {
+  if (!start || !end) return null;
+  const a = new Date(start);
+  const b = new Date(end);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return null;
+  const months = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+  return months > 0 ? months : null;
+}
+
 function toLoanComputed(account: any, details: any) {
   const remaining = Math.abs(Math.min(Number(account.balance || 0), 0));
-  const principal = Number(details?.principal_amount || remaining);
-  const repaidCapital = Math.max(0, principal - remaining);
-  const repaidPct = principal > 0 ? Math.round((repaidCapital / principal) * 100) : null;
+  const principal = details?.principal_amount != null && details.principal_amount !== ''
+    ? Number(details.principal_amount)
+    : null;
+  const repaidCapital = principal != null ? Math.max(0, principal - remaining) : null;
+  const repaidPct = principal != null && principal > 0
+    ? Math.round((repaidCapital! / principal) * 10000) / 100
+    : null;
   const durationMonths = details?.duration_months != null
     ? Number(details.duration_months)
-    : (details?.start_date && details?.end_date)
-      ? Math.max(1, (new Date(details.end_date).getFullYear() - new Date(details.start_date).getFullYear()) * 12
-        + (new Date(details.end_date).getMonth() - new Date(details.start_date).getMonth()))
-      : null;
-  const installmentsPaid = details?.installments_paid != null
-    ? Number(details.installments_paid)
-    : (durationMonths && repaidPct != null ? Math.round(durationMonths * (repaidPct / 100)) : null);
-  const installmentsLeft = durationMonths != null
-    ? Math.max(0, durationMonths - Number(installmentsPaid || 0))
-    : null;
+    : monthsBetweenDates(details?.start_date || null, details?.end_date || null);
   const monthlyPayment = details?.monthly_payment != null ? Number(details.monthly_payment) : null;
   const rate = details?.interest_rate != null ? Number(details.interest_rate) : null;
   const insurance = Number(details?.insurance_monthly || 0);
   const interestMonthly = monthlyPayment != null && rate != null ? Math.round((remaining * (rate / 100) / 12) * 100) / 100 : null;
-  const capitalMonthly = monthlyPayment != null
-    ? Math.max(0, Math.round((monthlyPayment - (interestMonthly || 0) - insurance) * 100) / 100)
+  const capitalMonthly = monthlyPayment != null && rate != null
+    ? Math.max(0, Math.round((monthlyPayment - interestMonthly! - insurance) * 100) / 100)
     : null;
 
   return {
     loan_id: account.id,
     name: account.custom_name || account.name,
     provider: account.bank_name || null,
+    currency: account.currency || 'EUR',
     remaining,
     principal_amount: principal,
     monthly_payment: monthlyPayment,
@@ -893,16 +896,38 @@ function toLoanComputed(account: any, details: any) {
     start_date: details?.start_date || null,
     end_date: details?.end_date || null,
     duration_months: durationMonths,
-    installments_paid: installmentsPaid,
-    installments_left: installmentsLeft,
+    installments_paid: details?.installments_paid != null ? Number(details.installments_paid) : null,
+    insurance_monthly: insurance,
+    fees_total: Number(details?.fees_total || 0),
     monthly_breakdown: {
       capital: capitalMonthly,
       interest: interestMonthly,
       insurance,
     },
+    source: details?.source || 'provider',
     usage: account.usage || 'personal',
     company_id: account.company_id || null,
   };
+}
+
+function scheduleFor(loan: any, details: any) {
+  const source = String(details?.source || loan.source || '');
+  return buildLoanSchedule({
+    balance: loan.remaining,
+    annualRatePct: loan.interest_rate,
+    payment: loan.monthly_payment,
+    insurance: loan.insurance_monthly,
+    source,
+    durationMonths: details?.duration_months != null ? Number(details.duration_months) : null,
+    principal: details?.principal_amount != null ? Number(details.principal_amount) : null,
+    termMonths: source.toLowerCase() === 'manual'
+      ? (details?.duration_months != null
+        ? Number(details.duration_months)
+        : monthsBetweenDates(details?.start_date || null, details?.end_date || null))
+      : null,
+    startDate: details?.start_date || null,
+    fees: Number(details?.fees_total || 0),
+  });
 }
 
 function buildLoansPayload(data: any, query = '') {
@@ -915,7 +940,21 @@ function buildLoansPayload(data: any, query = '') {
   if (companyId) accounts = accounts.filter((a: any) => String(a.company_id || '') === companyId);
 
   const byId = new Map((data.loan_details || []).map((d: any) => [Number(d.bank_account_id), d]));
-  const loans = accounts.map((acc: any) => toLoanComputed(acc, byId.get(Number(acc.id))));
+  const decorated = accounts.map((acc: any) => {
+    const details = byId.get(Number(acc.id));
+    const base = toLoanComputed(acc, details);
+    const schedule = scheduleFor(base, details);
+    const monthly_breakdown = schedule.next
+      ? { capital: schedule.next.capital, interest: schedule.next.interest, insurance: schedule.next.insurance }
+      : schedule.status === 'estimated'
+        ? { capital: null, interest: null, insurance: base.insurance_monthly }
+        : base.monthly_breakdown;
+    return {
+      loan: { ...base, monthly_breakdown, projection: scheduleSummary(schedule) },
+      schedule,
+    };
+  });
+  const loans = decorated.map((d: any) => d.loan);
   const totalOutstanding = loans.reduce((s: number, l: any) => s + Number(l.remaining || 0), 0);
   const monthlyTotal = loans.reduce((s: number, l: any) => s + Number(l.monthly_payment || 0), 0);
   const monthlyCapital = loans.reduce((s: number, l: any) => s + Number(l.monthly_breakdown.capital || 0), 0);
@@ -928,10 +967,10 @@ function buildLoansPayload(data: any, query = '') {
     ? weightedRateRows.reduce((s: number, l: any) => s + l.remaining * l.interest_rate, 0) / weightedRateDen
     : null;
 
-  const durationRows = loans.filter((l: any) => l.duration_months != null && l.remaining > 0);
-  const durationDen = durationRows.reduce((s: number, l: any) => s + l.remaining, 0);
+  const durationRows = decorated.filter((d: any) => d.schedule.monthsLeft != null && d.loan.remaining > 0);
+  const durationDen = durationRows.reduce((s: number, d: any) => s + d.loan.remaining, 0);
   const avgDuration = durationDen > 0
-    ? durationRows.reduce((s: number, l: any) => s + l.remaining * l.duration_months, 0) / durationDen / 12
+    ? durationRows.reduce((s: number, d: any) => s + d.loan.remaining * (d.schedule.monthsLeft || 0), 0) / durationDen / 12
     : null;
 
   const distribution = loans.map((l: any) => ({
@@ -941,16 +980,22 @@ function buildLoansPayload(data: any, query = '') {
     share_pct: totalOutstanding > 0 ? Math.round((l.remaining / totalOutstanding) * 100) : 0,
   })).sort((a: any, b: any) => b.remaining - a.remaining);
 
-  const startYear = new Date().getFullYear();
-  const maxEndYear = loans
-    .map((l: any) => (l.end_date ? new Date(l.end_date).getFullYear() : null))
-    .filter((x: any) => x != null)
-    .reduce((m: number, y: number) => Math.max(m, y), startYear + 20);
-  const span = Math.max(2, maxEndYear - startYear);
-  const timeline = Array.from({ length: span + 1 }, (_, i) => ({
-    year: startYear + i,
-    remaining: Math.max(0, Math.round(totalOutstanding * (1 - (i / span)))),
-  }));
+  const projected = decorated.filter((d: any) => d.schedule.status === 'projected' || d.schedule.status === 'paid_off');
+  const timeline = sumYearlyRemaining(projected.map((d: any) => d.schedule.yearly));
+  const unprojectedOutstanding = decorated
+    .filter((d: any) => d.schedule.status !== 'projected' && d.schedule.status !== 'paid_off')
+    .reduce((s: number, d: any) => s + d.loan.remaining, 0);
+
+  const income = incomeFromRows(SANDBOX_INCOME);
+  const foreignDebt = loans.some((l: any) => (l.currency || 'EUR').toUpperCase() !== 'EUR' && l.remaining > 0 && (l.monthly_payment || 0) > 0);
+  const capacity = foreignDebt || !income
+    ? null
+    : borrowingCapacity({
+      annualIncome: income.annual,
+      incomeBasis: income.basis,
+      usedMonthly: monthlyTotal,
+      referenceRatePct: CAPACITY_RATE_ASSUMPTION,
+    });
 
   return {
     date: new Date().toISOString().slice(0, 10),
@@ -965,7 +1010,22 @@ function buildLoansPayload(data: any, query = '') {
       },
       avg_duration_years: avgDuration != null ? Math.round(avgDuration * 10) / 10 : null,
       avg_rate: avgRate != null ? Math.round(avgRate * 100) / 100 : null,
-      capacity_available: null,
+      capacity_available: capacity ? capacity.capacity : null,
+      capacity: capacity ? {
+        available_monthly: capacity.availableMonthly,
+        max_monthly: capacity.maxMonthly,
+        used_monthly: capacity.usedMonthly,
+        annual_income: capacity.annualIncome,
+        income_year: income!.year,
+        income_basis: capacity.incomeBasis,
+        debt_ratio: capacity.debtRatio,
+        term_years: capacity.termMonths / 12,
+        reference_rate: capacity.referenceRatePct,
+        reference_rate_source: 'assumption',
+        over_limit: capacity.overLimit,
+      } : null,
+      capacity_blocked: foreignDebt ? 'currency' : null,
+      unprojected_outstanding: Math.round(unprojectedOutstanding * 100) / 100,
     },
     distribution,
     timeline,
@@ -975,28 +1035,15 @@ function buildLoansPayload(data: any, query = '') {
 }
 
 function buildLoanDetailPayload(data: any, loanId: number) {
-  const payload = buildLoansPayload(data, '');
-  const loan = payload.loans.find((l: any) => Number(l.loan_id) === Number(loanId));
-  if (!loan) return { error: 'Loan not found' };
-
-  const installmentsPaid = Number(loan.installments_paid || 0);
-  const installmentsLeft = Number(loan.installments_left || 0);
-  const interestMonthly = Number(loan.monthly_breakdown.interest || 0);
-  const insuranceMonthly = Number(loan.monthly_breakdown.insurance || 0);
-  const repaidCapital = Math.max(0, Number(loan.principal_amount || 0) - Number(loan.remaining || 0));
-  const repaidInterest = Math.round(installmentsPaid * interestMonthly * 100) / 100;
-  const repaidInsurance = Math.round(installmentsPaid * insuranceMonthly * 100) / 100;
-  const remainingToRepay = Math.round((Number(loan.monthly_payment || 0) * installmentsLeft) * 100) / 100;
-  const totalInterestInsurance = Math.round((interestMonthly + insuranceMonthly) * (installmentsPaid + installmentsLeft) * 100) / 100;
-  const totalCost = Math.round((Number(loan.principal_amount || 0) + totalInterestInsurance) * 100) / 100;
-
-  const startYear = new Date().getFullYear();
-  const endYear = loan.end_date ? new Date(loan.end_date).getFullYear() : startYear + 20;
-  const span = Math.max(2, endYear - startYear);
-  const timeline = Array.from({ length: span + 1 }, (_, i) => ({
-    year: startYear + i,
-    remaining: Math.max(0, Math.round(Number(loan.remaining || 0) * (1 - (i / span)))),
-  }));
+  const account = (data.accounts || []).find((a: any) => Number(a.id) === Number(loanId) && a.type === 'loan' && !a.hidden);
+  if (!account) return { error: 'Loan not found' };
+  const details = (data.loan_details || []).find((d: any) => Number(d.bank_account_id) === Number(loanId));
+  const base = toLoanComputed(account, details);
+  const schedule = scheduleFor(base, details);
+  const monthly_breakdown = schedule.next
+    ? { capital: schedule.next.capital, interest: schedule.next.interest, insurance: schedule.next.insurance }
+    : base.monthly_breakdown;
+  const totals = loanTotals(schedule, base.principal_amount, base.remaining, base.repaid_pct, base.fees_total);
 
   const linked = (data.assets || [])
     .filter((a: any) => Number(a.linked_loan_account_id || 0) === Number(loanId))
@@ -1006,36 +1053,47 @@ function buildLoanDetailPayload(data: any, loanId: number) {
       usage: a.property_usage || null,
       allocation_pct: 100,
       allocation_amount: Number(a.current_value || a.purchase_price || 0),
+      purchase_price: a.purchase_price ?? null,
+      current_value: a.current_value ?? null,
+      notary_fees: a.notary_fees ?? null,
+      travaux: a.travaux ?? null,
+      estimated_value: a.estimated_value ?? null,
+      estimated_price_m2: a.estimated_price_m2 ?? null,
+      address: a.address ?? null,
+      surface: a.surface ?? null,
+      property_type: a.property_type ?? null,
+      purchase_date: a.purchase_date ?? null,
+      monthly_rent: a.monthly_rent ?? null,
+      pnl: null,
+      pnl_percent: null,
+      costs: a.costs || [],
+      revenues: a.revenues || [],
+      monthly_costs: a.monthly_costs || 0,
+      monthly_revenues: a.monthly_revenues || 0,
     }));
 
   return {
     loan: {
-      loan_id: loan.loan_id,
-      name: loan.name,
-      type_label: 'Prêt amortissable (standard)',
-      remaining: loan.remaining,
-      monthly_payment: loan.monthly_payment,
-      interest_rate: loan.interest_rate,
-      repaid_pct: loan.repaid_pct,
-      installments_paid: loan.installments_paid,
-      installments_left: loan.installments_left,
-      end_date: loan.end_date,
+      loan_id: base.loan_id,
+      name: base.name,
+      type_label: details?.loan_type || 'Prêt amortissable',
+      remaining: base.remaining,
+      monthly_payment: base.monthly_payment,
+      interest_rate: base.interest_rate,
+      repaid_pct: base.repaid_pct,
+      installments_paid: schedule.monthsPaid,
+      installments_left: schedule.monthsLeft,
+      start_date: base.start_date,
+      end_date: schedule.payoffDate || base.end_date,
+      duration_months: base.duration_months,
+      schedule_status: schedule.status,
+      payoff_date: schedule.payoffDate,
+      payment_derived: schedule.paymentDerived,
     },
-    monthly_breakdown: loan.monthly_breakdown,
-    totals: {
-      loan_cost: totalCost,
-      capital_total: Number(loan.principal_amount || 0),
-      interest_insurance_total: totalInterestInsurance,
-      fees_total: 0,
-      repaid_total: Math.round((repaidCapital + repaidInterest + repaidInsurance) * 100) / 100,
-      repaid_capital: Math.round(repaidCapital * 100) / 100,
-      repaid_interest: repaidInterest,
-      repaid_insurance: repaidInsurance,
-      remaining_total: Number(loan.remaining || 0),
-      remaining_to_repay: remainingToRepay,
-      remaining_pct: Math.round((100 - Number(loan.repaid_pct || 0)) * 100) / 100,
-    },
-    timeline,
+    schedule: schedule.rows,
+    monthly_breakdown,
+    totals,
+    timeline: schedule.yearly,
     linked_assets: linked,
   };
 }
