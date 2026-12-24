@@ -56,11 +56,11 @@ const UPSERT_POWENS_TX_SQL = `INSERT INTO transactions (bank_account_id, date, a
 /**
  * Sync a Powens transaction payload for one account.
  *
- * Reconnects can re-issue transactions with new Powens IDs and shorter labels.
- * Before inserting a row with a new hash, look for a stale Powens row on the
- * same account/date/amount (to the cent) whose hash is absent from the current
- * payload and whose normalized label is a prefix/shortened form of the
- * incoming one. Such a row is updated in place: the richer label and the new
+ * Reconnects can re-issue transactions with new Powens IDs and rewritten
+ * labels (shorter prefix or dropped/changed middle tokens). Before inserting a
+ * row with a new hash, look for a stale Powens row on the same
+ * account/date/amount (to the cent) whose hash is absent from the current
+ * payload and whose normalized label is compatible with the incoming one. Such a row is updated in place: the richer label and the new
  * tx_hash are kept on the same row, preserving category_override, asset_id and
  * any other user edits. Transactions that are all present in the current
  * payload are never merged against each other.

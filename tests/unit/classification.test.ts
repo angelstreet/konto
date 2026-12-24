@@ -320,6 +320,54 @@ describe('read-side deduplication', () => {
     expect(out[0].asset_id).toBe(12);
   });
 
+  test('collapses rewritten EDF reconnect labels with dropped middle tokens and client reference', () => {
+    const oldLabel = 'PRLV SEPA EDF CLIENTS PARTICULI Z999999999999 11408 1 SIMM 114 N SITE TEST NUMERO DE CLIENT : 999999999';
+    const newLabel = 'PRLV SEPA EDF CLIENTS PARTICULI N SITE TEST';
+    expect(normalizeLabel(oldLabel).counterpartyKey).not.toBe(normalizeLabel(newLabel).counterpartyKey);
+    const rows = [
+      row({ id: 2, tx_hash: 'powens_new', label: newLabel, category_override: 'électricité', asset_id: null }),
+      row({ id: 1, tx_hash: 'powens_old', label: oldLabel, category_override: null, asset_id: 9 }),
+    ];
+    const out = dedupeTransactions(rows);
+    expect(out).toHaveLength(1);
+    expect(out[0].id).toBe(1);
+    expect(out[0].label).toBe(oldLabel);
+    expect(out[0].category_override).toBe('électricité');
+    expect(out[0].asset_id).toBe(9);
+  });
+
+  test('collapses rewritten PNO insurance reconnect labels with a changed tail', () => {
+    const oldLabel = 'ASSURANCE DU PROPRIETAIRE NON O RMS99999999999999GI ASSURANCE DU PROPRIETAIRE NON OCCUP ANT BV9999999';
+    const newLabel = 'ASSURANCE DU PROPRIETAIRE NON O ANT BV9999999';
+    expect(normalizeLabel(oldLabel).counterpartyKey).not.toBe(normalizeLabel(newLabel).counterpartyKey);
+    const rows = [
+      row({ id: 2, tx_hash: 'powens_new', label: newLabel, category_override: null }),
+      row({ id: 1, tx_hash: 'powens_old', label: oldLabel, category_override: 'assurance', asset_id: 3 }),
+    ];
+    const out = dedupeTransactions(rows);
+    expect(out).toHaveLength(1);
+    expect(out[0].label).toBe(oldLabel);
+    expect(out[0].category_override).toBe('assurance');
+    expect(out[0].asset_id).toBe(3);
+  });
+
+  test('keeps distinct same-day same-amount rows that must not be merged', () => {
+    const pairs: Array<[string, string]> = [
+      ['PRLV SEPA RECU A 10H31 CUSTOMER NO', 'PRLV SEPA HETZNER ONLINE GMBH CUSTOMER NO'],
+      ['PRLV SEPA DIRECTION GENERALE DE PRELEVEMENT LA', 'PRLV SEPA EDF CLIENTS PARTICULI SIMM SITE'],
+      ['REMUNERATION EURO LE', 'PRELEVEMENTS SOCIAUX LE'],
+      ['RECEIVED XRP FROM QWERTY ZXCV', 'RECEIVED XRP FROM ABCD12 WXYZ'],
+      ['PAIEMENT CB 1309 NIMES ICE-STORE CARTE 2845', '2 PAIEMENTS 1309 NIMES ICE-STORE CARTE 2845'],
+    ];
+    for (const [a, b] of pairs) {
+      const out = dedupeTransactions([
+        row({ id: 1, tx_hash: 'powens_a', label: a }),
+        row({ id: 2, tx_hash: 'powens_b', label: b }),
+      ]);
+      expect(out, `${a} vs ${b}`).toHaveLength(2);
+    }
+  });
+
   test('keeps two hashed rows with identical labels as distinct charges', () => {
     const rows = [
       row({ id: 1, tx_hash: 'powens_a', label: 'PAIEMENT CB BOULANGERIE PAUL' }),

@@ -28,13 +28,22 @@ function canonicalRawLabel(label: string | null | undefined): string {
 }
 
 /**
- * True when two labels are the same after normalization, or when one
- * normalized merchant label is a meaningful prefix/shortened form of the
- * other (e.g. a reconnect re-sent "CARREFOUR MARKET" for
- * "CARREFOUR MARKET PARIS"). Very short normalized labels ("EDF", "CB")
- * are not matched on a partial prefix to avoid false merges; an identical
- * normalized key (including one side carrying a contract sub-key) still
- * matches.
+ * Label compatibility for Powens reconnect duplicates.
+ *
+ * True when two labels are the same after normalization, when one normalized
+ * merchant label is a meaningful prefix/shortened form of the other (e.g. a
+ * reconnect re-sent "CARREFOUR MARKET" for "CARREFOUR MARKET PARIS"), or when
+ * Powens rewrote the middle/tail of the label while keeping the same merchant
+ * (same leading token, high token overlap, e.g. "EDF CLIENTS PARTICULI SIMM
+ * CLIENT" vs "EDF CLIENTS PARTICULI CLIENT TEST", or
+ * "ASSURANCE DU PROPRIETAIRE NON ASSURANCE" vs "... NON ANT").
+ *
+ * Very short normalized labels ("EDF", "CB") are not matched on partial
+ * prefixes to avoid false merges; an identical normalized key (including one
+ * side carrying a contract sub-key) still matches. Dissimilar labels sharing
+ * only trailing words ("HETZNER ONLINE CUSTOMER NO" vs "RECU CUSTOMER NO") or
+ * only a leading phrase with different references ("RECEIVED XRP FROM ...")
+ * are rejected.
  */
 export function labelsArePrefixRelated(aLabel: string | null | undefined, bLabel: string | null | undefined): boolean {
   const a = normalizeLabel(aLabel || '');
@@ -49,28 +58,63 @@ export function labelsArePrefixRelated(aLabel: string | null | undefined, bLabel
   const tb = b.key.split(' ').filter(Boolean);
   if (ta.length === 0 || tb.length === 0) return false;
   const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
-  if (short.length > long.length) return false;
-  const shortJoined = short.join(' ');
-  if (shortJoined.length < 4) return false;
-  for (let i = 0; i < short.length - 1; i++) {
-    if (short[i] !== long[i]) return false;
+  if (short.length <= long.length) {
+    const shortJoined = short.join(' ');
+    if (shortJoined.length >= 4) {
+      let tokensMatch = true;
+      for (let i = 0; i < short.length - 1; i++) {
+        if (short[i] !== long[i]) { tokensMatch = false; break; }
+      }
+      if (tokensMatch) {
+        const last = short[short.length - 1];
+        const longLast = long[short.length - 1];
+        if (last === longLast) {
+          if (long.length > short.length) return true;
+        } else if (last.length >= 4 && longLast.startsWith(last)) {
+          // Allow a truncated final token, but only when it is still distinctive.
+          return true;
+        }
+      }
+    }
   }
-  const last = short[short.length - 1];
-  const longLast = long[short.length - 1];
-  if (last === longLast) return long.length > short.length ? true : false;
-  // Allow a truncated final token, but only when it is still distinctive.
-  return last.length >= 4 && longLast.startsWith(last);
+
+  // Rewritten label: Powens keeps the merchant leading token but drops or
+  // replaces middle/tail tokens. Require strong token overlap on both sides so
+  // unrelated charges from the same day/amount are never merged.
+  if (ta[0] === tb[0]) {
+    const setA = new Set(ta);
+    const setB = new Set(tb);
+    let common = 0;
+    for (const token of setA) if (setB.has(token)) common++;
+    const union = setA.size + setB.size - common;
+    if (common >= 3 && common * 5 >= union * 3) return true;
+  }
+  return false;
 }
 
-/** Richness comparison used to keep the more informative label. */
-export function richerLabel(aLabel: string | null | undefined, bLabel: string | null | undefined): boolean {
-  const a = normalizeLabel(aLabel || '');
-  const b = normalizeLabel(bLabel || '');
-  if (a.key.length !== b.key.length) return a.key.length > b.key.length;
+/**
+ * Richness comparison used to keep the more informative label. Raw label
+ * length wins; on equal length, prefer the older row (lower id) when ids are
+ * provided, then fall back to the normalized key length.
+ */
+export function richerLabel(
+  aLabel: string | null | undefined,
+  bLabel: string | null | undefined,
+  aId?: number | string,
+  bId?: number | string,
+): boolean {
   const aRaw = String(aLabel || '').trim();
   const bRaw = String(bLabel || '').trim();
   if (aRaw.length !== bRaw.length) return aRaw.length > bRaw.length;
-  return String(aLabel || '').length > String(bLabel || '').length;
+  if (aId !== undefined && bId !== undefined) {
+    const ai = Number(aId);
+    const bi = Number(bId);
+    if (Number.isFinite(ai) && Number.isFinite(bi) && ai !== bi) return ai < bi;
+  }
+  const a = normalizeLabel(aLabel || '');
+  const b = normalizeLabel(bLabel || '');
+  if (a.key.length !== b.key.length) return a.key.length > b.key.length;
+  return false;
 }
 
 function isHashedReconnectDuplicate(a: DedupeRow, b: DedupeRow, allowIdenticalRaw: boolean): boolean {
@@ -171,7 +215,7 @@ export function dedupeTransactions<T extends DedupeRow>(rows: T[]): T[] {
       }
       const existing = kept[matchedIdx];
       // Keep the richer / longer label as the representative.
-      const incomingIsRicher = richerLabel(row.label, existing.label);
+      const incomingIsRicher = richerLabel(row.label, existing.label, row.id, existing.id);
       let rep: T;
       let dup: T;
       if (incomingIsRicher) {

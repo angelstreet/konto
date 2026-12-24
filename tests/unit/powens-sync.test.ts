@@ -86,6 +86,85 @@ describe('syncPowensTransactions', () => {
     expect(rows[0].asset_id).toBe(8);
   });
 
+  test('reconciles a rewritten EDF reconnect label into the stale row', async () => {
+    const db = await makeDb();
+    const oldLabel = 'PRLV SEPA EDF CLIENTS PARTICULI Z999999999999 11408 1 SIMM 114 N SITE TEST NUMERO DE CLIENT : 999999999';
+    const newLabel = 'PRLV SEPA EDF CLIENTS PARTICULI N SITE TEST';
+    await db.execute({
+      sql: `INSERT INTO transactions
+              (bank_account_id, date, amount, label, category, tx_hash, counterparty_key, category_override, asset_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        ACCOUNT, '2026-10-26', -80.5, oldLabel, null,
+        'powens_old', counterpartyKey(oldLabel), 'électricité', 4,
+      ],
+    });
+
+    const result = await syncPowensTransactions(db, ACCOUNT, [
+      { id: 'new-edf', date: '2026-10-26', value: -80.5, original_wording: newLabel },
+    ]);
+
+    const rows = await allRows(db);
+    expect(rows).toHaveLength(1);
+    expect(result.reconciled).toBe(1);
+    expect(rows[0].label).toBe(oldLabel);
+    expect(rows[0].counterparty_key).toBe(counterpartyKey(oldLabel));
+    expect(rows[0].tx_hash).toBe('powens_new-edf');
+    expect(rows[0].category_override).toBe('électricité');
+    expect(rows[0].asset_id).toBe(4);
+  });
+
+  test('reconciles a rewritten PNO insurance reconnect label into the stale row', async () => {
+    const db = await makeDb();
+    const oldLabel = 'ASSURANCE DU PROPRIETAIRE NON O RMS99999999999999GI ASSURANCE DU PROPRIETAIRE NON OCCUP ANT BV9999999';
+    const newLabel = 'ASSURANCE DU PROPRIETAIRE NON O ANT BV9999999';
+    await db.execute({
+      sql: `INSERT INTO transactions
+              (bank_account_id, date, amount, label, category, tx_hash, counterparty_key, category_override, asset_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        ACCOUNT, '2026-10-26', -38.14, oldLabel, null,
+        'powens_old', counterpartyKey(oldLabel), 'assurance', 6,
+      ],
+    });
+
+    const result = await syncPowensTransactions(db, ACCOUNT, [
+      { id: 'new-pno', date: '2026-10-26', value: -38.14, original_wording: newLabel },
+    ]);
+
+    const rows = await allRows(db);
+    expect(rows).toHaveLength(1);
+    expect(result.reconciled).toBe(1);
+    expect(rows[0].label).toBe(oldLabel);
+    expect(rows[0].tx_hash).toBe('powens_new-pno');
+    expect(rows[0].category_override).toBe('assurance');
+    expect(rows[0].asset_id).toBe(6);
+  });
+
+  test('does not merge two rewritten-label transactions both present in the payload', async () => {
+    const db = await makeDb();
+    const oldLabel = 'ASSURANCE DU PROPRIETAIRE NON O RMS99999999999999GI ASSURANCE DU PROPRIETAIRE NON OCCUP ANT BV9999999';
+    const newLabel = 'ASSURANCE DU PROPRIETAIRE NON O ANT BV9999999';
+    await db.execute({
+      sql: `INSERT INTO transactions
+              (bank_account_id, date, amount, label, category, tx_hash, counterparty_key)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        ACCOUNT, '2026-10-26', -38.14, oldLabel, null,
+        'powens_1', counterpartyKey(oldLabel),
+      ],
+    });
+
+    await syncPowensTransactions(db, ACCOUNT, [
+      { id: '1', date: '2026-10-26', value: -38.14, original_wording: oldLabel },
+      { id: '2', date: '2026-10-26', value: -38.14, original_wording: newLabel },
+    ]);
+
+    const rows = await allRows(db);
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.tx_hash).sort()).toEqual(['powens_1', 'powens_2']);
+  });
+
   test('does not merge two distinct same-day same-amount transactions both present in the payload', async () => {
     const db = await makeDb();
     await db.execute({
