@@ -134,7 +134,7 @@ export default function PatrimoineBreakdown({
           <div className={`flex flex-col ${view === 'donut' ? 'lg:flex-row' : ''} items-center gap-6`}>
             {view === 'donut' && (
               <div className="relative flex-shrink-0" style={{ width: 220, height: 220 }}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                   <PieChart>
                     <Pie
                       data={slices}

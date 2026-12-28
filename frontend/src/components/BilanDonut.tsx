@@ -141,7 +141,7 @@ export default function BilanDonut({ actif, passif }: Props) {
         <div className="flex flex-col sm:flex-row items-center gap-4">
           {/* Donut */}
           <div className="w-44 h-44 relative flex-shrink-0" style={{ minWidth: 176, minHeight: 176 }}>
-            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
               <PieChart>
                 <Pie
                   data={pieData}
@@ -206,7 +206,7 @@ export default function BilanDonut({ actif, passif }: Props) {
       ) : (
         /* Treemap */
         <div style={{ width: '100%', height: 200 }}>
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
             <Treemap
               data={treemapData}
               dataKey="size"

@@ -448,7 +448,7 @@ export default function PropertyArbitrage() {
           <div className="bg-surface border border-border rounded-xl p-4">
             <h2 className="text-xs font-medium text-muted uppercase tracking-wide mb-2">Patrimoine net issu de ce bien</h2>
             <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                 <LineChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <XAxis dataKey="year" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
                   <YAxis hide={h} tick={{ fontSize: 9 }} width={52}

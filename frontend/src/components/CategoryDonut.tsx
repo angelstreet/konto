@@ -37,7 +37,7 @@ export default function CategoryDonut({ categories, totalExpense }: Props) {
       <h3 className="text-sm font-medium text-muted uppercase tracking-wide mb-4">Répartition par catégorie</h3>
       <div className="flex flex-col sm:flex-row items-center gap-4">
         <div className="relative w-40 h-40 flex-shrink-0">
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
             <PieChart>
               <Pie data={data} cx="50%" cy="50%" innerRadius={48} outerRadius={68} dataKey="value" stroke="none">
                 {data.map((entry, i) => (

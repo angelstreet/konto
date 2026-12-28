@@ -151,7 +151,7 @@ export default function PatrimoineChart({ total, range, onRangeChange, showNet, 
           <div className="absolute inset-0 rounded-xl bg-white/[0.03] animate-pulse" />
         ) : hasCurve ? (
           <div className="absolute inset-0" onBlur={() => { setHover(null); setResets(n => n + 1); }}>
-            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
               <AreaChart
                 key={resets}
                 data={data}

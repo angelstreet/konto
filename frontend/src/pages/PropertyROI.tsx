@@ -210,7 +210,7 @@ export default function PropertyROI() {
                   {/* Monthly chart */}
                   {chartData.length > 0 && (
                     <div className="h-32">
-                      <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                         <BarChart data={chartData}>
                           <XAxis dataKey="month" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
                           <YAxis hide={h} tick={{ fontSize: 9 }} width={40} axisLine={false} tickLine={false} />
@@ -251,7 +251,7 @@ export default function PropertyROI() {
             {/* Donut chart */}
             {selectedProperty.costsBreakdown && selectedProperty.costsBreakdown.length > 0 && (
               <div className="h-40 mb-4">
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                   <PieChart>
                     <Pie
                       data={selectedProperty.costsBreakdown.map(c => ({ name: c.category, value: c.amount }))}
