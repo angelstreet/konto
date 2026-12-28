@@ -1,4 +1,4 @@
-import { ReactNode, useState, useEffect } from 'react';
+import { ReactNode, useEffect } from 'react';
 import BottomNav from './BottomNav';
 import Sidebar from './Sidebar';
 import { isSandbox, disableSandbox } from '../sandbox';
@@ -9,25 +9,9 @@ interface Props {
 }
 
 export default function Layout({ children, onLogout }: Props) {
-  const [collapsed, setCollapsed] = useState(
-    () => {
-      const stored = localStorage.getItem('konto_sidebar_collapsed');
-      return stored === null ? false : stored === 'true';
-    }
-  );
-
   useEffect(() => {
     const theme = localStorage.getItem('konto_theme') || 'gold';
     document.documentElement.setAttribute('data-theme', theme);
-  }, []);
-
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      setCollapsed(detail.collapsed);
-    };
-    window.addEventListener('sidebar-toggle', handler);
-    return () => window.removeEventListener('sidebar-toggle', handler);
   }, []);
 
   const sandbox = isSandbox();
@@ -38,19 +22,13 @@ export default function Layout({ children, onLogout }: Props) {
   };
 
   return (
-    <div className="min-h-screen">
-      <div className="hidden md:block">
+    // Menu and page sit together in a centred frame; wide screens show dark bands on both sides.
+    <div className="app-frame md:flex min-h-screen max-w-[90rem] mx-auto">
+      <div className="hidden md:block flex-shrink-0">
         <Sidebar onLogout={handleLogout} />
       </div>
 
-      <main
-        className={`min-w-0 overflow-x-clip pb-24 md:pb-0 px-4 md:px-8 pt-3 transition-all duration-200 ${
-          collapsed ? 'md:ml-16' : 'md:ml-60'
-        }`}
-      >
-        {/* Centered in the space beside the sidebar on wide screens */}
-        <div className="max-w-[68rem] mx-auto">{children}</div>
-      </main>
+      <main className="flex-1 min-w-0 overflow-x-clip pb-24 md:pb-0 px-4 md:px-8 pt-3">{children}</main>
 
       <div className="md:hidden">
         <BottomNav />
