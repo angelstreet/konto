@@ -10,6 +10,7 @@ import { usePreferences } from '../PreferencesContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import ScopeSelect from '../components/ScopeSelect';
 import EyeToggle from '../components/EyeToggle';
+import { loanTermYears } from '../lib/loanDuration';
 
 type LearnItem = { id: string; title: string; summary: string };
 
@@ -132,6 +133,24 @@ export default function LoansDashboard() {
     const dt = new Date(value);
     if (Number.isNaN(dt.getTime())) return '-';
     return dt.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' });
+  };
+  const loanTotalYears = (loan: LoanRow) => loanTermYears({
+    principal_amount: loan.principal_amount,
+    remaining: loan.remaining,
+    interest_rate: loan.interest_rate,
+    monthly_payment: loan.monthly_payment,
+    insurance_monthly: loan.monthly_breakdown.insurance || loan.insurance_monthly,
+    duration_months: loan.duration_months,
+    start_date: loan.start_date,
+    end_date: loan.end_date,
+  });
+  const loanSubtitleParts = (loan: LoanRow) => {
+    const parts: string[] = [];
+    if (providerLabel(loan)) parts.push(providerLabel(loan));
+    if (loan.end_date) parts.push(`Fin ${formatLoanDate(loan.end_date)}`);
+    const years = loanTotalYears(loan);
+    if (years != null && years > 0) parts.push(`${years} ans`);
+    return parts;
   };
 
   const summary = useMemo(() => {
@@ -390,13 +409,7 @@ export default function LoansDashboard() {
                         <td className="px-4 py-3 cursor-pointer" onClick={() => navigate(`/loans/${loan.loan_id}`)}>
                           <div>{loan.name}</div>
                           {(() => {
-                            const parts: string[] = [];
-                            if (providerLabel(loan)) parts.push(providerLabel(loan));
-                            if (loan.end_date) parts.push(`Fin ${formatLoanDate(loan.end_date)}`);
-                            if (loan.start_date && loan.end_date) {
-                              const years = (new Date(loan.end_date).getTime() - new Date(loan.start_date).getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-                              if (years > 0) parts.push(`${Math.round(years)} ans`);
-                            }
+                            const parts = loanSubtitleParts(loan);
                             return parts.length > 0 ? <div className="text-xs text-muted">{parts.join(' · ')}</div> : null;
                           })()}
                         </td>
@@ -423,13 +436,7 @@ export default function LoansDashboard() {
                     <button className="w-full text-left" onClick={() => navigate(`/loans/${loan.loan_id}`)}>
                       <div className="font-medium truncate">{loan.name}</div>
                       {(() => {
-                        const parts: string[] = [];
-                        if (providerLabel(loan)) parts.push(providerLabel(loan));
-                        if (loan.end_date) parts.push(`Fin ${formatLoanDate(loan.end_date)}`);
-                        if (loan.start_date && loan.end_date) {
-                          const years = (new Date(loan.end_date).getTime() - new Date(loan.start_date).getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-                          if (years > 0) parts.push(`${Math.round(years)} ans`);
-                        }
+                        const parts = loanSubtitleParts(loan);
                         return parts.length > 0 ? <div className="text-xs text-muted mb-2">{parts.join(' · ')}</div> : null;
                       })()}
                       <div className="text-2xl font-semibold text-accent-400 mb-1">{fc(loan.remaining)}</div>
