@@ -2,6 +2,13 @@ import db from '../db.js';
 import { getCryptoEurPrices, getFiatEurRates, accountBalanceEur } from '../shared.js';
 
 /**
+ * No real category or holding reaches this many euros. Larger snapshot values
+ * are leftovers of corrupted balances (see "Never rewrite `balance` from a
+ * price" in docs/MONEY.md) and are ignored when history is read.
+ */
+export const MAX_PLAUSIBLE_EUR = 1e12;
+
+/**
  * Writes one day's patrimoine snapshot for a user: category totals plus one row
  * per holding.
  *

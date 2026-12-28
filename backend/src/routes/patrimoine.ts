@@ -10,7 +10,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
 import { netWorthEur } from '../money.js';
 import { parseSmoobuCredentials, smoobuFetch } from '../smoobu-client.js';
 import { estimatePropertyPrice } from '../services/propertyEstimation.js';
-import { createPatrimoineSnapshot } from '../services/snapshots.js';
+import { createPatrimoineSnapshot, MAX_PLAUSIBLE_EUR } from '../services/snapshots.js';
 import { fetchClassifiedTransactions, getPersistedRecurringSeries } from '../classificationService.js';
 import { categoryMeta } from '../categorizer.js';
 import {
@@ -679,20 +679,20 @@ router.get('/api/holdings/variation', async (c) => {
   const atOrBefore = await db.execute({
     sql: `SELECT h.holding_key, h.value, h.date
           FROM holding_snapshots h
-          WHERE h.user_id = ? AND h.date <= ?
+          WHERE h.user_id = ? AND h.date <= ? AND ABS(h.value) < ?
             AND h.date = (SELECT MAX(date) FROM holding_snapshots
-                          WHERE user_id = h.user_id AND holding_key = h.holding_key AND date <= ?)`,
-    args: [userId, fromDate, fromDate],
+                          WHERE user_id = h.user_id AND holding_key = h.holding_key AND date <= ? AND ABS(value) < ?)`,
+    args: [userId, fromDate, MAX_PLAUSIBLE_EUR, fromDate, MAX_PLAUSIBLE_EUR],
   });
 
   // Fallback for holdings that only started being tracked inside the window.
   const after = await db.execute({
     sql: `SELECT h.holding_key, h.value, h.date
           FROM holding_snapshots h
-          WHERE h.user_id = ? AND h.date > ?
+          WHERE h.user_id = ? AND h.date > ? AND ABS(h.value) < ?
             AND h.date = (SELECT MIN(date) FROM holding_snapshots
-                          WHERE user_id = h.user_id AND holding_key = h.holding_key AND date > ?)`,
-    args: [userId, fromDate, fromDate],
+                          WHERE user_id = h.user_id AND holding_key = h.holding_key AND date > ? AND ABS(value) < ?)`,
+    args: [userId, fromDate, MAX_PLAUSIBLE_EUR, fromDate, MAX_PLAUSIBLE_EUR],
   });
 
   const baselines: Record<string, { value: number; date: string }> = {};
@@ -729,12 +729,16 @@ router.get('/api/dashboard/history', async (c) => {
   const fromDate = new Date(Date.now() - daysBack * 86400000).toISOString().split('T')[0];
 
   const isNet = c.req.query('net') === '1';
+  // A day with a corrupted value is left out whole: summing the rest of that day
+  // would draw a false dip.
+  const saneDay = 'AND date NOT IN (SELECT date FROM patrimoine_snapshots WHERE user_id = ? AND ABS(total_value) >= ?)';
+  const saneArgs = [userId, MAX_PLAUSIBLE_EUR];
   let result;
   if (category === 'all') {
     const excludeClause = isNet ? "AND category != 'total'" : "AND category NOT IN ('total', 'loan')";
-    result = await db.execute({ sql: `SELECT date, SUM(total_value) as value FROM patrimoine_snapshots WHERE user_id = ? AND date >= ? ${excludeClause} GROUP BY date ORDER BY date`, args: [userId, fromDate] });
+    result = await db.execute({ sql: `SELECT date, SUM(total_value) as value FROM patrimoine_snapshots WHERE user_id = ? AND date >= ? ${excludeClause} ${saneDay} GROUP BY date ORDER BY date`, args: [userId, fromDate, ...saneArgs] });
   } else {
-    result = await db.execute({ sql: 'SELECT date, total_value as value FROM patrimoine_snapshots WHERE user_id = ? AND date >= ? AND category = ? ORDER BY date', args: [userId, fromDate, category] });
+    result = await db.execute({ sql: `SELECT date, total_value as value FROM patrimoine_snapshots WHERE user_id = ? AND date >= ? AND category = ? ${saneDay} ORDER BY date`, args: [userId, fromDate, category, ...saneArgs] });
   }
 
   // Baseline date = when the current set of accounts/assets became complete
