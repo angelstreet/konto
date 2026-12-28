@@ -229,6 +229,11 @@ export default function Sidebar({ onLogout }: Props) {
 
   const toggleGroup = (gi: number) => {
     setOpenGroup(prev => prev === gi ? null : gi);
+    // Only one subgroup is open at a time, so the menu fits without scrolling.
+    const firstSubGroup = navGroups[gi].children.findIndex(c => c.kind === 'subgroup');
+    if (firstSubGroup >= 0) {
+      setOpenSubGroups(prev => [...prev].some(k => k.startsWith(`${gi}-`)) ? prev : new Set([`${gi}-${firstSubGroup}`]));
+    }
   };
 
   const toggleSubGroup = (key: string) => {
@@ -241,6 +246,7 @@ export default function Sidebar({ onLogout }: Props) {
 
   useEffect(() => {
     localStorage.setItem('konto_sidebar_collapsed', String(collapsed));
+    window.dispatchEvent(new CustomEvent('sidebar-toggle', { detail: { collapsed } }));
   }, [collapsed]);
 
   /* ── Render a leaf nav item ──────────────────────────────────────── */
@@ -253,7 +259,7 @@ export default function Sidebar({ onLogout }: Props) {
         onClick={() => !item.disabled && navigate(item.path)}
         disabled={item.disabled}
         title={collapsed ? t(item.labelKey) : undefined}
-        className={`w-full flex items-center gap-3.5 rounded-xl text-sm transition-colors ${indent === 0 && !collapsed ? 'h-11 font-medium' : 'h-9'} ${pl} ${
+        className={`w-full flex items-center gap-3.5 rounded-xl text-sm transition-colors ${indent === 0 && !collapsed ? 'h-11 short:h-9 font-medium' : 'h-9 short:h-8'} ${pl} ${
           item.disabled
             ? 'text-muted/30 cursor-not-allowed'
             : active
@@ -274,10 +280,7 @@ export default function Sidebar({ onLogout }: Props) {
   const renderSubGroup = (sg: NavSubGroup, gi: number, ci: number) => {
     const key = `${gi}-${ci}`;
     const hasActive = childContainsActive(sg.children, pathname);
-    // Analyse subgroups (Perso/Pro) are always expanded — no collapse toggle
-    const parentGroup = navGroups[gi];
-    const alwaysOpen = parentGroup.labelKey === 'nav_group_analyse';
-    const isOpen = alwaysOpen || openSubGroups.has(key);
+    const isOpen = openSubGroups.has(key);
 
     if (collapsed) {
       // In collapsed mode, show only subgroup entry (no deep items).
@@ -288,11 +291,7 @@ export default function Sidebar({ onLogout }: Props) {
           onClick={() => {
             setCollapsed(false);
             setOpenGroup(gi);
-            setOpenSubGroups(prev => {
-              const next = new Set(prev);
-              next.add(key);
-              return next;
-            });
+            setOpenSubGroups(new Set([key]));
           }}
           title={t(sg.labelKey)}
           className={`w-full flex items-center justify-center min-h-[40px] rounded-lg transition-colors ${
@@ -306,23 +305,20 @@ export default function Sidebar({ onLogout }: Props) {
 
     return (
       <div key={key}>
-        <div
-          onClick={alwaysOpen ? undefined : () => toggleSubGroup(key)}
-          className={`w-full flex items-center gap-2.5 rounded-xl text-sm font-medium transition-colors h-9 px-3 ${
-            alwaysOpen ? 'cursor-default' : 'cursor-pointer'
-          } ${
-            hasActive ? 'text-accent-400/80' : 'text-muted/70 hover:text-white hover:bg-surface-hover'
+        <button
+          onClick={() => toggleSubGroup(key)}
+          aria-expanded={isOpen}
+          className={`w-full flex items-center gap-2.5 rounded-xl text-sm font-medium transition-colors h-9 short:h-8 px-3 ${
+            hasActive ? 'text-accent-400/80' : 'text-muted hover:text-white hover:bg-surface-hover'
           }`}
         >
           <sg.icon size={16} strokeWidth={hasActive ? 2 : 1.5} />
           <span className="flex-1 text-left truncate">{t(sg.labelKey)}</span>
-          {!alwaysOpen && (
-            <ChevronDown
-              size={12}
-              className={`transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`}
-            />
-          )}
-        </div>
+          <ChevronDown
+            size={14}
+            className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
         {isOpen && (
           <div className="space-y-0.5">
             {sg.children.map(leaf => renderLeaf(leaf, 2))}
@@ -334,7 +330,7 @@ export default function Sidebar({ onLogout }: Props) {
 
   return (
     <aside
-      className={`sticky top-0 h-screen flex flex-col transition-all duration-200 z-50 ${
+      className={`fixed left-0 top-0 bottom-0 flex flex-col transition-all duration-200 z-50 ${
         collapsed ? 'w-16' : 'w-60'
       }`}
     >
@@ -365,7 +361,7 @@ export default function Sidebar({ onLogout }: Props) {
       </div>
 
       {/* Navigation */}
-      <nav className={`flex-1 px-2 py-3 space-y-1 scrollbar-thin ${collapsed ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+      <nav className={`flex-1 px-2 py-3 short:py-2 space-y-1 short:space-y-0 scrollbar-none menu-fade ${collapsed ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         {navGroups.map(g => hideCrypto ? { ...g, children: g.children.filter(c => c.kind !== 'leaf' || c.path !== '/crypto') } : g).map((group, gi) => {
           const isOpen = openGroup === gi;
           const hasActiveItem = childContainsActive(group.children, pathname);
@@ -377,7 +373,7 @@ export default function Sidebar({ onLogout }: Props) {
                 <button
                   onClick={() => toggleGroup(gi)}
                   aria-expanded={isOpen}
-                  className={`w-full flex items-center gap-3.5 px-3 h-11 rounded-xl text-sm font-medium transition-colors hover:bg-white/5 ${
+                  className={`w-full flex items-center gap-3.5 px-3 h-11 short:h-9 rounded-xl text-sm font-medium transition-colors hover:bg-white/5 ${
                     hasActiveItem ? 'text-accent-400' : 'text-white/80 hover:text-white'
                   }`}
                 >
@@ -409,7 +405,7 @@ export default function Sidebar({ onLogout }: Props) {
       </nav>
 
       {/* Settings + Logout / Clerk UserButton */}
-      <div className="px-2 py-3 space-y-0.5">
+      <div className="px-2 py-3 short:py-1 space-y-0.5 short:space-y-0">
         {clerkEnabled && (
           <div className={`flex items-center ${collapsed ? 'justify-center py-2' : 'px-2.5 py-2 gap-2.5'}`}>
             <UserButton
@@ -427,7 +423,7 @@ export default function Sidebar({ onLogout }: Props) {
           onClick={() => navigate('/settings')}
           title={collapsed ? t('settings') : undefined}
           className={`w-full flex items-center gap-3.5 rounded-xl text-sm font-medium transition-colors ${
-            collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5'
+            collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5 short:py-1.5'
           } ${
             pathname === '/settings'
               ? 'bg-accent-500/10 text-accent-400'
@@ -442,7 +438,7 @@ export default function Sidebar({ onLogout }: Props) {
             onClick={onLogout}
             title={collapsed ? t('logout') : undefined}
             className={`w-full flex items-center gap-3.5 rounded-xl text-sm font-medium text-muted hover:text-red-400 hover:bg-surface-hover transition-colors ${
-              collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5'
+              collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5 short:py-1.5'
             }`}
           >
             <LogOut size={20} strokeWidth={1.5} />
@@ -453,7 +449,7 @@ export default function Sidebar({ onLogout }: Props) {
           onClick={() => navigate('/privacy')}
           title={collapsed ? 'Privacy Policy' : undefined}
           className={`w-full flex items-center gap-3.5 rounded-xl text-sm font-medium transition-colors ${
-            collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5'
+            collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5 short:py-1.5'
           } ${
             pathname === '/privacy'
               ? 'bg-accent-500/10 text-accent-400'

@@ -7,20 +7,12 @@
 body {
   font-family: 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  /* Soft accent light behind the menu; follows the chosen theme. */
+  background-image: radial-gradient(900px 480px at 0 0, rgb(var(--accent-400) / 0.11), transparent 70%);
+  background-attachment: fixed;
 }
 
 @layer components {
-  .app-frame {
-    @apply bg-background;
-    /* Soft accent light behind the menu, from the frame's own corner (half of 90rem); follows the theme. */
-    background-image: radial-gradient(900px 480px at max(0px, calc(50vw - 45rem)) 0, rgb(var(--accent-400) / 0.11), transparent 70%);
-    background-attachment: fixed;
-  }
-  @media (min-width: 90rem) {
-    .app-frame {
-      @apply border-x border-border;
-    }
-  }
   .card {
     @apply border border-border rounded-[20px];
     background: linear-gradient(180deg, #1e1d20, #18181a);
@@ -65,7 +57,12 @@ select option {
   transition: filter 0.2s, opacity 0.2s;
 }
 
-/* Hide scrollbar for filter pills */
+/* Menu: no scrollbar; on very short screens the edges fade to show there is more. */
+.menu-fade {
+  mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+}
+
+/* Hide scrollbar for filter pills and the menu */
 .scrollbar-none::-webkit-scrollbar { display: none; }
 .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
 
