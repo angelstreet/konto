@@ -14,6 +14,22 @@ No manual deploy step needed. `npx vercel --prod` is redundant.
 4. Frontend static assets served from Vercel CDN
 5. API routes handled by serverless function → Turso DB
 
+### No preview builds
+
+Only `main` is built. Preview deployments are off for the project
+(`previewDeploymentsDisabled: true`, set 28 Dec 2026), because Vercel builds
+this project one at a time and previews made production wait in the queue.
+
+So a pull request has no Vercel check or preview link: merge once
+**Lint & Build** is green. To turn previews back on:
+
+```bash
+curl -s -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" \
+  -H 'Content-Type: application/json' \
+  "https://api.vercel.com/v9/projects/$PROJECT_ID?teamId=$VERCEL_TEAM_ID" \
+  -d '{"previewDeploymentsDisabled":false}'
+```
+
 ### The Git link, and how to repair it
 
 Vercel stores the connection as `link.repoId` — a **GitHub repository id**, not
