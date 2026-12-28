@@ -246,6 +246,7 @@ export default function Sidebar({ onLogout }: Props) {
 
   useEffect(() => {
     localStorage.setItem('konto_sidebar_collapsed', String(collapsed));
+    window.dispatchEvent(new CustomEvent('sidebar-toggle', { detail: { collapsed } }));
   }, [collapsed]);
 
   /* ── Render a leaf nav item ──────────────────────────────────────── */
@@ -329,7 +330,7 @@ export default function Sidebar({ onLogout }: Props) {
 
   return (
     <aside
-      className={`sticky top-0 h-screen flex flex-col transition-all duration-200 z-50 ${
+      className={`fixed left-0 top-0 bottom-0 flex flex-col transition-all duration-200 z-50 ${
         collapsed ? 'w-16' : 'w-60'
       }`}
     >
