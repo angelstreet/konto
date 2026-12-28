@@ -55,6 +55,8 @@ export default function PatrimoineChart({ total, range, showNet, hideAmounts }: 
 
   const [loaded, setLoaded] = useState<{ url: string; history: ChartPoint[] } | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  // recharts keeps its selected day after losing focus; a new key clears it.
+  const [resets, setResets] = useState(0);
   const history = loaded?.url === url ? loaded.history : chartCache[url];
 
   // Auth — get Clerk token for API calls
@@ -133,9 +135,10 @@ export default function PatrimoineChart({ total, range, showNet, hideAmounts }: 
         {!history ? (
           <div className="absolute inset-0 rounded-xl bg-white/[0.03] animate-pulse" />
         ) : hasCurve ? (
-          <div className="absolute inset-0" onBlur={() => setHover(null)}>
+          <div className="absolute inset-0" onBlur={() => { setHover(null); setResets(n => n + 1); }}>
             <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
               <AreaChart
+                key={resets}
                 data={data}
                 margin={{ top: 8, right: 10, bottom: 0, left: 0 }}
               >
