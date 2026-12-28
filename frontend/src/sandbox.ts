@@ -89,8 +89,11 @@ export function installSandboxInterceptor() {
     const response = routeSandboxRequest(path, method, init?.body, data);
     if (response !== undefined) {
       saveSandboxData(data); // persist any mutations
-      return new Response(JSON.stringify(response), {
-        status: 200,
+      const envelope = response && typeof response === 'object' && response.__sandboxResponse === true
+        ? response
+        : null;
+      return new Response(JSON.stringify(envelope ? envelope.body : response), {
+        status: envelope ? envelope.status : 200,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -172,6 +175,10 @@ function routeSandboxRequest(path: string, method: string, body: any, data: any)
     }
     return lines.join('\n');
   }
+  if (route.match(/^\/loans\/\d+\/enrich$/) && method === 'POST') {
+    // Demo mode has no PDF parser: fail loudly instead of pretending the import succeeded.
+    return { __sandboxResponse: true, status: 501, body: { error: 'sandbox_enrich_unavailable' } };
+  }
   if (route.match(/^\/loans\/\d+$/) && method === 'GET') {
     return buildLoanDetailPayload(data, parseInt(route.split('/').pop() || '0', 10));
   }
@@ -228,21 +235,24 @@ function routeSandboxRequest(path: string, method: string, body: any, data: any)
     acc.last_sync = new Date().toISOString();
     data.accounts[idx] = acc;
     const detailsIdx = (data.loan_details || []).findIndex((d: any) => d.bank_account_id === id);
+    const existingDetails = detailsIdx >= 0 ? data.loan_details[detailsIdx] : null;
+    const pick = (key: string, fallback: any) =>
+      parsed[key] !== undefined ? parsed[key] : (existingDetails?.[key] ?? fallback);
     const nextDetails = {
       bank_account_id: id,
-      principal_amount: parsed.principal_amount ?? null,
-      start_date: parsed.start_date ?? null,
-      end_date: parsed.end_date ?? null,
-      duration_months: parsed.duration_months ?? null,
-      installments_paid: parsed.installments_paid ?? null,
-      interest_rate: parsed.interest_rate ?? null,
-      monthly_payment: parsed.monthly_payment ?? null,
-      insurance_monthly: parsed.insurance_monthly ?? 0,
-      fees_total: parsed.fees_total ?? 0,
-      loan_type: parsed.loan_type || 'amortizing',
-      source: parsed.source || 'manual',
+      principal_amount: pick('principal_amount', null),
+      start_date: pick('start_date', null),
+      end_date: pick('end_date', null),
+      duration_months: pick('duration_months', null),
+      installments_paid: pick('installments_paid', null),
+      interest_rate: pick('interest_rate', null),
+      monthly_payment: pick('monthly_payment', null),
+      insurance_monthly: pick('insurance_monthly', 0),
+      fees_total: pick('fees_total', 0),
+      loan_type: pick('loan_type', 'amortizing'),
+      source: pick('source', 'manual'),
     };
-    if (detailsIdx >= 0) data.loan_details[detailsIdx] = { ...data.loan_details[detailsIdx], ...nextDetails };
+    if (detailsIdx >= 0) data.loan_details[detailsIdx] = { ...existingDetails, ...nextDetails };
     else data.loan_details = [...(data.loan_details || []), nextDetails];
     return { ok: true };
   }
@@ -860,7 +870,7 @@ function toLoanComputed(account: any, details: any) {
   const remaining = Math.abs(Math.min(Number(account.balance || 0), 0));
   const principal = Number(details?.principal_amount || remaining);
   const repaidCapital = Math.max(0, principal - remaining);
-  const repaidPct = principal > 0 ? Math.round((repaidCapital / principal) * 100) : null;
+  const repaidPct = principal > 0 ? Math.round((repaidCapital / principal) * 100 * 100) / 100 : null;
   const durationMonths = details?.duration_months != null
     ? Number(details.duration_months)
     : (details?.start_date && details?.end_date)
@@ -894,6 +904,9 @@ function toLoanComputed(account: any, details: any) {
     end_date: details?.end_date || null,
     duration_months: durationMonths,
     installments_paid: installmentsPaid,
+    installments_paid_stored: details?.installments_paid != null && Number(details.installments_paid) > 0
+      ? Number(details.installments_paid)
+      : null,
     installments_left: installmentsLeft,
     monthly_breakdown: {
       capital: capitalMonthly,
@@ -1002,10 +1015,27 @@ function buildLoanDetailPayload(data: any, loanId: number) {
     .filter((a: any) => Number(a.linked_loan_account_id || 0) === Number(loanId))
     .map((a: any) => ({
       asset_id: a.id,
-      name: a.address || a.name,
+      name: a.name || a.address || 'Actif',
       usage: a.property_usage || null,
       allocation_pct: 100,
       allocation_amount: Number(a.current_value || a.purchase_price || 0),
+      purchase_price: a.purchase_price ?? null,
+      current_value: a.current_value ?? null,
+      notary_fees: a.notary_fees ?? null,
+      travaux: a.travaux ?? null,
+      estimated_value: a.estimated_value ?? null,
+      estimated_price_m2: a.estimated_price_m2 ?? null,
+      address: a.address ?? null,
+      surface: a.surface ?? null,
+      property_type: a.property_type ?? null,
+      purchase_date: a.purchase_date ?? null,
+      monthly_rent: a.monthly_rent ?? null,
+      pnl: a.pnl ?? null,
+      pnl_percent: a.pnl_percent ?? null,
+      costs: a.costs || [],
+      revenues: a.revenues || [],
+      monthly_costs: Number(a.monthly_costs || 0),
+      monthly_revenues: Number(a.monthly_revenues || 0),
     }));
 
   return {
@@ -1018,14 +1048,19 @@ function buildLoanDetailPayload(data: any, loanId: number) {
       interest_rate: loan.interest_rate,
       repaid_pct: loan.repaid_pct,
       installments_paid: loan.installments_paid,
+      installments_paid_stored: loan.installments_paid_stored ?? null,
       installments_left: loan.installments_left,
+      start_date: loan.start_date,
       end_date: loan.end_date,
+      duration_months: loan.duration_months,
     },
     monthly_breakdown: loan.monthly_breakdown,
     totals: {
       loan_cost: totalCost,
       capital_total: Number(loan.principal_amount || 0),
       interest_insurance_total: totalInterestInsurance,
+      interest_total: Math.round(interestMonthly * (installmentsPaid + installmentsLeft) * 100) / 100,
+      insurance_total: Math.round(insuranceMonthly * (installmentsPaid + installmentsLeft) * 100) / 100,
       fees_total: 0,
       repaid_total: Math.round((repaidCapital + repaidInterest + repaidInsurance) * 100) / 100,
       repaid_capital: Math.round(repaidCapital * 100) / 100,
@@ -1189,6 +1224,7 @@ function generateMockData() {
       address: '15 Rue des Lilas 93160 Noisy-le-Grand', citycode: '93051',
       latitude: 48.8485, longitude: 2.5521, surface: 65, property_type: 'Appartement',
       estimated_value: 267500, estimated_price_m2: 4115, estimation_date: '2026-02-08',
+      property_usage: 'principal', monthly_rent: null, tenant_name: null,
       costs: [
         { id: 1, label: 'Charges copropriété', amount: 180, frequency: 'monthly' },
         { id: 2, label: 'Taxe foncière', amount: 1200, frequency: 'yearly' },

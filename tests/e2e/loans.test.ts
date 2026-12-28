@@ -32,15 +32,32 @@ describe('Loans pages (sandbox)', () => {
 
     await page.goto(url('loans/8'), { waitUntil: 'networkidle2' });
     await page.waitForFunction(
-      () => document.body.innerText.includes('Échéances payées') || document.body.innerText.includes('Installments paid'),
+      () => document.body.innerText.includes('Aperçu') && document.body.innerText.includes('Projection annuelle'),
       { timeout: 10_000 },
     );
     await dualScreenshot(page, 'loan-detail');
 
     const hasTabs = await page.evaluate(() => {
       const txt = document.body.innerText;
-      return txt.includes('Synthèse') || txt.includes('Summary');
+      return txt.includes('Aperçu') && txt.includes('Analyse') && txt.includes('Paramètres');
     });
     expect(hasTabs).toBe(true);
+
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('[role="tab"]')).find(b => b.textContent?.includes('Analyse'));
+      (btn as HTMLElement | undefined)?.click();
+    });
+    await page.waitForFunction(() => document.body.innerText.includes('Échéances passées'), { timeout: 5_000 });
+    await dualScreenshot(page, 'loan-detail-analyse');
+
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('[role="tab"]')).find(b => b.textContent?.includes('Paramètres'));
+      (btn as HTMLElement | undefined)?.click();
+    });
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Informations du prêt') && document.body.innerText.includes('Offre de prêt (PDF)'),
+      { timeout: 5_000 },
+    );
+    await dualScreenshot(page, 'loan-detail-parametres');
   });
 });
