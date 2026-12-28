@@ -29,7 +29,7 @@ export default function Outils() {
   const { t } = useTranslation();
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       <div className="flex items-center justify-between gap-2 mb-2 h-10">
         <div className="flex items-center gap-1 min-w-0">
           <button onClick={() => navigate('/more')} className="md:hidden text-muted hover:text-white transition-colors p-1 -ml-1 flex-shrink-0">
