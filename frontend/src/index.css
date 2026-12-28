@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..600&family=Inter:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -7,6 +7,35 @@
 body {
   font-family: 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  /* Soft accent light behind the menu; follows the chosen theme. */
+  background-image: radial-gradient(900px 480px at 0 0, rgb(var(--accent-400) / 0.11), transparent 70%);
+  background-attachment: fixed;
+}
+
+@layer components {
+  .card {
+    @apply border border-border rounded-[20px];
+    background: linear-gradient(180deg, #1e1d20, #18181a);
+  }
+  /* Amounts and page titles: wide figures of equal width. */
+  .num {
+    font-family: 'Archivo', 'Inter', system-ui, sans-serif;
+    font-stretch: 118%;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .pill {
+    @apply inline-flex items-center gap-2 h-[38px] px-4 rounded-full border border-border text-sm font-medium whitespace-nowrap transition-colors hover:bg-white/5;
+  }
+  /* Round icon tinted with its own text colour. */
+  .icon-tile {
+    @apply rounded-full grid place-items-center flex-shrink-0;
+    background: color-mix(in srgb, currentColor 13%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 26%, transparent);
+  }
+  .icon-btn {
+    @apply w-11 h-11 rounded-full grid place-items-center flex-shrink-0 text-white/80 transition-colors hover:bg-white/5 hover:text-white;
+  }
 }
 
 /* Fix dark mode select dropdowns: ensure options are readable */
@@ -15,7 +44,7 @@ select {
 }
 
 select option {
-  background-color: #1a1a1a;
+  background-color: #1b1b1e;
   color: #ffffff;
 }
 
@@ -37,8 +66,8 @@ select option {
   --accent-50: 253 248 232;
   --accent-100: 250 239 197;
   --accent-200: 245 223 138;
-  --accent-300: 240 207 79;
-  --accent-400: 232 190 36;
+  --accent-300: 245 215 142;
+  --accent-400: 240 200 105;
   --accent-500: 212 168 18;
   --accent-600: 168 132 14;
   --accent-700: 124 97 10;

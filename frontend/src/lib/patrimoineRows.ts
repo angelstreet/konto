@@ -3,15 +3,15 @@
 // the legend and the table all agree on names, colours and percentages.
 
 export const TYPE_COLORS: Record<string, string> = {
-  checking: '#9ca3af',
-  savings: '#3b82f6',
-  investment: '#a855f7',
-  crypto: '#f59e0b',
-  loan: '#f97316',
-  real_estate: '#22c55e',
-  vehicle: '#eab308',
-  valuable: '#ec4899',
-  other: '#6b7280',
+  checking: '#8fb4ff',
+  savings: '#5fd0d6',
+  investment: '#b79cff',
+  crypto: '#f0a35e',
+  loan: '#ff9a70',
+  real_estate: '#6fd3a2',
+  vehicle: '#f3c46b',
+  valuable: '#f29cc3',
+  other: '#9a9aa3',
 };
 
 export const TYPE_LABELS: Record<string, string> = {
@@ -242,4 +242,10 @@ export function withOtherBucket(slices: GroupedSlice[], maxSlices: number): Grou
 export function sliceColor(colorKey: string, index: number): string {
   if (colorKey !== AUTO_COLOR && TYPE_COLORS[colorKey]) return TYPE_COLORS[colorKey];
   return PALETTE[index % PALETTE.length] || DEFAULT_COLOR;
+}
+
+/** Holding type shared by every row of a slice, or 'other' for a mix. */
+export function sliceType(slice: GroupedSlice): string {
+  const types = new Set(slice.rows.map(r => r.typeKey));
+  return types.size === 1 ? [...types][0] : 'other';
 }

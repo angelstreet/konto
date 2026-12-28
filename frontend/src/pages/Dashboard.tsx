@@ -1,14 +1,16 @@
 import { API } from '../config';
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, Volume2, VolumeX, Landmark, TrendingUp, Home, CreditCard, PlusCircle } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Download, Volume2, VolumeX, Landmark, TrendingUp, Home, CreditCard, PlusCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import EyeToggle from '../components/EyeToggle';
 import { useApi, useAuthFetch } from '../useApi';
 import { useFilter } from '../FilterContext';
 import { usePreferences } from '../PreferencesContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import ScopeSelect from '../components/ScopeSelect';
-import PatrimoineChart from '../components/PatrimoineChart';
+import PatrimoineChart, { CHART_RANGES, type ChartRange } from '../components/PatrimoineChart';
+import { TYPE_COLORS } from '../lib/patrimoineRows';
 import DistributionDonut from '../components/DistributionDonut';
 import PatrimoineBreakdown from '../components/PatrimoineBreakdown';
 import PatrimoineTable from '../components/PatrimoineTable';
@@ -75,6 +77,7 @@ export default function Dashboard() {
   const { data, loading } = useApi<DashboardData>(appendScope(`${API}/dashboard`));
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
   const [showNet, setShowNet] = useState(() => localStorage.getItem('konto_show_net') !== 'false');
+  const [range, setRange] = useState<ChartRange>('6m');
   const [speaking, setSpeaking] = useState(false);
   const fc = (n: number) => hideAmounts ? <span className="amount-masked">{formatCurrencyRounded(n)}</span> : formatCurrencyRounded(n);
 
@@ -122,10 +125,10 @@ export default function Dashboard() {
 
   // Summary blocks
   const summaryBlocks = data ? [
-    { icon: Landmark, label: t('summary_cash'), value: cashTotal, color: 'text-white' },
-    { icon: TrendingUp, label: t('summary_stocks'), value: investments, color: 'text-purple-400' },
-    { icon: Home, label: t('immobilier'), value: showNet ? immoNetValue : immoValue, color: 'text-green-400' },
-    { icon: CreditCard, label: t('total_loans'), value: loans, color: 'text-orange-400' },
+    { icon: Landmark, label: t('summary_cash'), value: cashTotal, color: TYPE_COLORS.checking, to: '/accounts' },
+    { icon: TrendingUp, label: t('summary_stocks'), value: investments, color: TYPE_COLORS.investment, to: '/actions-fonds' },
+    { icon: Home, label: t('immobilier'), value: showNet ? immoNetValue : immoValue, color: TYPE_COLORS.real_estate, to: '/assets' },
+    { icon: CreditCard, label: t('total_loans'), value: loans, color: TYPE_COLORS.loan, to: '/loans' },
   ] : [];
 
   // Donut data
@@ -199,79 +202,79 @@ export default function Dashboard() {
 
   return (
     <div>
-      {/* Title row: Title LEFT, Eye+actions RIGHT */}
-      <div className="flex items-center justify-between gap-2 mb-2 h-10">
-        <div className="flex items-center gap-1 min-w-0">
-          <h1 className="text-xl font-semibold whitespace-nowrap">{t('nav_dashboard')}</h1>
-          <EyeToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
-          <button
-            onClick={() => setShowNet(v => { const n = !v; localStorage.setItem('konto_show_net', String(n)); return n; })}
-            className="text-xs px-2 py-1 rounded-md font-medium transition-colors text-muted hover:text-white hover:bg-surface-hover flex-shrink-0"
-          >
-            {showNet ? 'Net' : 'Brut'}
-          </button>
-        </div>
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <ExportPdfButton />
-          <ScopeSelect />
-        </div>
+      <div className="flex items-center sm:gap-2 min-h-[44px] mt-1 mb-3">
+        <h1 className="num text-xl sm:text-2xl font-medium mr-auto">{t('nav_dashboard')}</h1>
+        <EyeToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
+        <ExportPdfButton />
+        <ScopeSelect />
       </div>
 
       {loading ? (
         <div className="text-center text-muted py-8">Loading...</div>
       ) : data ? (
         <>
-          {/* Patrimoine hero */}
-          <div className="bg-surface rounded-xl border border-border p-3 sm:p-4 mb-2 text-center">
-            <p className="text-xs text-muted tracking-wider mb-1">{showNet ? t('net_worth') : t('balance_brut')}</p>
-            <p className="text-2xl sm:text-3xl font-bold text-accent-400">{fc(showNet ? netTotal : brutTotal)}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+            <button
+              onClick={() => setShowNet(v => { const n = !v; localStorage.setItem('konto_show_net', String(n)); return n; })}
+              className="pill"
+              title="Net / Brut"
+            >
+              {showNet ? t('net_worth') : t('gross_worth')}
+              <ArrowUpDown size={16} className="text-muted" aria-hidden />
+            </button>
+            <div className="flex w-full sm:w-auto">
+              {CHART_RANGES.map(r => (
+                <button
+                  key={r}
+                  onClick={() => setRange(r)}
+                  aria-pressed={range === r}
+                  className={`flex-1 sm:flex-none h-[38px] min-w-[46px] px-3 rounded-full text-sm font-medium transition-colors ${
+                    range === r ? 'bg-white/10 text-accent-400' : 'text-white/80 hover:bg-white/5'
+                  }`}
+                >
+                  {t(`chart_range_${r}`)}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Summary blocks */}
-          <div className="grid grid-cols-2 sm:flex gap-2 sm:gap-3 mb-2">
-            {summaryBlocks.map((block) => {
-              const Icon = block.icon;
-              return (
-                <div key={block.label} className="bg-surface rounded-xl border border-border px-3 py-2.5 sm:px-4 sm:py-3 flex items-center gap-2.5 min-w-0 sm:flex-1">
-                  <Icon size={18} className={`${block.color} flex-shrink-0`} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[11px] sm:text-xs text-muted truncate">{block.label}</p>
-                    <p className={`text-sm sm:text-base font-semibold ${block.value < 0 ? 'text-orange-400' : 'text-accent-400'}`}>
-                      {fc(block.value)}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Patrimoine charts — side by side 2x1 grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 items-stretch">
-            {/* Evolution chart */}
-            <PatrimoineChart showNet={showNet} hideAmounts={hideAmounts} />
-
-            {/* Distribution donut */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.9fr)_minmax(340px,1fr)] gap-4 mb-4">
+            <PatrimoineChart total={showNet ? netTotal : brutTotal} range={range} showNet={showNet} hideAmounts={hideAmounts} />
             {donutData.length > 0 && (
-              <DistributionDonut data={donutData} total={showNet ? netTotal : posTotal} hideAmounts={hideAmounts} showNet={showNet} loans={loans} />
+              <DistributionDonut data={donutData} total={showNet ? netTotal : posTotal} loans={showNet ? loans : 0} hideAmounts={hideAmounts} />
             )}
           </div>
 
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
+            {summaryBlocks.map(({ icon: Icon, label, value, color, to }) => (
+              <Link key={label} to={to} className="card group p-3 sm:px-5 sm:py-[18px] flex items-center gap-2.5 sm:gap-3.5 min-w-0 transition-colors hover:border-white/20">
+                <span className="icon-tile w-8 h-8 sm:w-11 sm:h-11" style={{ color }}>
+                  <Icon size={19} strokeWidth={1.6} aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs sm:text-sm text-muted truncate">{label}</span>
+                  <span className="num block text-[15px] sm:text-lg 2xl:text-xl font-medium">{fc(value)}</span>
+                </span>
+                <ChevronRight size={18} className="hidden sm:block xl:hidden 2xl:block text-muted/70 group-hover:text-white" aria-hidden />
+              </Link>
+            ))}
+          </div>
+
           {/* Daily quote */}
-          <div className="mt-6 text-center">
-            <p className={`italic text-muted ${sizeClasses[quoteSize] || 'text-base'}`}>
-              {quoteText}
-            </p>
+          <div className="my-3.5 flex items-center justify-center gap-1 text-center">
+            <p className={`text-muted ${sizeClasses[quoteSize] || 'text-base'}`}>{quoteText}</p>
             <button
               onClick={toggleSpeak}
-              className="mt-2 p-3 rounded-lg text-muted hover:text-accent-400 hover:bg-surface-hover transition-colors min-w-[44px] min-h-[44px]"
+              className="icon-btn"
               title={speaking ? 'Stop' : 'Listen'}
+              aria-label={speaking ? 'Stop' : 'Listen'}
             >
-              {speaking ? <VolumeX size={16} /> : <Volume2 size={16} />}
+              {speaking ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
           </div>
 
           {/* Detailed patrimoine breakdown */}
-          <div className="mt-6 space-y-4">
+          <div className="space-y-4">
             <PatrimoineBreakdown
               accountsByType={accountsByType}
               assets={data.patrimoine.assets}

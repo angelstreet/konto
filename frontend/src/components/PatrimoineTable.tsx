@@ -269,7 +269,7 @@ export default function PatrimoineTable({
   };
 
   return (
-    <div className="bg-surface rounded-xl border border-border p-4">
+    <div className="card p-4 sm:px-7">
       {/* Tabs, filters and search share one row to keep the card compact */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border mb-4">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">

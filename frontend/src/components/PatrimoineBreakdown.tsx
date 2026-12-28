@@ -1,10 +1,21 @@
 import { useMemo, useState } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
-import { ChevronDown, PieChart as PieIcon, Table2, SlidersHorizontal } from 'lucide-react';
+import { Building2, Car, ChevronDown, CircleDashed, CreditCard, Gem, Bitcoin, Home, Landmark, List, PiggyBank, PieChart as PieIcon, TrendingUp, type LucideIcon } from 'lucide-react';
 import {
-  buildPatrimoineRows, groupRows, withOtherBucket, sliceColor,
+  buildPatrimoineRows, groupRows, withOtherBucket, sliceColor, sliceType, DEFAULT_COLOR, TYPE_COLORS,
   type GroupBy, type PatrimoineRow, type Side, type BuildOptions,
 } from '../lib/patrimoineRows';
+import SegmentedIcons from './SegmentedIcons';
+
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  checking: Landmark, savings: PiggyBank, investment: TrendingUp, crypto: Bitcoin, loan: CreditCard,
+  real_estate: Home, vehicle: Car, valuable: Gem, institution: Building2,
+};
+
+const VIEWS = [
+  { id: 'list', label: 'Liste', icon: List },
+  { id: 'donut', label: 'Graphique', icon: PieIcon },
+] as const;
 
 const MAX_SLICES = 10;
 
@@ -28,8 +39,9 @@ export default function PatrimoineBreakdown({
 }: Props) {
   const [side, setSide] = useState<Side>('actif');
   const [groupBy, setGroupBy] = useState<GroupBy>('asset');
-  const [view, setView] = useState<'donut' | 'list'>('donut');
-  const [compare, setCompare] = useState(false);
+  const [view, setView] = useState<'donut' | 'list'>('list');
+  // Phones have room for one figure per row: the amount or the share.
+  const [showShare, setShowShare] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const allRows = useMemo(
@@ -48,10 +60,10 @@ export default function PatrimoineBreakdown({
   const groupLabel = GROUP_OPTIONS.find(o => o.id === groupBy)?.label ?? 'Par actif';
 
   return (
-    <div className="bg-surface rounded-xl border border-border p-4">
+    <div className="card px-4 pb-3 sm:px-7">
       {/* Tabs + controls */}
-      <div className="flex items-center justify-between gap-3 border-b border-border mb-4">
-        <div className="flex gap-6">
+      <div className="sm:flex items-center justify-between gap-3 sm:border-b border-border min-h-[56px]">
+        <div className="flex gap-6 max-sm:border-b border-border">
           {(['actif', 'passif'] as Side[]).map(s => {
             const active = side === s;
             const disabled = s === 'passif' && !hasPassif;
@@ -60,7 +72,7 @@ export default function PatrimoineBreakdown({
                 key={s}
                 onClick={() => setSide(s)}
                 disabled={disabled}
-                className={`relative pb-2.5 text-sm font-medium transition-colors ${
+                className={`relative h-14 text-base font-medium transition-colors ${
                   active ? 'text-accent-400' : disabled ? 'text-muted/40 cursor-not-allowed' : 'text-muted hover:text-foreground'
                 }`}
               >
@@ -71,20 +83,20 @@ export default function PatrimoineBreakdown({
           })}
         </div>
 
-        <div className="flex items-center gap-2 pb-2">
+        <div className="flex items-center gap-2 max-sm:pt-3">
           {/* Grouping selector */}
-          <div className="relative">
+          <div className="relative min-w-0 max-sm:mr-auto">
             <button
               onClick={() => setMenuOpen(v => !v)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-full border border-border text-muted hover:text-foreground hover:border-accent-500/50 transition-colors"
+              className="pill max-w-full max-sm:px-3"
             >
-              {groupLabel}
+              <span className="truncate">{groupLabel}</span>
               <ChevronDown size={14} className={menuOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
             </button>
             {menuOpen && (
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-                <div className="absolute right-0 mt-1 z-20 min-w-[170px] bg-surface border border-border rounded-lg shadow-xl overflow-hidden">
+                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1 z-20 min-w-[170px] bg-surface border border-border rounded-lg shadow-xl overflow-hidden">
                   {GROUP_OPTIONS.map(o => (
                     <button
                       key={o.id}
@@ -101,23 +113,17 @@ export default function PatrimoineBreakdown({
             )}
           </div>
 
-          {/* View toggle */}
-          <div className="flex bg-background rounded-full p-0.5 border border-border">
+          {slices.length > 0 && (
             <button
-              onClick={() => setView('donut')}
-              title="Graphique"
-              className={`p-1.5 rounded-full transition-colors ${view === 'donut' ? 'bg-surface text-accent-400' : 'text-muted hover:text-foreground'}`}
+              onClick={() => setShowShare(v => !v)}
+              aria-pressed={showShare}
+              title="Montant / part"
+              className="sm:hidden h-[38px] px-1 text-xs text-muted whitespace-nowrap flex-shrink-0"
             >
-              <PieIcon size={15} />
+              Comparer · {showShare ? '%' : '€'}
             </button>
-            <button
-              onClick={() => setView('list')}
-              title="Liste"
-              className={`p-1.5 rounded-full transition-colors ${view === 'list' ? 'bg-surface text-accent-400' : 'text-muted hover:text-foreground'}`}
-            >
-              <Table2 size={15} />
-            </button>
-          </div>
+          )}
+          <SegmentedIcons options={VIEWS} value={view} onChange={setView} />
         </div>
       </div>
 
@@ -125,17 +131,6 @@ export default function PatrimoineBreakdown({
         <p className="text-xs text-muted text-center py-10">Aucune donnée disponible</p>
       ) : (
         <>
-          {/* Compare toggle */}
-          <div className="flex justify-end mb-2">
-            <button
-              onClick={() => setCompare(v => !v)}
-              className={`flex items-center gap-1.5 text-xs transition-colors ${compare ? 'text-accent-400' : 'text-muted hover:text-accent-400'}`}
-            >
-              Comparer
-              <SlidersHorizontal size={14} />
-            </button>
-          </div>
-
           <div className={`flex flex-col ${view === 'donut' ? 'lg:flex-row' : ''} items-center gap-6`}>
             {view === 'donut' && (
               <div className="relative flex-shrink-0" style={{ width: 220, height: 220 }}>
@@ -167,37 +162,33 @@ export default function PatrimoineBreakdown({
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <span className="text-lg font-bold text-foreground">{fc(total)}</span>
+                  <span className="num text-lg font-medium">{fc(total)}</span>
                   <span className="text-xs text-muted">Total</span>
                 </div>
               </div>
             )}
 
             {/* Ranked list */}
-            <div className="flex-1 w-full space-y-2.5">
+            <div className="flex-1 w-full min-w-0">
               {slices.map((s, i) => {
                 const pct = total > 0 ? (s.value / total) * 100 : 0;
-                const color = sliceColor(s.colorKey, i);
+                const type = groupBy === 'institution' ? 'institution' : sliceType(s);
+                const Icon = TYPE_ICONS[type] || CircleDashed;
+                // Beside the donut a row wears its slice's colour, otherwise its type's.
+                const color = view === 'donut' ? sliceColor(s.colorKey, i) : TYPE_COLORS[type] || DEFAULT_COLOR;
                 return (
-                  <div key={s.key} className="flex items-center gap-3 text-sm">
-                    <span className="truncate text-foreground/90 w-[38%] min-w-0" title={s.label}>
-                      {s.label}
+                  <div key={s.key} className="flex items-center gap-3 sm:gap-[18px] h-[58px] text-sm border-b border-white/5 last:border-0">
+                    <span className="icon-tile w-9 h-9" style={{ color }}>
+                      <Icon size={17} strokeWidth={1.6} aria-hidden />
                     </span>
-                    <div className="flex-1 h-3 rounded-sm overflow-hidden bg-white/[0.04] min-w-0">
-                      <div
-                        className="h-full"
-                        style={{
-                          width: `${Math.max(pct, 1)}%`,
-                          backgroundColor: color,
-                          // Ticked bar, matching the reference design.
-                          backgroundImage:
-                            'repeating-linear-gradient(90deg, rgba(0,0,0,0.45) 0 1px, transparent 1px 4px)',
-                        }}
-                      />
+                    <span className="truncate font-medium flex-1 min-w-0" title={s.label}>{s.label}</span>
+                    <div className="hidden sm:block flex-1 h-3 min-w-0" style={{ background: ticked('rgba(255,255,255,0.09)') }}>
+                      <div className="h-full" style={{ width: `${Math.max(pct, 0.6)}%`, background: ticked(color) }} />
                     </div>
-                    <span className="tabular-nums text-right flex-shrink-0 w-20 text-foreground/90">
-                      {compare ? fc(s.value) : `${pct.toFixed(2).replace('.', ',')} %`}
+                    <span className={`num text-right text-muted w-[72px] ${showShare ? '' : 'max-sm:hidden'}`}>
+                      {pct.toFixed(2).replace('.', ',')} %
                     </span>
+                    <span className={`num text-right font-medium text-[15px] min-w-[96px] ${showShare ? 'max-sm:hidden' : ''}`}>{fc(s.value)}</span>
                   </div>
                 );
               })}
@@ -208,5 +199,7 @@ export default function PatrimoineBreakdown({
     </div>
   );
 }
+
+const ticked = (color: string) => `repeating-linear-gradient(90deg, ${color} 0 2px, transparent 2px 5px)`;
 
 export type { PatrimoineRow };

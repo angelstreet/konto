@@ -1,15 +1,18 @@
 import { API } from '../config';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { AreaChart, Area, CartesianGrid, ReferenceDot, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { TrendingDown, TrendingUp } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { usePreferences } from '../PreferencesContext';
+import { useFilter } from '../FilterContext';
+import { axisLabel, niceAxis, withLivePoint, type ChartPoint } from '../lib/patrimoineChart';
 
-const ranges = ['1m', '3m', '6m', '1y', 'max'] as const;
-const rangeLabels: Record<string, string> = { '1m': '1M', '3m': '3M', '6m': '6M', '1y': '1A', max: 'Max' };
+export const CHART_RANGES = ['1m', '3m', '6m', '1y', 'max'] as const;
+export type ChartRange = typeof CHART_RANGES[number];
 
 // Module-level cache survives unmount/remount + sessionStorage persistence
-type ChartPoint = { date: string; value: number };
-const CACHE_KEY = 'konto_patrimoine_chart_cache';
+const CACHE_KEY = 'konto_patrimoine_chart_cache_v2';
 const chartCache: Record<string, ChartPoint[]> = (() => {
   try {
     const stored = sessionStorage.getItem(CACHE_KEY);
@@ -20,19 +23,42 @@ function persistChartCache() {
   try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(chartCache)); } catch {}
 }
 
-export default function PatrimoineChart({ showNet = true, hideAmounts = false }: { showNet?: boolean; hideAmounts?: boolean }) {
+const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+
+/** Drawn by recharts as its tooltip: passes on the day under the mouse, finger or arrow keys. */
+function ActiveDay({ active, payload, onChange }: { active?: boolean; payload?: readonly any[]; onChange: (time: number | null) => void }) {
+  const time: number | null = active ? payload?.[0]?.payload?.time ?? null : null;
+  useEffect(() => { onChange(time); }, [time, onChange]);
+  return null;
+}
+
+interface Props {
+  /** Live total of the page, in EUR: the headline and the end of the curve. */
+  total: number;
+  range: ChartRange;
+  showNet: boolean;
+  hideAmounts: boolean;
+}
+
+export default function PatrimoineChart({ total, range, showNet, hideAmounts }: Props) {
   // Snapshot values are stored in EUR; render them in the user's display currency.
-  const { formatCurrencyRounded: formatCurrency, convertToDisplay } = usePreferences();
-  const [range, setRange] = useState<string>('6m');
-  const cacheKey = `${range}:${showNet ? 'net' : 'brut'}`;
-  const [data, setData] = useState<{ date: string; value: number }[]>(() => chartCache[cacheKey] || []);
-  const [loading, setLoading] = useState(!chartCache[cacheKey]);
-  const initialLoaded = useRef(!!chartCache[cacheKey]);
-  const prevShowNet = useRef(showNet);
+  const { formatCurrencyRounded: formatCurrency, convertToDisplay, prefs, loading: prefsLoading } = usePreferences();
+  const { appendScope } = useFilter();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language === 'fr' ? 'fr-FR' : 'en-GB';
+
+  // The URL carries every filter, so it is also the cache key.
+  const params = new URLSearchParams({ range, category: 'all' });
+  if (showNet) params.set('net', '1');
+  if (prefs?.hide_crypto) params.set('exclude_crypto', '1');
+  const url = appendScope(`${API}/dashboard/history?${params.toString()}`);
+
+  const [loaded, setLoaded] = useState<{ url: string; history: ChartPoint[] } | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const history = loaded?.url === url ? loaded.history : chartCache[url];
 
   // Auth — get Clerk token for API calls
   let getToken: (() => Promise<string | null>) | undefined;
-  const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (clerkEnabled) {
     try {
       const auth = useAuth();
@@ -43,122 +69,129 @@ export default function PatrimoineChart({ showNet = true, hideAmounts = false }:
   getTokenRef.current = getToken;
 
   useEffect(() => {
-    // Show cached data immediately if available, then refetch in background
-    const cached = chartCache[cacheKey];
-    if (cached) {
-      setData(cached);
-      setLoading(false);
-      initialLoaded.current = true;
-    } else {
-      const isNetToggle = prevShowNet.current !== showNet;
-      if (!isNetToggle) setLoading(true);
-    }
-    prevShowNet.current = showNet;
-
-    const params = new URLSearchParams({ range, category: 'all' });
-    if (showNet) params.set('net', '1');
+    if (prefsLoading) return;
+    let cancelled = false;
+    setHover(null);
     (async () => {
       const headers: Record<string, string> = {};
-      if (clerkEnabled && getTokenRef.current) {
-        const token = await getTokenRef.current();
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-      }
-      return fetch(`${API}/dashboard/history?${params.toString()}`, { headers });
-    })()
-      .then(r => r.json())
-      .then(d => {
-        const history = d.history || [];
-        chartCache[cacheKey] = history;
-        persistChartCache();
-        setData(history);
-        if (history.length >= 2) initialLoaded.current = true;
-      })
-      .finally(() => setLoading(false));
-  }, [range, showNet, cacheKey]);
+      const token = getTokenRef.current ? await getTokenRef.current() : null;
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(url, { headers });
+      if (!res.ok) throw new Error(`API ${res.status}`);
+      const body = await res.json();
+      chartCache[url] = body.history || [];
+      persistChartCache();
+      if (!cancelled) setLoaded({ url, history: chartCache[url] });
+    })().catch(() => {
+      if (!cancelled) setLoaded({ url, history: chartCache[url] || [] });
+    });
+    return () => { cancelled = true; };
+  }, [url, prefsLoading]);
 
-  const latestValue = data.length > 0 ? data[data.length - 1].value : 0;
-  const firstValue = data.length > 0 ? data[0].value : 0;
-  const change = latestValue - firstValue;
-  const changePct = firstValue !== 0 ? (change / Math.abs(firstValue)) * 100 : 0;
+  const data = useMemo(
+    () => withLivePoint(history || [], total, new Date().toISOString().slice(0, 10))
+      .map(p => ({ ...p, time: Date.parse(p.date), shown: convertToDisplay(p.value) })),
+    [history, total, convertToDisplay],
+  );
+  const ticks = useMemo(() => niceAxis(data.map(d => d.shown)), [data]);
 
-  // Hide only if we never got valid data (initial load returned <2 points)
-  const hasValidData = data.length >= 2;
-  if (!loading && !hasValidData && !initialLoaded.current) return null;
+  const last = data[data.length - 1];
+  const point = data.find(d => d.time === hover) || last;
+  const change = point.value - data[0].value;
+  const changePct = data[0].value !== 0 ? (change / Math.abs(data[0].value)) * 100 : 0;
+  const hasCurve = data.length >= 2;
+  const mask = hideAmounts ? 'amount-masked' : '';
+  const Trend = change < 0 ? TrendingDown : TrendingUp;
+  const formatDay = (time: number, options: Intl.DateTimeFormatOptions) =>
+    new Date(time).toLocaleDateString(locale, { timeZone: 'UTC', ...options });
 
   return (
-    <div className="bg-surface rounded-xl border border-border p-4">
-      <div className="mb-3">
-        <div className="flex items-baseline gap-2 flex-wrap">
-          <h3 className="text-sm font-medium text-muted tracking-wide whitespace-nowrap">{showNet ? 'Patrimoine net' : 'Patrimoine brut'}</h3>
-          {hasValidData && (
-            <>
-              <span className="text-lg font-bold text-accent-400 whitespace-nowrap">{hideAmounts ? <span className="amount-masked">{formatCurrency(latestValue)}</span> : formatCurrency(latestValue)}</span>
-              <span className={`text-xs font-medium whitespace-nowrap ${change >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {hideAmounts ? <span className="amount-masked">{change >= 0 ? '+' : ''}{formatCurrency(change)} ({changePct >= 0 ? '+' : ''}{changePct.toFixed(1)}%)</span> : <>{change >= 0 ? '+' : ''}{formatCurrency(change)} ({changePct >= 0 ? '+' : ''}{changePct.toFixed(1)}%)</>}
-              </span>
-            </>
-          )}
-          <div className="flex gap-1 ml-auto flex-shrink-0">
-          {ranges.map(r => (
-            <button
-              key={r}
-              onClick={() => setRange(r)}
-              className={`px-2.5 py-1 text-xs rounded-md font-medium transition-colors ${
-                range === r ? 'bg-accent-500/20 text-accent-400' : 'text-muted hover:text-white hover:bg-surface-hover'
-              }`}
-            >
-              {rangeLabels[r]}
-            </button>
-          ))}
-          </div>
-        </div>
+    <section className="card p-5 sm:p-7 sm:pb-5 flex flex-col min-w-0">
+      <p className="text-sm text-muted">{formatDay(point.time, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <p className={`num text-4xl sm:text-5xl font-medium tracking-tight mt-0.5 ${mask}`}>{formatCurrency(point.value)}</p>
+      <div className="h-7 mt-2 flex items-center gap-2.5">
+        {hasCurve && (
+          <>
+            <span className={`num text-[15px] ${change < 0 ? 'text-red-400' : 'text-green-400'} ${mask}`}>
+              {change > 0 ? '+' : ''}{formatCurrency(change)}
+            </span>
+            <span className={`num inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-full text-[13px] font-medium ${
+              change < 0 ? 'bg-red-400/10 text-red-400' : 'bg-green-400/10 text-green-400'
+            }`}>
+              <Trend size={14} aria-hidden />
+              <span className={mask}>{Math.abs(changePct).toFixed(1).replace('.', ',')} %</span>
+            </span>
+            {/* History can be shorter than the chosen range. */}
+            <span className="text-xs text-muted truncate">
+              {t('chart_since', { date: formatDay(data[0].time, { day: 'numeric', month: 'short', year: data[0].date.slice(0, 4) === last.date.slice(0, 4) ? undefined : '2-digit' }) })}
+            </span>
+          </>
+        )}
       </div>
 
-      {loading && !hasValidData ? (
-        <div className="h-48 flex items-center justify-center text-muted text-sm">...</div>
-      ) : hasValidData ? (
-        <ResponsiveContainer width="100%" height={240}>
-          <AreaChart data={data} margin={{ top: 5, right: 5, bottom: 0, left: 5 }}>
-            <defs>
-              <linearGradient id="patrimoineGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="var(--color-accent-400, #d4a812)" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="var(--color-accent-400, #d4a812)" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <XAxis
-              dataKey="date"
-              tickFormatter={(d: string) => {
-                const date = new Date(d);
-                return `${date.getDate()}/${date.getMonth() + 1}`;
-              }}
-              tick={{ fontSize: 10, fill: '#888' }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis
-              tickFormatter={(v: number) => hideAmounts ? '' : `${(convertToDisplay(v) / 1000).toFixed(0)}k`}
-              tick={{ fontSize: 10, fill: '#888' }}
-              axisLine={false}
-              tickLine={false}
-              width={45}
-            />
-            <Tooltip
-              formatter={(value: any) => [hideAmounts ? <span className="amount-masked">{formatCurrency(value as number)}</span> : formatCurrency(value as number), 'Patrimoine']}
-              labelFormatter={(l: any) => new Date(String(l)).toLocaleDateString('fr-FR')}
-              contentStyle={{ backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: 8, fontSize: 12, color: '#e5e5e5' }}
-              itemStyle={{ color: '#e5e5e5' }}
-            />
-            <Area
-              type="monotone"
-              dataKey="value"
-              stroke="#d4a812"
-              strokeWidth={2}
-              fill="url(#patrimoineGradient)"
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      ) : null}
-    </div>
+      <div className="h-52 sm:h-auto sm:flex-1 sm:min-h-[252px] mt-4 relative">
+        {!history ? (
+          <div className="absolute inset-0 rounded-xl bg-white/[0.03] animate-pulse" />
+        ) : hasCurve ? (
+          <div className="absolute inset-0" onBlur={() => setHover(null)}>
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+              <AreaChart
+                data={data}
+                margin={{ top: 8, right: 10, bottom: 0, left: 0 }}
+              >
+                <defs>
+                  <linearGradient id="patrimoineGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="rgb(var(--accent-400))" stopOpacity={0.26} />
+                    <stop offset="100%" stopColor="rgb(var(--accent-400))" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.08)" strokeDasharray="2 5" />
+                <XAxis
+                  dataKey="time"
+                  type="number"
+                  scale="time"
+                  domain={['dataMin', 'dataMax']}
+                  tickFormatter={(time: number) => formatDay(time, { day: 'numeric', month: 'short' })}
+                  tick={{ fontSize: 12, fill: '#a3a1a6' }}
+                  tickMargin={8}
+                  minTickGap={40}
+                  interval="preserveStartEnd"
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  domain={[ticks[0], ticks[ticks.length - 1]]}
+                  ticks={ticks}
+                  interval={0}
+                  tickFormatter={(v: number) => hideAmounts ? '' : axisLabel(v, ticks)}
+                  tick={{ fontSize: 12, fill: '#a3a1a6' }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={52}
+                />
+                {/* The headline above shows the hovered day; only the cursor is drawn here. */}
+                <Tooltip content={props => <ActiveDay active={props.active} payload={props.payload} onChange={setHover} />} cursor={{ stroke: 'rgba(255,255,255,0.4)' }} />
+                <Area
+                  type="monotone"
+                  dataKey="shown"
+                  baseValue={ticks[0]}
+                  stroke="rgb(var(--accent-400))"
+                  strokeWidth={2}
+                  fill="url(#patrimoineGradient)"
+                  activeDot={{ r: 5, fill: 'rgb(var(--accent-400))', stroke: 'none' }}
+                  isAnimationActive={false}
+                />
+                {hover == null && (
+                  <ReferenceDot
+                    x={last.time} y={last.shown} r={5} ifOverflow="visible"
+                    fill="rgb(var(--accent-400))" stroke="rgb(var(--accent-400))" strokeOpacity={0.25} strokeWidth={10}
+                  />
+                )}
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }
