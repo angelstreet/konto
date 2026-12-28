@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { verifyToken } from '@clerk/backend';
-import db, { initDatabase, migrateDatabase, ensureUser } from './db.js';
+import db, { prepareDatabase, ensureUser } from './db.js';
 import { encrypt, decrypt } from './crypto.js';
 import { auditLogMiddleware, logSecurityEvent } from './middleware/auditLog.js';
 import { geoBlockMiddleware } from './middleware/geoBlock.js';
@@ -483,62 +483,13 @@ async function backgroundSyncAll() {
 }
 
 
-async function seedDemoCryptoTransactions() {
-  try {
-    // Only run for demo user (user_id 1) — ALL investment accounts (crypto + stocks/funds)
-    const cryptoAccs = await db.execute({
-      sql: "SELECT id, name, subtype FROM bank_accounts WHERE user_id = 1 AND type = 'investment'",
-      args: []
-    });
-    if (cryptoAccs.rows.length === 0) return;
-
-    for (const acc of cryptoAccs.rows as any[]) {
-      const existing = await db.execute({
-        sql: 'SELECT COUNT(*) as cnt FROM transactions WHERE bank_account_id = ?',
-        args: [acc.id]
-      });
-      const hasDemo = await db.execute({ sql: "SELECT COUNT(*) as cnt FROM transactions WHERE bank_account_id = ? AND label LIKE 'Achat%'", args: [acc.id] });
-      if ((hasDemo.rows[0] as any).cnt > 0) continue;
-
-      console.log(`Seeding demo crypto transactions for ${acc.name} (id=${acc.id})`);
-
-      // Generate ~14 months of monthly buy transactions (upward with volatility)
-      // Different patterns per subtype
-      const subtype = (acc as any).subtype || 'other';
-      const isCrypto = subtype === 'crypto';
-      const isStocks = acc.name.toLowerCase().includes('pea') || acc.name.toLowerCase().includes('action');
-      const baseAmounts = isCrypto ? [80, 120, 95, 150, 110, 180, 75, 200, 130, 90, 160, 140, 105, 170]
-        : isStocks ? [150, 200, 180, 250, 300, 220, 280, 190, 260, 210, 240, 170, 230, 200]
-        : [200, 300, 250, 350, 400, 280, 320, 450, 380, 270, 310, 420, 340, 290];
-      const now = new Date();
-      for (let i = 13; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 10 + Math.floor(i * 1.5));
-        const dateStr = d.toISOString().split('T')[0];
-        const amount = baseAmounts[13 - i];
-        const label = isCrypto
-          ? (acc.name.toLowerCase().includes('btc') ? 'Achat BTC' : acc.name.toLowerCase().includes('eth') ? 'Achat ETH' : 'Achat crypto')
-          : isStocks ? 'Achat actions' : 'Versement ' + acc.name;
-        const category = isCrypto ? 'Crypto' : 'Investissement';
-        await db.execute({
-          sql: "INSERT OR IGNORE INTO transactions (bank_account_id, date, amount, label, category, is_pro) VALUES (?, ?, ?, ?, ?, 0)",
-          args: [acc.id, dateStr, amount, label, category]
-        });
-      }
-    }
-  } catch (e: any) {
-    console.error('seedDemoCryptoTransactions error:', e.message);
-  }
-}
-
 let serverBootstrapPromise: Promise<void> | null = null;
 
 export async function ensureServerBootstrap(): Promise<void> {
   if (!serverBootstrapPromise) {
     serverBootstrapPromise = (async () => {
       try {
-        await initDatabase();
-        await migrateDatabase();
-        await seedDemoCryptoTransactions();
+        await prepareDatabase(process.env.VERCEL_GIT_COMMIT_SHA);
       } catch (e) {
         serverBootstrapPromise = null; // allow retry on next request
         throw e;

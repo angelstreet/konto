@@ -457,8 +457,9 @@ export async function migrateDatabase() {
   }
 
   // NOTE: a "one-time" crypto balance repair used to live here. It divided every
-  // crypto balance above 100 by its live EUR price, but migrateDatabase() runs on
-  // every boot (and on every Vercel cold start), so it re-applied itself forever:
+  // crypto balance above 100 by its live EUR price, but migrateDatabase() ran on
+  // every boot and Vercel cold start (it still reruns on every deploy and local
+  // boot, so migrations must be idempotent), so it re-applied itself forever:
   // a POL account was multiplied by 1/price on each run until its balance reached
   // 1e28 and net worth read in the billions. Balances are native token quantities;
   // converting them to EUR is accountBalanceEur()'s job at read time, never a write.
@@ -1035,6 +1036,35 @@ export async function migrateDatabase() {
     data TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
+}
+
+const SCHEMA_VERSION_KEY = 'schema_version';
+
+/**
+ * Create and migrate the schema, at most once per deployed version.
+ *
+ * The migrations are about a hundred sequential round trips, which every
+ * serverless cold start used to repeat while the user waited. The version that
+ * last completed them is stored, so later cold starts cost one read. Without a
+ * version (local dev, tests) they always run.
+ */
+export async function prepareDatabase(version?: string): Promise<void> {
+  if (version) {
+    try {
+      const row = await db.execute({ sql: 'SELECT data FROM kv_cache WHERE key = ?', args: [SCHEMA_VERSION_KEY] });
+      if (row.rows[0]?.data === version) return;
+    } catch {
+      // No kv_cache table yet: a new database, so migrate.
+    }
+  }
+  await initDatabase();
+  await migrateDatabase();
+  if (version) {
+    await db.execute({
+      sql: 'INSERT OR REPLACE INTO kv_cache (key, data, updated_at) VALUES (?, ?, ?)',
+      args: [SCHEMA_VERSION_KEY, version, new Date().toISOString()],
+    });
+  }
 }
 
 // Find or create user by Clerk ID. On first login, migrates existing user_id=1 data.

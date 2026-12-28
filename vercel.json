@@ -1,5 +1,6 @@
 {
   "framework": "vite",
+  "regions": ["dub1"],
   "installCommand": "npm install",
   "buildCommand": "cd frontend && npm run build",
   "outputDirectory": "frontend/dist",

@@ -107,8 +107,9 @@ the price feed does not quote.
 on-chain RPC, or the user typing it. Converting it is a **read-time** concern.
 
 A "one-time fix" migration once divided every crypto balance above 100 by its
-live EUR price to undo an older bug. `migrateDatabase()` runs on every boot, and
-on Vercel that means every cold start, so it re-applied itself indefinitely:
+live EUR price to undo an older bug. `migrateDatabase()` ran on every boot, and
+on Vercel that meant every cold start (it still reruns on every deploy, so
+migrations must be idempotent), so it re-applied itself indefinitely:
 each run multiplied the balance by `1/price`, and one account compounded to
 around 1e28 tokens before it was found. The growth tracked `(1/price)^n` exactly
 across consecutive reads.
