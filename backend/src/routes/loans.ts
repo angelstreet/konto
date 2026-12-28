@@ -234,6 +234,7 @@ function buildLoanComputed(rawInput: any, monthlyFallback: number | null) {
     end_date: d(raw.end_date),
     duration_months: durationMonths,
     installments_paid: installmentsPaid,
+    installments_paid_stored: storedInstallments !== null && storedInstallments > 0 ? storedInstallments : null,
     installments_left: installmentsLeft,
     repaid_capital: repaidCapital,
     repaid_pct: repaidPct,
@@ -471,7 +472,11 @@ router.get('/api/loans/:loanId', async (c) => {
     const costs = costsMap[Number(a.id)] || [];
     const revenues = revenuesMap[Number(a.id)] || [];
     const monthlyCosts = costs.reduce((s: number, c: any) => s + (c.frequency === 'yearly' ? c.amount / 12 : c.frequency === 'one_time' ? 0 : c.amount), 0);
-    const monthlyRevenues = revenues.reduce((s: number, r: any) => s + (r.frequency === 'yearly' ? r.amount / 12 : r.amount), 0);
+    // monthly_rent is the primary rent for long-term rentals; revenues[] are
+    // extra streams. One-off revenues are not recurring monthly income.
+    const rentRevenue = a.property_usage === 'rented_long' && a.monthly_rent ? Number(a.monthly_rent) : 0;
+    const revenuesFromArray = revenues.reduce((s: number, r: any) => s + (r.frequency === 'yearly' ? r.amount / 12 : r.frequency === 'one_time' ? 0 : r.amount), 0);
+    const monthlyRevenues = rentRevenue + revenuesFromArray;
     const purchasePrice = Number(a.purchase_price || 0);
     const currentValue = Number(a.current_value || 0);
     const pnl = purchasePrice > 0 && currentValue > 0 ? currentValue - purchasePrice : null;
@@ -554,13 +559,11 @@ router.get('/api/loans/:loanId', async (c) => {
       interest_rate: loan.interest_rate,
       repaid_pct: loan.repaid_pct,
       installments_paid: loan.installments_paid,
+      installments_paid_stored: loan.installments_paid_stored,
       installments_left: loan.installments_left,
       start_date: loan.start_date,
       end_date: loan.end_date,
-      duration_months: (() => {
-        if (loan.start_date && loan.end_date) return Math.round((new Date(loan.end_date).getTime() - new Date(loan.start_date).getTime()) / (1000 * 60 * 60 * 24 * 30.4375));
-        return loan.duration_months ?? null;
-      })(),
+      duration_months: loan.duration_months,
     },
     monthly_breakdown: loan.monthly_breakdown,
     totals: {

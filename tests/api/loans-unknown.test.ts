@@ -445,6 +445,86 @@ describe('partial edit of a legacy inferred loan', () => {
 });
 
 describe('other read endpoints hide legacy inferred guesses', () => {
+  it('loan detail linked assets include long-term rent and exclude one-off revenues from monthly cashflow', async () => {
+    const otherUser = await (await import('../../backend/src/db.js')).ensureUser('loan-linked-assets-user');
+    const acc = await db.execute({
+      sql: `INSERT INTO bank_accounts (user_id, provider, name, bank_name, type, usage, balance)
+            VALUES (?, 'powens', 'Linked Assets Loan', 'Bank', 'loan', 'personal', -80000)`,
+      args: [otherUser],
+    });
+    const loanId = Number(acc.lastInsertRowid);
+    const rented = await db.execute({
+      sql: `INSERT INTO assets
+              (user_id, type, name, purchase_price, current_value, property_usage, monthly_rent, linked_loan_account_id)
+            VALUES (?, 'real_estate', 'Rented Flat', 100000, 150000, 'rented_long', 900, ?)`,
+      args: [otherUser, loanId],
+    });
+    const rentedId = Number(rented.lastInsertRowid);
+    for (const [label, amount, frequency] of [
+      ['garage', 60, 'monthly'],
+      ['charges recovered', 240, 'yearly'],
+      ['one-off sale', 4000, 'one_time'],
+    ] as const) {
+      await db.execute({
+        sql: 'INSERT INTO asset_revenues (asset_id, label, amount, frequency) VALUES (?, ?, ?, ?)',
+        args: [rentedId, label, amount, frequency],
+      });
+    }
+    await db.execute({
+      sql: "INSERT INTO asset_costs (asset_id, label, amount, frequency) VALUES (?, 'Taxe foncière', 1200, 'yearly')",
+      args: [rentedId],
+    });
+    await db.execute({
+      sql: "INSERT INTO asset_costs (asset_id, label, amount, frequency) VALUES (?, 'Travaux', 5000, 'one_time')",
+      args: [rentedId],
+    });
+
+    const principalHome = await db.execute({
+      sql: `INSERT INTO assets
+              (user_id, type, name, purchase_price, current_value, property_usage, monthly_rent, linked_loan_account_id)
+            VALUES (?, 'real_estate', 'Primary Home', 200000, 220000, 'principal', 700, ?)`,
+      args: [otherUser, loanId],
+    });
+    await db.execute({
+      sql: "INSERT INTO asset_revenues (asset_id, label, amount, frequency) VALUES (?, 'One-off', 3000, 'one_time')",
+      args: [Number(principalHome.lastInsertRowid)],
+    });
+
+    const res = await app.request(`/api/loans/${loanId}`, { headers: { 'x-test-user': 'loan-linked-assets-user' } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const byName = Object.fromEntries(body.linked_assets.map((a: any) => [a.name, a]));
+    expect(byName['Rented Flat'].monthly_revenues).toBeCloseTo(900 + 60 + 240 / 12);
+    expect(byName['Rented Flat'].monthly_costs).toBeCloseTo(1200 / 12);
+    expect(byName['Primary Home'].monthly_revenues).toBe(0);
+  });
+
+  it('loan detail returns computed duration and keeps stored installed count distinct from inference', async () => {
+    const otherUser = await (await import('../../backend/src/db.js')).ensureUser('loan-detail-duration-user');
+    const acc = await db.execute({
+      sql: `INSERT INTO bank_accounts (user_id, provider, name, bank_name, type, usage, balance)
+            VALUES (?, 'powens', 'Duration Loan', 'Bank', 'loan', 'personal', -90000)`,
+      args: [otherUser],
+    });
+    const loanId = Number(acc.lastInsertRowid);
+    await db.execute({
+      sql: `INSERT INTO loan_details
+              (user_id, bank_account_id, loan_type, principal_amount, start_date, end_date,
+               duration_months, installments_paid, interest_rate, monthly_payment, source)
+            VALUES (?, ?, 'amortizing', 100000, '2020-01-01', '2030-01-15', 120, NULL, 2, 900, 'manual')`,
+      args: [otherUser, loanId],
+    });
+
+    const res = await app.request(`/api/loans/${loanId}`, { headers: { 'x-test-user': 'loan-detail-duration-user' } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // Stored duration_months drives instalments, rather than re-rounding dates by days
+    // (the date span below is 120.5 months by day count, 120 by month count).
+    expect(body.loan.duration_months).toBe(120);
+    expect(body.loan.installments_paid_stored).toBeNull();
+    expect(body.loan.installments_paid).toBe(12);
+  });
+
   it('/api/v1/loans and patrimoine arbitrage do not leak guessed rate, principal or dates', async () => {
     const otherUser = await (await import('../../backend/src/db.js')).ensureUser('loan-leak-user');
     const acc = await db.execute({

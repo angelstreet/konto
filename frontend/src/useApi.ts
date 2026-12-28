@@ -33,7 +33,7 @@ async function getAuthHeaders(getToken?: () => Promise<string | null>): Promise<
   return {};
 }
 
-export function useApi<T>(url: string): { data: T | null; loading: boolean; refetch: () => void; setData: (d: T) => void } {
+export function useApi<T>(url: string): { data: T | null; loading: boolean; refetch: () => Promise<void>; setData: (d: T) => void } {
   const [data, setData] = useState<T | null>(cache.get(url) ?? null);
   const [loading, setLoading] = useState(!cache.has(url));
   const urlRef = useRef(url);
@@ -52,15 +52,15 @@ export function useApi<T>(url: string): { data: T | null; loading: boolean; refe
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
 
-  const fetchData = useCallback((force?: boolean) => {
-    if (!url) return;
+  const fetchData = useCallback((force?: boolean): Promise<void> => {
+    if (!url) return Promise.resolve();
     // Skip refetch if data is fresh (within TTL) unless forced
     if (!force) {
       const lastFetch = cacheTimes.get(url);
-      if (lastFetch && Date.now() - lastFetch < CACHE_TTL && cache.has(url)) return;
+      if (lastFetch && Date.now() - lastFetch < CACHE_TTL && cache.has(url)) return Promise.resolve();
     }
     if (!cache.has(url) && !force) setLoading(true);
-    getAuthHeaders(getTokenRef.current)
+    return getAuthHeaders(getTokenRef.current)
       .then(headers => fetch(url, { headers }))
       .then(r => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then(d => {
@@ -134,6 +134,19 @@ export function invalidateApi(url: string) {
   cache.delete(url);
   cacheTimes.delete(url);
   persistCache();
+}
+
+/** Drop a base resource and every scoped/query variant (`/loans`, `/loans?usage=…`). */
+export function invalidateApiPrefix(prefix: string) {
+  let changed = false;
+  for (const key of Array.from(cache.keys())) {
+    if (key === prefix || key.startsWith(`${prefix}?`)) {
+      cache.delete(key);
+      cacheTimes.delete(key);
+      changed = true;
+    }
+  }
+  if (changed) persistCache();
 }
 
 export function invalidateAllApi() {
