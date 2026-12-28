@@ -9,6 +9,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml,
          getCryptoEurPrices, getFiatEurRates, accountBalanceEur } from '../shared.js';
 import { netWorthEur } from '../money.js';
+import { sanitizeLoanRaw } from '../loanDetails.js';
 
 
 const router = new Hono();
@@ -172,18 +173,21 @@ router.get('/api/v1/loans', async (c) => {
     args: [userId],
   });
   return c.json({
-    loans: (result.rows as any[]).map((r) => ({
-      name: r.name || '',
-      remaining_amount: Math.round((r.balance || 0) * 100) / 100,
-      monthly_payment: r.monthly_payment ? Math.round(r.monthly_payment * 100) / 100 : null,
-      rate: r.interest_rate ? Math.round(r.interest_rate * 100) / 100 : null,
-      start_date: r.start_date || null,
-      end_date: r.end_date || null,
-      duration_months: r.duration_months || null,
-      installments_paid: r.installments_paid || null,
-      insurance_monthly: r.insurance_monthly ? Math.round(r.insurance_monthly * 100) / 100 : null,
-      provider: r.bank_name || null,
-    })),
+    loans: (result.rows as any[]).map((raw) => {
+      const r = sanitizeLoanRaw(raw);
+      return {
+        name: r.name || '',
+        remaining_amount: Math.round((r.balance || 0) * 100) / 100,
+        monthly_payment: r.monthly_payment ? Math.round(r.monthly_payment * 100) / 100 : null,
+        rate: r.interest_rate ? Math.round(r.interest_rate * 100) / 100 : null,
+        start_date: r.start_date || null,
+        end_date: r.end_date || null,
+        duration_months: r.duration_months || null,
+        installments_paid: r.installments_paid || null,
+        insurance_monthly: r.insurance_monthly ? Math.round(r.insurance_monthly * 100) / 100 : null,
+        provider: r.bank_name || null,
+      };
+    }),
   });
 });
 

@@ -29,22 +29,22 @@ type LoanDetailResponse = {
   monthly_breakdown: {
     capital: number | null;
     interest: number | null;
-    insurance: number;
+    insurance: number | null;
   };
   totals: {
-    loan_cost: number;
-    capital_total: number;
-    interest_insurance_total: number;
-    interest_total: number;
-    insurance_total: number;
-    fees_total: number;
-    repaid_total: number;
-    repaid_capital: number;
-    repaid_interest: number;
-    repaid_insurance: number;
+    loan_cost: number | null;
+    capital_total: number | null;
+    interest_insurance_total: number | null;
+    interest_total: number | null;
+    insurance_total: number | null;
+    fees_total: number | null;
+    repaid_total: number | null;
+    repaid_capital: number | null;
+    repaid_interest: number | null;
+    repaid_insurance: number | null;
     remaining_total: number;
-    remaining_to_repay: number;
-    remaining_pct: number;
+    remaining_to_repay: number | null;
+    remaining_pct: number | null;
   };
   timeline: { year: number; remaining: number }[];
   linked_assets: {
@@ -122,9 +122,25 @@ export default function LoanDetail() {
   };
 
   const fc = (amount: number | null | undefined) => {
-    const value = amount || 0;
-    return hideAmounts ? <span className="amount-masked">{formatCurrency(value)}</span> : formatCurrency(value);
+    if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+      return <span className="text-muted">—</span>;
+    }
+    return hideAmounts ? <span className="amount-masked">{formatCurrency(amount)}</span> : formatCurrency(amount);
   };
+
+  const openEdit = () => navigate(`/loans?edit=${loanId}`);
+  const fillPrompt = (hint?: string) => (
+    <button
+      type="button"
+      onClick={openEdit}
+      className="inline-flex items-center gap-1 text-muted hover:text-accent-400 transition-colors"
+      title={hint || (t('loan_fill_in_hint') || 'Renseigner les informations du prêt')}
+    >
+      <span>—</span>
+      <span>·</span>
+      <span className="underline underline-offset-2">{t('loan_fill_in') || 'Compléter'}</span>
+    </button>
+  );
 
 
   if (loading && !data) return <div className="text-center text-muted py-10">Loading...</div>;
@@ -172,12 +188,12 @@ export default function LoanDetail() {
           <div className="text-3xl mt-2">{data.loan.monthly_payment != null ? fc(data.loan.monthly_payment) : '-'}</div>
         </div>
         <div className="bg-surface rounded-xl border border-border p-4">
-          <div className="text-xs text-muted uppercase">Taux</div>
-          <div className="text-3xl mt-2">{data.loan.interest_rate != null ? `${data.loan.interest_rate}%` : '-'}</div>
+          <div className="text-xs text-muted uppercase">{t('interest_rate') || "Taux d'intérêt"}</div>
+          <div className="text-3xl mt-2">{data.loan.interest_rate != null ? `${data.loan.interest_rate}%` : fillPrompt(t('loan_fill_in_rate_hint') || "Renseigner le taux d'intérêt")}</div>
         </div>
         <div className="bg-surface rounded-xl border border-border p-4">
           <div className="text-xs text-muted uppercase">{t('loan_insurance') || 'Assurance'}</div>
-          <div className="text-3xl mt-2">{data.monthly_breakdown.insurance ? fc(data.monthly_breakdown.insurance) : '-'}</div>
+          <div className="text-3xl mt-2">{data.monthly_breakdown.insurance ? fc(data.monthly_breakdown.insurance) : <span className="text-muted">—</span>}</div>
         </div>
       </div>
 
@@ -225,10 +241,10 @@ export default function LoanDetail() {
             <div className="mt-3 space-y-1 text-sm">
               <div className="flex justify-between"><span className="text-muted">{t('loan_capital') || 'Capital'}</span><span>{fc(data.totals.capital_total)}</span></div>
               <div className="flex justify-between"><span className="text-muted">{t('loan_interest') || 'Intérêts'}</span><span>{fc(data.totals.interest_total ?? data.totals.interest_insurance_total)}</span></div>
-              <div className="flex justify-between"><span className="text-muted">{t('loan_insurance') || 'Assurance'}</span><span>{fc(data.totals.insurance_total ?? 0)}</span></div>
-              <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">{t('loan_total_repaid') || 'Total remboursé'}</span><span>{fc(data.totals.repaid_total)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">{t('loan_insurance') || 'Assurance'}</span><span>{fc(data.totals.insurance_total)}</span></div>
+              <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">{t('loan_total_repaid') || 'Total remboursé'}</span><span>{data.totals.repaid_total != null ? fc(data.totals.repaid_total) : fillPrompt(t('loan_fill_in_principal_hint') || 'Renseigner le capital initial et la date de début')}</span></div>
               <div className="flex justify-between"><span className="text-muted">{t('loan_remaining_total') || 'Reste à rembourser'}</span><span>{fc(data.totals.remaining_to_repay)}</span></div>
-              <div className="flex justify-between"><span className="text-muted">Reste %</span><span>{Math.round(data.totals.remaining_pct)} %</span></div>
+              <div className="flex justify-between"><span className="text-muted">Reste %</span><span>{data.totals.remaining_pct != null ? `${Math.round(data.totals.remaining_pct)} %` : fillPrompt(t('loan_fill_in_principal_hint') || 'Renseigner le capital initial et la date de début')}</span></div>
               {totalMonths != null && <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">Durée</span><span>{Math.round(totalMonths / 12)} ans ({Math.round(totalMonths)} mois)</span></div>}
               {data.loan.start_date && <div className={`flex justify-between${totalMonths != null ? '' : ' pt-2 border-t border-border'}`}><span className="text-muted">Date de début</span><span>{data.loan.start_date}</span></div>}
               {data.loan.end_date && <div className="flex justify-between"><span className="text-muted">{t('loan_end_date') || 'Date de fin'}</span><span>{data.loan.end_date}</span></div>}

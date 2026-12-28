@@ -12,6 +12,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
 import { categorizeTransaction } from '../categorizer.js';
 import { syncPowensTransactions } from '../powensSync.js';
 import { inferAndPersistLoanDetails } from './loans.js';
+import { upsertPowensLoanDetails } from '../loanDetails.js';
 
 // --- Helper: deduplicated bank account find-or-create ---
 // Tries to find an existing account by (company_id, provider, provider_account_id) first,
@@ -1006,19 +1007,12 @@ router.post('/api/bank/sync', async (c) => {
           const principal = acc.total_amount != null ? Math.abs(Number(acc.total_amount)) : null;
           const monthlyPayment = acc.next_payment_amount != null ? Math.abs(Number(acc.next_payment_amount)) : null;
           if (startDate || endDate || rate || principal || monthlyPayment) {
-            await db.execute({
-              sql: `INSERT INTO loan_details (user_id, bank_account_id, loan_type, principal_amount, start_date, end_date, interest_rate, monthly_payment, source, updated_at)
-                    VALUES (?, ?, 'amortizing', ?, ?, ?, ?, ?, 'powens', datetime('now'))
-                    ON CONFLICT(bank_account_id) DO UPDATE SET
-                      principal_amount = COALESCE(?, loan_details.principal_amount),
-                      start_date = COALESCE(?, loan_details.start_date),
-                      end_date = COALESCE(?, loan_details.end_date),
-                      interest_rate = COALESCE(?, loan_details.interest_rate),
-                      monthly_payment = COALESCE(?, loan_details.monthly_payment),
-                      source = CASE WHEN loan_details.source = 'manual' THEN 'manual' ELSE 'powens' END,
-                      updated_at = datetime('now')`,
-              args: [userId, bankAccountId, principal, startDate, endDate, rate, monthlyPayment,
-                     principal, startDate, endDate, rate, monthlyPayment]
+            await upsertPowensLoanDetails(userId, bankAccountId, {
+              principal_amount: principal,
+              start_date: startDate,
+              end_date: endDate,
+              interest_rate: rate,
+              monthly_payment: monthlyPayment,
             });
           }
         }
@@ -1357,21 +1351,12 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
           const hasAnyField = startDate || endDate || rate || principal || monthlyPayment;
           if (hasAnyField) {
             console.log(`Loan ${account.id} Powens fields: start=${startDate} end=${endDate} rate=${rate} principal=${principal} payment=${monthlyPayment}`);
-            await db.execute({
-              sql: `INSERT INTO loan_details (user_id, bank_account_id, loan_type, principal_amount, start_date, end_date, interest_rate, monthly_payment, source, updated_at)
-                    VALUES (?, ?, 'amortizing', ?, ?, ?, ?, ?, 'powens', datetime('now'))
-                    ON CONFLICT(bank_account_id) DO UPDATE SET
-                      principal_amount = COALESCE(?, loan_details.principal_amount),
-                      start_date = COALESCE(?, loan_details.start_date),
-                      end_date = COALESCE(?, loan_details.end_date),
-                      interest_rate = COALESCE(?, loan_details.interest_rate),
-                      monthly_payment = COALESCE(?, loan_details.monthly_payment),
-                      source = CASE WHEN loan_details.source = 'manual' THEN 'manual' ELSE 'powens' END,
-                      updated_at = datetime('now')`,
-              args: [
-                account.user_id, account.id, principal, startDate, endDate, rate, monthlyPayment,
-                principal, startDate, endDate, rate, monthlyPayment
-              ]
+            await upsertPowensLoanDetails(account.user_id, account.id, {
+              principal_amount: principal,
+              start_date: startDate,
+              end_date: endDate,
+              interest_rate: rate,
+              monthly_payment: monthlyPayment,
             });
           }
         }

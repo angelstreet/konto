@@ -5,6 +5,7 @@ import { cronMonitor } from './cronMonitor.js';
 import { decrypt } from '../crypto.js';
 import { refreshPowensToken } from '../shared.js';
 import { syncPowensTransactions } from '../powensSync.js';
+import { upsertPowensLoanDetails } from '../loanDetails.js';
 
 const JOB_NAME = 'refresh-stale-connections';
 const POWENS_DOMAIN = process.env.POWENS_DOMAIN || 'your-domain.biapi.pro';
@@ -148,22 +149,14 @@ async function refreshStaleConnections() {
           const loanAmount = powensAcc.initial_amount || powensAcc.principal || powensAcc.loan_amount || null;
           const loanRate = powensAcc.rate || powensAcc.interest_rate || powensAcc.apr || null;
           
-          if (loanStartDate || loanEndDate) {
+          if (loanStartDate || loanEndDate || loanAmount || loanRate) {
             console.log(`[LOAN] ${powensAcc.name}: start=${loanStartDate}, end=${loanEndDate}, amount=${loanAmount}, rate=${loanRate}`);
-            
-            // Update loan_details if dates are available
-            if (loanStartDate || loanEndDate) {
-              await db.execute({
-                sql: `INSERT INTO loan_details (user_id, bank_account_id, principal_amount, start_date, end_date, interest_rate, source)
-                      VALUES (?, ?, ?, ?, ?, ?, 'powens')
-                      ON CONFLICT(bank_account_id) DO UPDATE SET
-                        principal_amount = COALESCE(loan_details.principal_amount, excluded.principal_amount),
-                        start_date = COALESCE(loan_details.start_date, excluded.start_date),
-                        end_date = COALESCE(loan_details.end_date, excluded.end_date),
-                        interest_rate = COALESCE(loan_details.interest_rate, excluded.interest_rate)`,
-                args: [userId, ba.id, loanAmount, loanStartDate, loanEndDate, loanRate],
-              });
-            }
+            await upsertPowensLoanDetails(userId, Number(ba.id), {
+              principal_amount: loanAmount != null ? Number(loanAmount) : null,
+              start_date: loanStartDate ? String(loanStartDate).slice(0, 10) : null,
+              end_date: loanEndDate ? String(loanEndDate).slice(0, 10) : null,
+              interest_rate: loanRate != null ? Number(loanRate) : null,
+            });
           }
         }
 
