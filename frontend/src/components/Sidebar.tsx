@@ -144,8 +144,6 @@ const navGroups: NavGroup[] = [
   },
 ];
 
-const defaultExpandedGroupIndex = navGroups.findIndex(group => group.labelKey === 'nav_group_patrimoine');
-
 /* ── Helpers ─────────────────────────────────────────────────────────── */
 
 function allPaths(children: NavChild[]): string[] {
@@ -194,8 +192,7 @@ export default function Sidebar({ onLogout }: Props) {
       if (!g.labelKey) return;
       if (childContainsActive(g.children, pathname)) active = gi;
     });
-    if (active !== null) return active;
-    return defaultExpandedGroupIndex >= 0 ? defaultExpandedGroupIndex : null;
+    return active;
   });
 
   const [openSubGroups, setOpenSubGroups] = useState<Set<string>>(() => {
@@ -227,11 +224,7 @@ export default function Sidebar({ onLogout }: Props) {
 
     setOpenSubGroups(activeSubGroups);
 
-    if (nextOpen !== null) {
-      setOpenGroup(nextOpen);
-    } else if (pathname === '/' && defaultExpandedGroupIndex >= 0) {
-      setOpenGroup(defaultExpandedGroupIndex);
-    }
+    setOpenGroup(nextOpen);
   }, [pathname]);
 
   const toggleGroup = (gi: number) => {
@@ -248,7 +241,6 @@ export default function Sidebar({ onLogout }: Props) {
 
   useEffect(() => {
     localStorage.setItem('konto_sidebar_collapsed', String(collapsed));
-    window.dispatchEvent(new CustomEvent('sidebar-toggle', { detail: { collapsed } }));
   }, [collapsed]);
 
   /* ── Render a leaf nav item ──────────────────────────────────────── */
@@ -342,7 +334,7 @@ export default function Sidebar({ onLogout }: Props) {
 
   return (
     <aside
-      className={`fixed left-0 top-0 bottom-0 flex flex-col transition-all duration-200 z-50 ${
+      className={`sticky top-0 h-screen flex flex-col transition-all duration-200 z-50 ${
         collapsed ? 'w-16' : 'w-60'
       }`}
     >
