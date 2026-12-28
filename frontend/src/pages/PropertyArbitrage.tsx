@@ -158,7 +158,7 @@ export default function PropertyArbitrage() {
   }, [property]);
 
   return (
-    <div className="space-y-4 max-w-5xl">
+    <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 mb-2 h-10">
         <div className="flex items-center gap-1 min-w-0">

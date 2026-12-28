@@ -44,11 +44,12 @@ export default function Layout({ children, onLogout }: Props) {
       </div>
 
       <main
-        className={`min-w-0 overflow-x-clip pb-24 md:pb-0 px-4 md:px-8 pt-3 max-w-6xl w-full transition-all duration-200 ${
+        className={`min-w-0 overflow-x-clip pb-24 md:pb-0 px-4 md:px-8 pt-3 transition-all duration-200 ${
           collapsed ? 'md:ml-16' : 'md:ml-56'
         }`}
       >
-        {children}
+        {/* Centered in the space beside the sidebar on wide screens */}
+        <div className="max-w-[68rem] mx-auto">{children}</div>
       </main>
 
       <div className="md:hidden">
