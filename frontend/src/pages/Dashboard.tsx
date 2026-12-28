@@ -9,7 +9,7 @@ import { useFilter } from '../FilterContext';
 import { usePreferences } from '../PreferencesContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import ScopeSelect from '../components/ScopeSelect';
-import PatrimoineChart, { type ChartRange } from '../components/PatrimoineChart';
+import PatrimoineChart, { CHART_RANGES, type ChartRange } from '../components/PatrimoineChart';
 import { TYPE_COLORS } from '../lib/patrimoineRows';
 import DistributionDonut from '../components/DistributionDonut';
 import PatrimoineBreakdown from '../components/PatrimoineBreakdown';
@@ -202,18 +202,37 @@ export default function Dashboard() {
 
   return (
     <div>
-      <div className="flex items-center sm:gap-2 min-h-[44px] mt-1 mb-3">
-        <h1 className="num text-xl sm:text-2xl font-medium">{t('nav_dashboard')}</h1>
-        <EyeToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
-        <button
-          onClick={() => setShowNet(v => { const n = !v; localStorage.setItem('konto_show_net', String(n)); return n; })}
-          className="h-9 px-2 sm:px-3 mr-auto rounded-full text-sm font-medium text-muted transition-colors hover:text-white hover:bg-white/5"
-          title="Net / Brut"
-        >
-          {showNet ? 'Net' : 'Brut'}
-        </button>
-        <ExportPdfButton />
-        <ScopeSelect />
+      {/* Period pills: centred in the title row on wide screens, a row of their own below that. */}
+      <div className="grid grid-cols-[1fr_auto] xl:grid-cols-[1fr_auto_1fr] items-center gap-y-2 min-h-[44px] mt-1 mb-3">
+        <div className="flex items-center sm:gap-2 min-w-0">
+          <h1 className="num text-xl sm:text-2xl font-medium">{t('nav_dashboard')}</h1>
+          <EyeToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
+          <button
+            onClick={() => setShowNet(v => { const n = !v; localStorage.setItem('konto_show_net', String(n)); return n; })}
+            className="h-9 px-2 sm:px-3 rounded-full text-sm font-medium text-muted transition-colors hover:text-white hover:bg-white/5"
+            title="Net / Brut"
+          >
+            {showNet ? 'Net' : 'Brut'}
+          </button>
+        </div>
+        <div className="flex order-last xl:order-none col-span-2 xl:col-span-1">
+          {CHART_RANGES.map(r => (
+            <button
+              key={r}
+              onClick={() => setRange(r)}
+              aria-pressed={range === r}
+              className={`flex-1 xl:flex-none h-[38px] xl:min-w-[60px] px-3 rounded-full text-sm font-medium transition-colors ${
+                range === r ? 'bg-white/10 text-accent-400' : 'text-white/80 hover:bg-white/5'
+              }`}
+            >
+              {t(`chart_range_${r}`)}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center justify-end sm:gap-2">
+          <ExportPdfButton />
+          <ScopeSelect />
+        </div>
       </div>
 
       {loading ? (
@@ -241,7 +260,7 @@ export default function Dashboard() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <PatrimoineChart total={showNet ? netTotal : brutTotal} range={range} onRangeChange={setRange} showNet={showNet} hideAmounts={hideAmounts} />
+            <PatrimoineChart total={showNet ? netTotal : brutTotal} range={range} showNet={showNet} hideAmounts={hideAmounts} />
             {donutData.length > 0 && (
               <DistributionDonut data={donutData} total={showNet ? netTotal : posTotal} loans={showNet ? loans : 0} hideAmounts={hideAmounts} />
             )}

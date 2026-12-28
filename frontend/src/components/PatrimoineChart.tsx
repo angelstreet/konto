@@ -36,12 +36,11 @@ interface Props {
   /** Live total of the page, in EUR: the headline and the end of the curve. */
   total: number;
   range: ChartRange;
-  onRangeChange: (range: ChartRange) => void;
   showNet: boolean;
   hideAmounts: boolean;
 }
 
-export default function PatrimoineChart({ total, range, onRangeChange, showNet, hideAmounts }: Props) {
+export default function PatrimoineChart({ total, range, showNet, hideAmounts }: Props) {
   // Snapshot values are stored in EUR; render them in the user's display currency.
   const { formatCurrencyRounded: formatCurrency, convertToDisplay, prefs, loading: prefsLoading } = usePreferences();
   const { appendScope } = useFilter();
@@ -110,20 +109,6 @@ export default function PatrimoineChart({ total, range, onRangeChange, showNet, 
 
   return (
     <section className="card p-5 flex flex-col min-w-0">
-      <div className="flex mb-3">
-        {CHART_RANGES.map(r => (
-          <button
-            key={r}
-            onClick={() => onRangeChange(r)}
-            aria-pressed={range === r}
-            className={`flex-1 h-[38px] rounded-full text-sm font-medium transition-colors ${
-              range === r ? 'bg-white/10 text-accent-400' : 'text-white/80 hover:bg-white/5'
-            }`}
-          >
-            {t(`chart_range_${r}`)}
-          </button>
-        ))}
-      </div>
       <p className="text-sm text-muted">{formatDay(point.time, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
       <p className={`num text-2xl font-medium tracking-tight mt-0.5 ${mask}`}>{formatCurrency(point.value)}</p>
       <div className="h-7 mt-2 flex items-center gap-2.5">
