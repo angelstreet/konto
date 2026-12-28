@@ -36,11 +36,12 @@ interface Props {
   /** Live total of the page, in EUR: the headline and the end of the curve. */
   total: number;
   range: ChartRange;
+  onRangeChange: (range: ChartRange) => void;
   showNet: boolean;
   hideAmounts: boolean;
 }
 
-export default function PatrimoineChart({ total, range, showNet, hideAmounts }: Props) {
+export default function PatrimoineChart({ total, range, onRangeChange, showNet, hideAmounts }: Props) {
   // Snapshot values are stored in EUR; render them in the user's display currency.
   const { formatCurrencyRounded: formatCurrency, convertToDisplay, prefs, loading: prefsLoading } = usePreferences();
   const { appendScope } = useFilter();
@@ -108,9 +109,23 @@ export default function PatrimoineChart({ total, range, showNet, hideAmounts }: 
     new Date(time).toLocaleDateString(locale, { timeZone: 'UTC', ...options });
 
   return (
-    <section className="card p-5 sm:p-7 sm:pb-5 flex flex-col min-w-0">
+    <section className="card p-5 flex flex-col min-w-0">
+      <div className="flex mb-3">
+        {CHART_RANGES.map(r => (
+          <button
+            key={r}
+            onClick={() => onRangeChange(r)}
+            aria-pressed={range === r}
+            className={`flex-1 h-[38px] rounded-full text-sm font-medium transition-colors ${
+              range === r ? 'bg-white/10 text-accent-400' : 'text-white/80 hover:bg-white/5'
+            }`}
+          >
+            {t(`chart_range_${r}`)}
+          </button>
+        ))}
+      </div>
       <p className="text-sm text-muted">{formatDay(point.time, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-      <p className={`num text-4xl sm:text-5xl font-medium tracking-tight mt-0.5 ${mask}`}>{formatCurrency(point.value)}</p>
+      <p className={`num text-2xl font-medium tracking-tight mt-0.5 ${mask}`}>{formatCurrency(point.value)}</p>
       <div className="h-7 mt-2 flex items-center gap-2.5">
         {hasCurve && (
           <>
@@ -131,7 +146,7 @@ export default function PatrimoineChart({ total, range, showNet, hideAmounts }: 
         )}
       </div>
 
-      <div className="h-52 sm:h-auto sm:flex-1 sm:min-h-[252px] mt-4 relative">
+      <div className="h-52 sm:h-auto sm:flex-1 sm:min-h-[220px] mt-4 relative">
         {!history ? (
           <div className="absolute inset-0 rounded-xl bg-white/[0.03] animate-pulse" />
         ) : hasCurve ? (

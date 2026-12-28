@@ -17,7 +17,9 @@ export default {
     },
   },
   plugins: [
-    function ({ addUtilities, matchUtilities, theme }) {
+    function ({ addUtilities, addVariant }) {
+      // Tighter menu rows on laptop-height screens
+      addVariant('short', '@media (max-height: 900px)');
       // Generate accent color utilities from CSS variables
       const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900];
       const utilities = {};

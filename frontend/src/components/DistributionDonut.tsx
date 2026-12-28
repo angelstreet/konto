@@ -48,7 +48,8 @@ export default function DistributionDonut({ data, total, loans, hideAmounts }: P
         <SegmentedIcons options={VIEWS} value={view} onChange={setView} />
       </div>
 
-      <div className="h-[196px] my-3.5 relative" onMouseLeave={() => setActive(null)}>
+      <div className="flex-1 flex flex-wrap items-center content-center justify-center gap-x-4 mt-2">
+      <div className={`h-[196px] my-3 relative ${view === 'donut' ? 'w-[196px]' : 'w-full'}`} onMouseLeave={() => setActive(null)}>
         <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
           {view === 'donut' ? (
             <PieChart>
@@ -95,27 +96,28 @@ export default function DistributionDonut({ data, total, loans, hideAmounts }: P
         )}
       </div>
 
-      <ul onMouseLeave={() => setActive(null)}>
+      <ul className="flex-1 min-w-[240px]" onMouseLeave={() => setActive(null)}>
         {slices.map(s => (
           <li
             key={s.key}
             onMouseEnter={() => setActive(s.key)}
-            className={`flex items-center gap-2.5 h-[33px] px-2 -mx-2 rounded-lg text-sm whitespace-nowrap ${active === s.key ? 'bg-white/5' : ''}`}
+            className={`flex items-center gap-2 h-[33px] px-2 -mx-2 rounded-lg text-[13px] whitespace-nowrap ${active === s.key ? 'bg-white/5' : ''}`}
           >
             <span className="w-[9px] h-[9px] rounded-full flex-shrink-0" style={{ backgroundColor: TYPE_COLORS[s.key] || DEFAULT_COLOR }} />
             <span className="flex-1 truncate">{TYPE_LABELS[s.key] || s.key}</span>
             <span className="num text-muted">{((s.value / sum) * 100).toFixed(1).replace('.', ',')} %</span>
-            <span className={`num font-medium text-right min-w-[88px] ${mask}`}>{formatCurrency(s.value)}</span>
+            <span className={`num font-medium text-right min-w-[76px] ${mask}`}>{formatCurrency(s.value)}</span>
           </li>
         ))}
         {loans < 0 && (
-          <li className="flex items-center gap-2.5 h-[33px] text-sm whitespace-nowrap">
+          <li className="flex items-center gap-2 h-[33px] text-[13px] whitespace-nowrap">
             <span className="w-[9px] h-[9px] rounded-full flex-shrink-0" style={{ backgroundColor: TYPE_COLORS.loan }} />
             <span className="flex-1 truncate">{TYPE_LABELS.loan}</span>
             <span className={`num font-medium text-right ${mask}`} style={{ color: TYPE_COLORS.loan }}>{formatCurrency(loans)}</span>
           </li>
         )}
       </ul>
+      </div>
     </section>
   );
 }
