@@ -1,0 +1,1638 @@
+<!doctype html>
+<html lang="fr" data-theme="gold">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Konto — Prêt Tout Habitat — T2</title>
+<!--
+  Konto · maquette de la page détail prêt (/loans/:id) — vue « Après »
+  Fichier autonome : aucun build, aucune dépendance externe, aucun appel réseau.
+  Thème repris de frontend/src/index.css + frontend/tailwind.config.js :
+    background #0f0f0f · surface #1a1a1a · surface-hover #242424 · border #2a2a2a
+    muted #888888 · accent or (--accent-*) · or graphique #c7a26b (LoanDetail.tsx)
+  Données d'exemple fictives. Aucune donnée personnelle réelle.
+-->
+<style>
+  :root {
+    /* Tokens Konto (frontend/tailwind.config.js) */
+    --background: #0f0f0f;
+    --surface: #1a1a1a;
+    --surface-hover: #242424;
+    --border: #2a2a2a;
+    --muted: #888888;
+
+    /* Accent or Konto (frontend/src/index.css, thème « gold » par défaut) */
+    --accent-50: 253 248 232;
+    --accent-100: 250 239 197;
+    --accent-200: 245 223 138;
+    --accent-300: 240 207 79;
+    --accent-400: 232 190 36;
+    --accent-500: 212 168 18;
+    --accent-600: 168 132 14;
+    --accent-700: 124 97 10;
+    --accent-800: 80 64 6;
+    --accent-900: 40 32 3;
+
+    /* Or graphique utilisé par LoanDetail.tsx (#c7a26b) */
+    --gold: #c7a26b;
+    --gold-soft: rgba(199, 162, 107, 0.12);
+    --gold-line: rgba(199, 162, 107, 0.32);
+
+    --text: #f4f4f4;
+    --text-soft: #d6d6d6;
+    --danger: #f87171;
+    --success: #4ade80;
+
+    --radius: 12px;
+    --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  html { color-scheme: dark; }
+  body {
+    background: var(--background);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; }
+  svg { display: block; }
+  .num { font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+
+  /* ── Shell applicatif (Sidebar.tsx + Layout.tsx) ─────────────────── */
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0; width: 224px; z-index: 40;
+    background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+  }
+  .sb-head {
+    min-height: 56px; padding: 16px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .sb-logo {
+    width: 22px; height: 22px; border-radius: 5px; flex: 0 0 auto;
+    background: linear-gradient(135deg, #f0cf4f 0%, #c7a26b 45%, #a8840e 100%);
+    color: #17130a; font-weight: 800; font-size: 12px;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(42, 42, 42, 0.7);
+  }
+  .sb-name {
+    font-size: 18px; font-weight: 700; letter-spacing: -0.01em;
+    color: rgb(var(--accent-400)); line-height: 1;
+  }
+  .sb-nav { flex: 1; overflow-y: auto; padding: 12px 8px; }
+  .sb-group {
+    padding: 6px 10px; margin-top: 8px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: rgba(136, 136, 136, 0.62);
+  }
+  .sb-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 8px;
+    color: var(--muted); text-decoration: none;
+    font-size: 14px; font-weight: 500;
+    transition: background 0.15s, color 0.15s;
+  }
+  .sb-item:hover { background: var(--surface-hover); color: #fff; }
+  .sb-item.active { background: rgb(var(--accent-500) / 0.10); color: rgb(var(--accent-400)); }
+  .sb-item.active svg { stroke-width: 2.3; }
+  .sb-item svg { flex: 0 0 auto; }
+  .sb-foot { border-top: 1px solid var(--border); padding: 10px 8px; }
+  .sb-user {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; color: var(--muted); font-size: 13px;
+  }
+  .sb-avatar {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: #242424; border: 1px solid #363636;
+    display: flex; align-items: center; justify-content: center; color: #a8a8a8;
+  }
+
+  .main { margin-left: 224px; padding: 12px 32px 72px; min-height: 100vh; overflow-x: clip; }
+  .content { max-width: 68rem; margin: 0 auto; }
+
+  /* ── Barre supérieure ─────────────────────────────────────────────── */
+  .topbar { display: flex; align-items: center; gap: 10px; padding: 2px 0 14px; flex-wrap: wrap; }
+  .icon-btn {
+    width: 34px; height: 34px; flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 9px; border: 1px solid transparent; background: transparent;
+    color: var(--text-soft); transition: background 0.15s, color 0.15s;
+  }
+  .icon-btn:hover { background: var(--surface); color: #fff; }
+  .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--gold-line); }
+  .loan-title {
+    margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.012em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px;
+  }
+  .switcher { position: relative; display: inline-flex; align-items: center; }
+  .switcher select {
+    appearance: none; -webkit-appearance: none;
+    background: #141414; border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 30px 6px 12px; font-size: 13px; font-weight: 500;
+    color: var(--text-soft); cursor: pointer; max-width: 260px;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+  }
+  .switcher select:hover { border-color: #3a3a3a; background: var(--surface); color: #fff; }
+  .switcher select:focus-visible { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+  .switcher select option { background: var(--surface); color: #fff; }
+  .switcher svg { position: absolute; right: 10px; pointer-events: none; color: var(--muted); }
+  .topbar .spacer { flex: 1 1 auto; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 8px 12px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: #e5e5e5; font-size: 13px; font-weight: 500; white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .btn:hover { background: var(--surface-hover); border-color: #3a3a3a; color: #fff; }
+  .btn:focus-visible { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+  .btn-primary {
+    background: rgb(var(--accent-500)); border-color: transparent;
+    color: #15120a; font-weight: 600;
+  }
+  .btn-primary:hover { background: rgb(var(--accent-400)); border-color: transparent; color: #15120a; }
+
+  /* ── Onglets ──────────────────────────────────────────────────────── */
+  .tabs {
+    display: flex; gap: 2px; border-bottom: 1px solid var(--border);
+    margin-bottom: 16px; overflow-x: auto; scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    position: relative; display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 14px 12px; background: transparent; border: 0;
+    color: var(--muted); font-size: 14px; font-weight: 500;
+    border-radius: 8px 8px 0 0; white-space: nowrap;
+    transition: color 0.15s;
+  }
+  .tab:hover { color: #e5e5e5; }
+  .tab[aria-selected="true"] { color: rgb(var(--accent-400)); }
+  .tab[aria-selected="true"]::after {
+    content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px;
+    height: 2px; border-radius: 2px; background: var(--gold);
+  }
+  .tab:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--gold-line); }
+
+  .panel { animation: fadeUp 0.22s ease both; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ── Cartes (bg-surface rounded-xl border border-border) ──────────── */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  .card-pad { padding: 16px; }
+  .card-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 12px; margin-bottom: 14px;
+  }
+  .card-title { margin: 0; font-size: 14px; font-weight: 600; color: #e8e8e8; letter-spacing: -0.005em; }
+  .card-sub { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .eyebrow {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.07em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 500; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--gold-line); background: var(--gold-soft);
+    color: var(--gold); white-space: nowrap;
+  }
+
+  /* ── Aperçu · héro ────────────────────────────────────────────────── */
+  .hero {
+    position: relative; overflow: hidden; padding: 26px 28px; margin-bottom: 12px;
+    background:
+      radial-gradient(120% 170% at 100% 0%, rgba(199, 162, 107, 0.14) 0%, rgba(199, 162, 107, 0.035) 38%, transparent 64%),
+      var(--surface);
+  }
+  .hero-amount {
+    margin: 10px 0 4px; font-size: 48px; line-height: 1.04;
+    font-weight: 600; letter-spacing: -0.028em; color: var(--gold);
+    font-variant-numeric: tabular-nums;
+  }
+  .hero-sub { font-size: 13px; color: var(--muted); }
+  .hero-grid { display: flex; align-items: center; justify-content: space-between; gap: 28px; }
+  .hero-main { min-width: 0; }
+  .hero-sentence { margin: 20px 0 0; font-size: 15px; line-height: 1.5; color: var(--text-soft); max-width: 42rem; }
+  .hero-sentence strong { color: #fff; font-weight: 600; white-space: nowrap; }
+  .hero-ring-block { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-right: 8px; }
+  .ring { position: relative; width: 88px; height: 88px; }
+  .ring-svg { width: 88px; height: 88px; transform: rotate(-90deg); }
+  .ring-track { stroke: #2c2c2c; }
+  .ring-bar { stroke: var(--gold); stroke-linecap: round; transition: stroke-dashoffset 0.35s ease; }
+  .ring-label {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 600; color: var(--gold);
+    font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+  }
+  .hero-ring-cap { font-size: 11px; color: var(--muted); }
+
+  /* ── Aperçu · courbe d'amortissement ──────────────────────────────── */
+  .chart-card { padding: 16px 18px 8px; margin-bottom: 12px; }
+  .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+  .chart-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .chart-legend .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
+  .chart-wrap { position: relative; width: 100%; height: 264px; }
+  .chart-wrap svg { width: 100%; height: 100%; overflow: visible; touch-action: none; }
+  .chart-tooltip {
+    position: absolute; z-index: 5; pointer-events: none;
+    background: #242424; border: 1px solid #3a3a3a; border-radius: 10px;
+    padding: 9px 12px; min-width: 118px; white-space: nowrap;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    opacity: 0; transform: translate(-50%, -100%) translateY(-10px);
+    transition: opacity 0.12s ease;
+  }
+  .chart-tooltip.show { opacity: 1; }
+  .tt-year { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+  .tt-val { font-size: 16px; font-weight: 600; color: var(--gold); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tt-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+  /* ── Aperçu · barre des 5 statistiques ────────────────────────────── */
+  .stat-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: hidden; }
+  .stat-cell { padding: 18px 20px; min-width: 0; }
+  .stat-cell + .stat-cell { border-left: 1px solid var(--border); }
+  .stat-value {
+    margin-top: 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em;
+    color: #f5f5f5; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .stat-value.gold { color: var(--gold); }
+
+  /* ── Analyse ──────────────────────────────────────────────────────── */
+  .ana-top {
+    display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: 12px; margin-bottom: 12px;
+  }
+  .ana-mid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px; margin-bottom: 12px;
+  }
+  .repaid-note {
+    font-size: 12px; line-height: 1.45; color: var(--muted);
+    text-align: right; max-width: 210px;
+  }
+  .repaid-note strong { color: var(--gold); font-weight: 600; }
+
+  .monthly-body { display: flex; align-items: center; gap: 28px; }
+  .donut-wrap { position: relative; width: 188px; height: 188px; flex: 0 0 auto; }
+  .donut-wrap svg { width: 188px; height: 188px; }
+  .donut-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; pointer-events: none;
+  }
+  .donut-total {
+    font-size: 26px; font-weight: 600; letter-spacing: -0.02em;
+    color: #fff; font-variant-numeric: tabular-nums; line-height: 1.1;
+  }
+  .donut-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  .tick-rows { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+  .tick-row { min-width: 0; }
+  .tick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+  .tick-name { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-soft); }
+  .swatch { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
+  .tick-vals { display: inline-flex; align-items: baseline; gap: 10px; }
+  .tick-amount { font-size: 13px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+  .tick-share { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 38px; text-align: right; }
+  .ticks { display: grid; grid-template-columns: repeat(40, minmax(0, 1fr)); gap: 3px; }
+  .ticks span { height: 12px; border-radius: 2px; background: #2a2a2a; }
+
+  .kv-list { display: flex; flex-direction: column; }
+  .kv {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    padding: 10px 0; font-size: 13.5px; border-bottom: 1px solid rgba(42, 42, 42, 0.75);
+  }
+  .kv:first-child { padding-top: 2px; }
+  .kv:last-child { border-bottom: 0; padding-bottom: 2px; }
+  .kv > span:first-child { color: var(--muted); }
+  .kv > span:last-child { color: #f0f0f0; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  .ech-progress { margin-top: 14px; padding-top: 6px; }
+  .ech-bar { height: 5px; border-radius: 99px; background: #2a2a2a; overflow: hidden; }
+  .ech-bar-fill {
+    height: 100%; width: 0%; border-radius: 99px;
+    background: linear-gradient(90deg, #a8840e 0%, var(--gold) 100%);
+    transition: width 0.3s ease;
+  }
+  .ech-progress-label { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+
+  .big-value {
+    font-size: 26px; font-weight: 600; letter-spacing: -0.018em;
+    line-height: 1.15; color: #f7f7f7; font-variant-numeric: tabular-nums;
+  }
+  .big-value.gold { color: var(--gold); }
+  .card-caption { margin: 5px 0 12px; font-size: 12px; color: var(--muted); }
+
+  /* ── Actifs liés ──────────────────────────────────────────────────── */
+  .asset { display: flex; align-items: center; justify-content: space-between; gap: 22px; flex-wrap: wrap; }
+  .asset-id { display: flex; align-items: center; gap: 12px; min-width: 220px; }
+  .asset-icon {
+    width: 40px; height: 40px; border-radius: 10px; flex: 0 0 auto;
+    background: var(--gold-soft); border: 1px solid var(--gold-line);
+    display: flex; align-items: center; justify-content: center; color: var(--gold);
+  }
+  .asset-name { font-size: 14px; font-weight: 600; color: #f0f0f0; }
+  .asset-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .asset-stats {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px; flex: 1 1 auto; min-width: 400px;
+  }
+  .asset-val {
+    margin-top: 5px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em;
+    color: #f5f5f5; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .asset-val.gold { color: var(--gold); }
+  .asset-val.neg { color: var(--danger); }
+  .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 14px 12px 8px; }
+  .empty-icon {
+    width: 40px; height: 40px; border-radius: 10px; margin-bottom: 6px;
+    background: #202020; border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  .empty-title { font-size: 14px; font-weight: 600; color: var(--text-soft); }
+  .empty-sub { font-size: 12px; color: var(--muted); max-width: 340px; line-height: 1.5; }
+
+  /* ── Paramètres ───────────────────────────────────────────────────── */
+  .params-layout {
+    display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
+    gap: 12px; align-items: start;
+  }
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; }
+  .field { min-width: 0; }
+  .field label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .input-wrap { position: relative; }
+  .input-wrap input {
+    width: 100%; height: 40px; padding: 0 12px;
+    background: #121212; border: 1px solid var(--border); border-radius: 9px;
+    color: #fff; font-size: 14px; font-variant-numeric: tabular-nums;
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    color-scheme: dark;
+  }
+  .input-wrap input:hover { border-color: #3a3a3a; }
+  .input-wrap input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); background: #151515; }
+  .input-wrap.has-suffix input { padding-right: 30px; }
+  .input-suffix {
+    position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+    pointer-events: none; font-size: 13px; color: var(--muted);
+  }
+  .input-wrap input.invalid { border-color: #b91c1c; box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12); }
+  .input-wrap input[type="date"] { padding-right: 8px; }
+  .field-static {
+    height: 40px; display: flex; align-items: center; padding: 0 12px;
+    border-radius: 9px; border: 1px dashed #313131; background: rgba(15, 15, 15, 0.5);
+    color: #cfcfcf; font-size: 13.5px; font-variant-numeric: tabular-nums;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .form-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-top: 18px; padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .form-hint { font-size: 12px; color: var(--muted); }
+
+  .dropzone {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 4px; padding: 28px 20px;
+    border: 1.5px dashed #383838; border-radius: 12px;
+    background: rgba(15, 15, 15, 0.45); cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone:hover, .dropzone:focus-visible { border-color: rgba(199, 162, 107, 0.55); background: rgba(199, 162, 107, 0.04); outline: none; }
+  .dropzone.drag { border-color: var(--gold); background: rgba(199, 162, 107, 0.09); }
+  .dz-icon {
+    width: 44px; height: 44px; border-radius: 12px; margin-bottom: 8px;
+    background: var(--gold-soft); border: 1px solid var(--gold-line);
+    display: flex; align-items: center; justify-content: center; color: var(--gold);
+  }
+  .dz-title { font-size: 14px; font-weight: 600; color: #f0f0f0; }
+  .dz-sub { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+  .dz-status {
+    margin-top: 14px; display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; color: #9dd6a5; background: rgba(74, 222, 128, 0.08);
+    border: 1px solid rgba(74, 222, 128, 0.24); padding: 4px 10px; border-radius: 999px;
+    max-width: 100%;
+  }
+  .dz-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dz-foot { margin-top: 12px; font-size: 11.5px; color: var(--muted); text-align: center; }
+
+  /* ── Toast ────────────────────────────────────────────────────────── */
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; z-index: 100;
+    display: flex; align-items: center; gap: 8px;
+    max-width: calc(100vw - 32px); padding: 10px 16px;
+    background: #242424; border: 1px solid #3a3a3a; border-radius: 10px;
+    color: #f0f0f0; font-size: 13px;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+    opacity: 0; pointer-events: none; transform: translate(-50%, 16px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast svg { flex: 0 0 auto; color: var(--gold); }
+
+  /* ── Navigation basse mobile (BottomNav.tsx) ──────────────────────── */
+  .bottomnav {
+    display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  .bottomnav-inner { display: flex; justify-content: space-around; max-width: 32rem; margin: 0 auto; }
+  .bn-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; min-height: 56px; flex: 1;
+    font-size: 11px; color: var(--muted); text-decoration: none;
+  }
+  .bn-item.active { color: rgb(var(--accent-400)); }
+
+  /* ── Responsive ───────────────────────────────────────────────────── */
+  @media (max-width: 1100px) {
+    .ana-mid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ana-mid > :last-child { grid-column: 1 / -1; }
+  }
+  @media (max-width: 1024px) {
+    .ana-top { grid-template-columns: minmax(0, 1fr); }
+    .params-layout { grid-template-columns: minmax(0, 1fr); }
+    .stat-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .stat-cell + .stat-cell { border-left: 0; }
+    .stat-cell:nth-child(3n + 2), .stat-cell:nth-child(3n + 3) { border-left: 1px solid var(--border); }
+    .stat-cell:nth-child(n + 4) { border-top: 1px solid var(--border); }
+  }
+  @media (max-width: 900px) {
+    .asset-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; gap: 16px; }
+  }
+  @media (max-width: 767px) {
+    .sidebar { display: none; }
+    .main { margin-left: 0; padding: 10px 16px 88px; }
+    .bottomnav { display: block; }
+    .hero { padding: 20px 18px; }
+    .hero-grid { align-items: flex-start; gap: 12px; }
+    .hero-amount { font-size: 36px; }
+    .hero-sentence { font-size: 14px; margin-top: 16px; }
+    .ring, .ring-svg { width: 64px; height: 64px; }
+    .ring-label { font-size: 10.5px; }
+    .hero-ring-block { padding-right: 0; gap: 6px; }
+    .loan-title { max-width: 190px; font-size: 18px; }
+    .switcher select { max-width: 190px; }
+    .switcher { order: 5; }
+    .monthly-body { flex-direction: column; align-items: stretch; gap: 22px; }
+    .donut-wrap { align-self: center; }
+    .ana-mid { grid-template-columns: minmax(0, 1fr); }
+    .ana-mid > :last-child { grid-column: auto; }
+    .stat-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat-cell { padding: 14px 16px; }
+    .stat-cell + .stat-cell { border-left: 0; }
+    .stat-cell:nth-child(2n) { border-left: 1px solid var(--border); }
+    .stat-cell:nth-child(n + 3) { border-top: 1px solid var(--border); }
+    .form-grid { grid-template-columns: minmax(0, 1fr); }
+    .repaid-note { max-width: 160px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── Barre latérale (Sidebar.tsx) ─────────────────────────────── -->
+  <aside class="sidebar" aria-label="Navigation Konto">
+    <div class="sb-head">
+      <span class="sb-logo" aria-hidden="true">K</span>
+      <span class="sb-name">Konto</span>
+    </div>
+    <nav class="sb-nav">
+      <div class="sb-group">Patrimoine</div>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Synthèse</a>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>Comptes</a>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h1M14 8h1M9 12h1M14 12h1M9 16h1M14 16h1"/></svg>Entreprise</a>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>Actifs</a>
+      <a class="sb-item active" href="#" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>Emprunts</a>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 8h4a2 2 0 0 1 0 4h-4zM9.5 12h4.5a2 2 0 0 1 0 4H9.5zM11 6v2M11 16v2M13 6v2M13 16v2"/></svg>Crypto</a>
+
+      <div class="sb-group">Transactions</div>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>Transactions</a>
+
+      <div class="sb-group">Analyse</div>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-6M13 17V7M18 17v-9"/></svg>Budget</a>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>Bilan</a>
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Fiscalité</a>
+    </nav>
+    <div class="sb-foot">
+      <a class="sb-item" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="18" r="2"/></svg>Paramètres</a>
+      <div class="sb-user">
+        <span class="sb-avatar" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+        <span>Compte démo</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Contenu principal ────────────────────────────────────────── -->
+  <main class="main">
+    <div class="content">
+
+      <!-- Barre supérieure -->
+      <header class="topbar">
+        <button type="button" class="icon-btn" id="btn-back" title="Retour aux emprunts (/loans)" aria-label="Retour aux emprunts">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h1 class="loan-title" id="loan-title">Prêt Tout Habitat — T2</h1>
+        <div class="switcher">
+          <select id="loan-switcher" aria-label="Changer d'emprunt"></select>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="btn-import">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+          Import PDF
+        </button>
+      </header>
+
+      <!-- Onglets principaux -->
+      <nav class="tabs" role="tablist" aria-label="Sections du prêt">
+        <button type="button" class="tab" role="tab" id="tab-apercu" data-tab="apercu" aria-controls="panel-apercu" aria-selected="true" tabindex="0">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          Aperçu
+        </button>
+        <button type="button" class="tab" role="tab" id="tab-analyse" data-tab="analyse" aria-controls="panel-analyse" aria-selected="false" tabindex="-1">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+          Analyse
+        </button>
+        <button type="button" class="tab" role="tab" id="tab-parametres" data-tab="parametres" aria-controls="panel-parametres" aria-selected="false" tabindex="-1">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="18" r="2"/></svg>
+          Paramètres
+        </button>
+      </nav>
+
+      <!-- ── ONGLET APERÇU ─────────────────────────────────────────── -->
+      <section class="panel" id="panel-apercu" role="tabpanel" aria-labelledby="tab-apercu">
+        <div class="card hero">
+          <div class="hero-grid">
+            <div class="hero-main">
+              <div class="eyebrow">Capital restant dû</div>
+              <div class="hero-amount num" id="hero-remaining">133 576&nbsp;€</div>
+              <div class="hero-sub" id="hero-sub">sur 198 806&nbsp;€ empruntés</div>
+              <p class="hero-sentence" id="hero-sentence">Vous avez remboursé <strong>32,8&nbsp;%</strong> de votre prêt qui se termine en <strong>novembre 2046</strong></p>
+            </div>
+            <div class="hero-ring-block">
+              <div class="ring" aria-hidden="true">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-track" cx="32" cy="32" r="26" fill="none" stroke-width="6"/>
+                  <circle class="ring-bar" id="hero-ring-bar" cx="32" cy="32" r="26" fill="none" stroke-width="6" stroke-dasharray="163.36" stroke-dashoffset="109.75"/>
+                </svg>
+                <span class="ring-label" id="hero-ring-text">32,8&nbsp;%</span>
+              </div>
+              <span class="hero-ring-cap">remboursé</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="chart-head">
+            <h2 class="card-title">Évolution du capital restant dû</h2>
+            <span class="chart-legend"><span class="dot" aria-hidden="true"></span>Projection annuelle</span>
+          </div>
+          <div class="chart-wrap" id="chart-wrap">
+            <svg id="chart-svg" width="900" height="264" viewBox="0 0 900 264" role="img" aria-label="Courbe d'amortissement du prêt, capital restant dû par année"></svg>
+            <div class="chart-tooltip" id="chart-tooltip" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="card stat-bar" aria-label="Indicateurs clés du prêt">
+          <div class="stat-cell">
+            <div class="eyebrow">Taux d'intérêt</div>
+            <div class="stat-value" id="stat-rate">1,35&nbsp;%</div>
+          </div>
+          <div class="stat-cell">
+            <div class="eyebrow">Mensualité</div>
+            <div class="stat-value" id="stat-monthly">673&nbsp;€</div>
+          </div>
+          <div class="stat-cell">
+            <div class="eyebrow">Coût total</div>
+            <div class="stat-value" id="stat-cost">261 347&nbsp;€</div>
+          </div>
+          <div class="stat-cell">
+            <div class="eyebrow">Remboursé</div>
+            <div class="stat-value" id="stat-repaid">32,8&nbsp;%</div>
+          </div>
+          <div class="stat-cell">
+            <div class="eyebrow">Capital restant dû</div>
+            <div class="stat-value gold" id="stat-remaining">133 576&nbsp;€</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── ONGLET ANALYSE ────────────────────────────────────────── -->
+      <section class="panel" id="panel-analyse" role="tabpanel" aria-labelledby="tab-analyse" hidden>
+
+        <div class="ana-top">
+          <div class="card card-pad">
+            <div class="card-head">
+              <h2 class="card-title">Mensualité</h2>
+              <div class="repaid-note" id="ana-repaid-note">Vous avez remboursé <strong>32,8&nbsp;%</strong> de votre prêt</div>
+            </div>
+            <div class="monthly-body">
+              <div class="donut-wrap">
+                <svg id="donut-svg" viewBox="0 0 200 200" role="img" aria-label="Répartition de la mensualité entre capital, intérêts et assurance"></svg>
+                <div class="donut-center">
+                  <div class="donut-total" id="donut-total">673&nbsp;€</div>
+                  <div class="donut-sub">par mois</div>
+                </div>
+              </div>
+              <div class="tick-rows">
+                <div class="tick-row" data-key="capital">
+                  <div class="tick-head">
+                    <span class="tick-name"><span class="swatch" style="background:#c7a26b" aria-hidden="true"></span>Capital</span>
+                    <span class="tick-vals"><span class="tick-amount">485&nbsp;€</span><span class="tick-share">72&nbsp;%</span></span>
+                  </div>
+                  <div class="ticks" aria-hidden="true"></div>
+                </div>
+                <div class="tick-row" data-key="interest">
+                  <div class="tick-head">
+                    <span class="tick-name"><span class="swatch" style="background:#e8be24" aria-hidden="true"></span>Intérêts</span>
+                    <span class="tick-vals"><span class="tick-amount">150&nbsp;€</span><span class="tick-share">22&nbsp;%</span></span>
+                  </div>
+                  <div class="ticks" aria-hidden="true"></div>
+                </div>
+                <div class="tick-row" data-key="insurance">
+                  <div class="tick-head">
+                    <span class="tick-name"><span class="swatch" style="background:#6b7280" aria-hidden="true"></span>Assurance</span>
+                    <span class="tick-vals"><span class="tick-amount">38&nbsp;€</span><span class="tick-share">6&nbsp;%</span></span>
+                  </div>
+                  <div class="ticks" aria-hidden="true"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="card-head">
+              <h2 class="card-title">Échéances passées</h2>
+            </div>
+            <div class="kv-list">
+              <div class="kv"><span>Mensualités payées</span><span id="ech-paid">146</span></div>
+              <div class="kv"><span>Mensualités restantes</span><span id="ech-left">239</span></div>
+              <div class="kv"><span>Dernière échéance</span><span id="ech-last">décembre 2026</span></div>
+              <div class="kv"><span>Durée totale</span><span id="ech-duration">32 ans 1 mois</span></div>
+            </div>
+            <div class="ech-progress">
+              <div class="ech-bar"><div class="ech-bar-fill" id="ech-progress-fill"></div></div>
+              <div class="ech-progress-label">
+                <span id="ech-progress-text">146 échéances sur 385</span>
+                <span id="ech-progress-pct">38&nbsp;%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ana-mid">
+          <div class="card card-pad">
+            <div class="card-head" style="margin-bottom: 10px;">
+              <h2 class="card-title">Coût total du prêt</h2>
+            </div>
+            <div class="big-value" id="cost-total">261 347&nbsp;€</div>
+            <div class="card-caption">sur toute la durée du prêt</div>
+            <div class="kv-list">
+              <div class="kv"><span>Capital</span><span id="cost-capital">198 806&nbsp;€</span></div>
+              <div class="kv"><span>Intérêts</span><span id="cost-interest">46 411&nbsp;€</span></div>
+              <div class="kv"><span>Assurance</span><span id="cost-insurance">14 630&nbsp;€</span></div>
+              <div class="kv"><span>Frais</span><span id="cost-fees">1 500&nbsp;€</span></div>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="card-head" style="margin-bottom: 10px;">
+              <h2 class="card-title">Total remboursé</h2>
+            </div>
+            <div class="big-value" id="repaid-total">98 258&nbsp;€</div>
+            <div class="card-caption" id="repaid-caption">146 mensualités payées</div>
+            <div class="kv-list">
+              <div class="kv"><span>Capital</span><span id="repaid-capital">65 230&nbsp;€</span></div>
+              <div class="kv"><span>Intérêts</span><span id="repaid-interest">27 480&nbsp;€</span></div>
+              <div class="kv"><span>Assurance</span><span id="repaid-insurance">5 548&nbsp;€</span></div>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="card-head" style="margin-bottom: 10px;">
+              <h2 class="card-title">Capital restant dû</h2>
+            </div>
+            <div class="big-value gold" id="rem-total">161 589&nbsp;€</div>
+            <div class="card-caption" id="rem-caption">Reste à rembourser · 239 mensualités restantes</div>
+            <div class="kv-list">
+              <div class="kv"><span>Encours restant dû</span><span id="rem-principal">133 576&nbsp;€</span></div>
+              <div class="kv"><span>Encours restant dû (%)</span><span id="rem-pct">67,2&nbsp;%</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-pad">
+          <div class="card-head" style="margin-bottom: 12px;">
+            <h2 class="card-title">Actifs liés</h2>
+            <span class="chip" id="assets-tag">Location longue durée</span>
+          </div>
+          <div id="assets-body"></div>
+        </div>
+      </section>
+
+      <!-- ── ONGLET PARAMÈTRES ─────────────────────────────────────── -->
+      <section class="panel" id="panel-parametres" role="tabpanel" aria-labelledby="tab-parametres" hidden>
+        <div class="params-layout">
+          <div class="card card-pad">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Informations du prêt</h2>
+                <div class="card-sub">Modifiez un champ : l'Aperçu et l'Analyse se mettent à jour instantanément.</div>
+              </div>
+            </div>
+            <form class="form-grid" id="loan-form" autocomplete="off" novalidate>
+              <div class="field">
+                <label for="f-principal">Montant emprunté</label>
+                <div class="input-wrap has-suffix">
+                  <input id="f-principal" name="principal" type="number" min="0" step="100" inputmode="decimal" value="198806">
+                  <span class="input-suffix" aria-hidden="true">€</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-rate">Taux d'intérêt</label>
+                <div class="input-wrap has-suffix">
+                  <input id="f-rate" name="rate" type="number" min="0" max="20" step="0.01" inputmode="decimal" value="1.35">
+                  <span class="input-suffix" aria-hidden="true">%</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-monthly">Mensualité</label>
+                <div class="input-wrap has-suffix">
+                  <input id="f-monthly" name="payment" type="number" min="0" step="1" inputmode="decimal" value="673">
+                  <span class="input-suffix" aria-hidden="true">€</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-insurance">Assurance mensuelle</label>
+                <div class="input-wrap has-suffix">
+                  <input id="f-insurance" name="insurance" type="number" min="0" step="1" inputmode="decimal" value="38">
+                  <span class="input-suffix" aria-hidden="true">€</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-start">Date de début</label>
+                <div class="input-wrap">
+                  <input id="f-start" name="start" type="date" value="2014-10-02">
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-end">Date de fin</label>
+                <div class="input-wrap">
+                  <input id="f-end" name="end" type="date" value="2046-11-02">
+                </div>
+              </div>
+              <div class="field">
+                <label>Durée</label>
+                <div class="field-static" id="f-duration">32 ans 1 mois (385 mois)</div>
+              </div>
+            </form>
+            <div class="form-foot">
+              <span class="form-hint">Simulation locale — aucune donnée n'est envoyée.</span>
+              <button type="button" class="btn" id="btn-reset">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                Réinitialiser ce prêt
+              </button>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Offre de prêt (PDF)</h2>
+                <div class="card-sub">Importez votre tableau d'amortissement pour compléter les informations du prêt.</div>
+              </div>
+            </div>
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Importer une offre de prêt au format PDF">
+              <div class="dz-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+              </div>
+              <div class="dz-title">Glissez-déposez votre PDF ici</div>
+              <div class="dz-sub">ou cliquez pour parcourir vos fichiers · PDF uniquement</div>
+              <button type="button" class="btn btn-primary" id="btn-pdf-choose">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                Choisir un PDF
+              </button>
+              <div class="dz-status" id="dropzone-status" hidden></div>
+            </div>
+            <div class="dz-foot">L'import PDF est simulé dans cette maquette.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Navigation basse mobile -->
+  <nav class="bottomnav" aria-label="Navigation mobile">
+    <div class="bottomnav-inner">
+      <a class="bn-item" href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Synthèse</span></a>
+      <a class="bn-item" href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg><span>Comptes</span></a>
+      <a class="bn-item" href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg><span>Transactions</span></a>
+      <a class="bn-item active" href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Plus</span></a>
+    </div>
+  </nav>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="pdf-input" accept="application/pdf,.pdf" hidden>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ──────────────────────────────────────────────────────────────────
+     Données d'exemple — profiles fictifs, noms génériques.
+     Aucune donnée personnelle, aucune adresse, aucun numéro de compte.
+     ────────────────────────────────────────────────────────────────── */
+  var MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  var TODAY = new Date(2026, 11, 28); // date de référence de la maquette
+
+  var DEFAULT_LOANS = [
+    {
+      id: 't2',
+      name: 'Prêt Tout Habitat — T2',
+      principal: 198806,
+      rate: 1.35,
+      payment: 673,      // mensualité totale, assurance comprise
+      insurance: 38,     // assurance mensuelle
+      start: '2014-10-02',
+      end: '2046-11-02',
+      fees: 1500,        // frais de dossier / garantie
+      asset: {
+        name: 'Appartement T2',
+        usage: 'Location longue durée',
+        surface: 42,
+        acquired: 2014,
+        value: 285000,
+        rent: 1150,
+        costs: 180
+      }
+    },
+    {
+      id: 'maison',
+      name: 'Prêt Immobilier — Maison',
+      principal: 285000,
+      rate: 2.10,
+      payment: 1278,
+      insurance: 55,
+      start: '2019-06-02',
+      end: '2044-06-02',
+      fees: 2800,
+      asset: {
+        name: 'Maison familiale',
+        usage: 'Résidence principale',
+        surface: 96,
+        acquired: 2019,
+        value: 340000,
+        rent: 0,
+        costs: 210
+      }
+    },
+    {
+      id: 'travaux',
+      name: 'Prêt Travaux — Rénovation',
+      principal: 35000,
+      rate: 3.20,
+      payment: 349,
+      insurance: 8,
+      start: '2022-03-02',
+      end: '2032-03-02',
+      fees: 600,
+      asset: null
+    }
+  ];
+
+  var COLORS = { capital: '#c7a26b', interest: '#e8be24', insurance: '#6b7280' };
+
+  /* ── Formatage français ───────────────────────────────────────────── */
+  var NF0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+  var NF1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  var NF2 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
+  var NBSP = '\u00a0';
+
+  function eur(v) {
+    return Number.isFinite(v) ? NF0.format(Math.round(v)) + NBSP + '€' : '—';
+  }
+  function eurSigned(v) {
+    if (!Number.isFinite(v)) return '—';
+    var sign = v < -0.5 ? '−' : '';
+    return sign + eur(Math.abs(v));
+  }
+  function pct1(v) {
+    return Number.isFinite(v) ? NF1.format(v) + NBSP + '%' : '—';
+  }
+  function pctInt(v) {
+    return Number.isFinite(v) ? Math.round(v) + NBSP + '%' : '—';
+  }
+  function rateFmt(v) {
+    return Number.isFinite(v) ? NF2.format(v) + NBSP + '%' : '—';
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+  }
+
+  /* ── Dates & durées ───────────────────────────────────────────────── */
+  function parseISO(iso) {
+    if (typeof iso !== 'string') return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (!m) return null;
+    var d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function fullMonthsBetween(a, b) {
+    var m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+    if (b.getDate() < a.getDate()) m -= 1;
+    return m;
+  }
+  function addMonths(date, n) {
+    var d = new Date(date.getFullYear(), date.getMonth() + n, 1);
+    var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(date.getDate(), last));
+    return d;
+  }
+  function monthYearFR(d) {
+    return MONTHS_FR[d.getMonth()] + ' ' + d.getFullYear();
+  }
+  function formatDuration(months) {
+    var y = Math.floor(months / 12);
+    var m = months % 12;
+    var parts = [];
+    if (y > 0) parts.push(y + ' an' + (y > 1 ? 's' : ''));
+    if (m > 0) parts.push(m + ' mois');
+    return parts.length ? parts.join(' ') : '0 mois';
+  }
+
+  /* ── Calculs du prêt (tableau d'amortissement mensuel) ────────────── */
+  function computeLoan(loan) {
+    var P = Math.max(0, Number(loan.principal) || 0);
+    var rate = Math.max(0, Number(loan.rate) || 0);
+    var payment = Math.max(0, Number(loan.payment) || 0);
+    var ins = Math.max(0, Number(loan.insurance) || 0);
+    var fees = Math.max(0, Number(loan.fees) || 0);
+    var start = parseISO(loan.start) || TODAY;
+    var end = parseISO(loan.end);
+    if (!end || end <= start) end = addMonths(start, 12);
+    var N = fullMonthsBetween(start, end);
+    if (N < 1) N = 1;
+    if (N > 600) N = 600; // MAX_TERM_MONTHS (loanDuration.ts)
+    var r = rate / 100 / 12;
+
+    var balances = new Array(N + 1);
+    var cumInterest = new Array(N + 1);
+    var bal = P;
+    var ci = 0;
+    balances[0] = bal;
+    cumInterest[0] = 0;
+    for (var t = 1; t <= N; t++) {
+      var interest = bal * r;
+      // Dernière échéance : solde le capital restant (mensualité arrondie à l'euro).
+      var capPart = t === N ? bal : Math.max(0, payment - ins - interest);
+      if (capPart > bal) capPart = bal;
+      bal = Math.max(0, bal - capPart);
+      ci += interest;
+      balances[t] = bal;
+      cumInterest[t] = ci;
+    }
+
+    var paid = Math.min(Math.max(fullMonthsBetween(start, TODAY), 0), N);
+    var left = N - paid;
+    var remaining = balances[paid];
+    var totalInterest = cumInterest[N];
+    var totalInsurance = ins * N;
+    var totalCost = P + totalInterest + totalInsurance + fees;
+
+    var repaidCapital = P - remaining;
+    var repaidInterest = cumInterest[paid];
+    var repaidInsurance = ins * paid;
+    var repaidTotal = repaidCapital + repaidInterest + repaidInsurance;
+
+    var remainingToRepay = remaining + (totalInterest - repaidInterest) + ins * left;
+    var remainingPct = P > 0 ? (remaining / P) * 100 : 0;
+    var repaidPct = P > 0 ? Math.max(0, Math.min(100, ((P - remaining) / P) * 100)) : 0;
+
+    var mInterest = 0, mInsurance = 0, mCapital = 0;
+    if (paid < N && remaining > 0) {
+      mInterest = remaining * r;
+      mInsurance = ins;
+      mCapital = Math.max(0, Math.min(remaining, payment - ins - mInterest));
+    }
+    var mTotal = mCapital + mInterest + mInsurance;
+
+    // Projection annuelle : 2027 → année de fin (valeur au 31 décembre de chaque année)
+    var endYear = end.getFullYear();
+    var firstYear = Math.min(Math.max(2027, start.getFullYear() + 1), endYear);
+    if (endYear < 2027) firstYear = Math.max(start.getFullYear() + 1, endYear - 5);
+    var timeline = [];
+    for (var y = firstYear; y <= endYear; y++) {
+      var k = Math.min(N, Math.max(0, fullMonthsBetween(start, new Date(y, 11, 31))));
+      timeline.push({ year: y, value: balances[k] });
+    }
+    if (timeline.length < 2) {
+      timeline = [
+        { year: start.getFullYear(), value: P },
+        { year: endYear, value: balances[N] }
+      ];
+    }
+
+    return {
+      principal: P, rate: rate, payment: payment, insurance: ins, fees: fees,
+      start: start, end: end, effectiveEnd: addMonths(start, N),
+      N: N, paid: paid, left: left, lastPaidDate: paid > 0 ? addMonths(start, paid) : null,
+      remaining: remaining, remainingPct: remainingPct, repaidPct: repaidPct,
+      totalInterest: totalInterest, totalInsurance: totalInsurance, totalCost: totalCost,
+      repaidCapital: repaidCapital, repaidInterest: repaidInterest, repaidInsurance: repaidInsurance, repaidTotal: repaidTotal,
+      remainingToRepay: remainingToRepay,
+      monthlyCapital: mCapital, monthlyInterest: mInterest, monthlyInsurance: mInsurance, monthlyTotal: mTotal,
+      timeline: timeline
+    };
+  }
+
+  /* ── État & clones ────────────────────────────────────────────────── */
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  var loans = clone(DEFAULT_LOANS);
+  var state = { loanIndex: 0, tab: 'apercu' };
+
+  function $(id) { return document.getElementById(id); }
+  function currentLoan() { return loans[state.loanIndex]; }
+
+  /* ── Courbe d'amortissement (SVG) ─────────────────────────────────── */
+  var chartState = null;
+  var chartWrap = $('chart-wrap');
+  var chartSvg = $('chart-svg');
+  var chartTip = $('chart-tooltip');
+
+  function formatK(v) {
+    if (v === 0) return '0';
+    if (v >= 1000) {
+      var k = v / 1000;
+      return (Number.isInteger(k) ? NF0.format(k) : NF1.format(k)) + NBSP + 'k€';
+    }
+    return NF0.format(v) + NBSP + '€';
+  }
+  function niceStep(raw) {
+    if (!(raw > 0)) return 1;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var norm = raw / mag;
+    var n;
+    if (norm <= 1) n = 1;
+    else if (norm <= 1.5) n = 1.5;
+    else if (norm <= 2) n = 2;
+    else if (norm <= 2.5) n = 2.5;
+    else if (norm <= 3) n = 3;
+    else if (norm <= 4) n = 4;
+    else if (norm <= 5) n = 5;
+    else if (norm <= 6) n = 6;
+    else if (norm <= 8) n = 8;
+    else n = 10;
+    return n * mag;
+  }
+  // Courbe monotone cubique (Fritsch–Carlson) : lisse, sans dépassement.
+  function monotonePath(pts) {
+    var n = pts.length;
+    if (n === 0) return '';
+    if (n === 1) return 'M' + pts[0].x + ',' + pts[0].y;
+    if (n === 2) return 'M' + pts[0].x + ',' + pts[0].y + ' L' + pts[1].x + ',' + pts[1].y;
+    var i;
+    var dx = [], dy = [], m = [];
+    for (i = 0; i < n - 1; i++) {
+      dx[i] = pts[i + 1].x - pts[i].x;
+      dy[i] = pts[i + 1].y - pts[i].y;
+      m[i] = dy[i] / dx[i];
+    }
+    var t = new Array(n);
+    t[0] = m[0];
+    t[n - 1] = m[n - 2];
+    for (i = 1; i < n - 1; i++) {
+      if (m[i - 1] * m[i] <= 0) {
+        t[i] = 0;
+      } else {
+        var w1 = 2 * dx[i] + dx[i - 1];
+        var w2 = dx[i] + 2 * dx[i - 1];
+        t[i] = (w1 + w2) / (w1 / m[i - 1] + w2 / m[i]);
+      }
+    }
+    for (i = 0; i < n - 1; i++) {
+      if (m[i] === 0) {
+        t[i] = 0;
+        t[i + 1] = 0;
+      } else {
+        var a = t[i] / m[i];
+        var b = t[i + 1] / m[i];
+        var s = a * a + b * b;
+        if (s > 9) {
+          var tau = 3 / Math.sqrt(s);
+          t[i] = tau * a * m[i];
+          t[i + 1] = tau * b * m[i];
+        }
+      }
+    }
+    var d = 'M' + pts[0].x + ',' + pts[0].y;
+    for (i = 0; i < n - 1; i++) {
+      var h = dx[i] / 3;
+      d += ' C' + (pts[i].x + h) + ',' + (pts[i].y + t[i] * h) +
+           ' ' + (pts[i + 1].x - h) + ',' + (pts[i + 1].y - t[i + 1] * h) +
+           ' ' + pts[i + 1].x + ',' + pts[i + 1].y;
+    }
+    return d;
+  }
+
+  function drawChart(comp) {
+    if (!chartWrap || !chartSvg) return;
+    var W = Math.max(320, Math.floor(chartWrap.clientWidth || 900));
+    var H = 264;
+    var L = 58, R = 16, T = 16, B = 30;
+    var plotW = W - L - R;
+    var plotH = H - T - B;
+    var data = comp.timeline;
+    var n = data.length;
+    var i;
+    var maxVal = 1;
+    for (i = 0; i < n; i++) if (data[i].value > maxVal) maxVal = data[i].value;
+    var step = niceStep(maxVal / 4);
+    var divisions = Math.max(1, Math.ceil(maxVal / step));
+    var yMax = step * divisions;
+    var baseY = T + plotH;
+
+    var pts = data.map(function (p, idx) {
+      return {
+        x: L + (n === 1 ? plotW / 2 : (idx / (n - 1)) * plotW),
+        y: T + plotH * (1 - p.value / yMax),
+        year: p.year,
+        value: p.value
+      };
+    });
+    var line = monotonePath(pts);
+    var area = line + ' L' + pts[n - 1].x + ',' + baseY + ' L' + pts[0].x + ',' + baseY + ' Z';
+
+    var html = '<defs>' +
+      '<linearGradient id="loanAreaGrad" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="5%" stop-color="#6f5530" stop-opacity="0.7"/>' +
+        '<stop offset="95%" stop-color="#1b1a17" stop-opacity="0.2"/>' +
+      '</linearGradient>' +
+    '</defs>';
+
+    // Grille + labels Y
+    for (i = 0; i <= divisions; i++) {
+      var v = step * i;
+      var gy = T + plotH * (1 - v / yMax);
+      html += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) + '" stroke="#232323" stroke-width="1"/>';
+      html += '<text x="' + (L - 10) + '" y="' + (gy + 4).toFixed(1) + '" text-anchor="end" fill="#8d9099" font-size="11" font-family="inherit">' + formatK(v) + '</text>';
+    }
+    // Labels X (années)
+    var idxs = [];
+    for (i = 0; i <= 5; i++) {
+      var idx = Math.round((i * (n - 1)) / 5);
+      if (idxs.indexOf(idx) === -1) idxs.push(idx);
+    }
+    idxs.forEach(function (ix) {
+      var anchor = ix === 0 ? 'start' : (ix === n - 1 ? 'end' : 'middle');
+      html += '<text x="' + pts[ix].x.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '" fill="#8d9099" font-size="11" font-family="inherit">' + pts[ix].year + '</text>';
+    });
+
+    html += '<path d="' + area + '" fill="url(#loanAreaGrad)"/>';
+    html += '<path d="' + line + '" fill="none" stroke="#c7a26b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+    html += '<line id="chart-guide" x1="0" y1="' + T + '" x2="0" y2="' + baseY + '" stroke="rgba(199,162,107,0.5)" stroke-width="1" stroke-dasharray="3 4" opacity="0"/>';
+    html += '<circle id="chart-dot" cx="0" cy="0" r="5" fill="#0f0f0f" stroke="#c7a26b" stroke-width="2.5" opacity="0"/>';
+    html += '<rect id="chart-hit" x="' + L + '" y="' + T + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" style="cursor:crosshair"/>';
+
+    chartSvg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    chartSvg.setAttribute('width', W);
+    chartSvg.setAttribute('height', H);
+    chartSvg.innerHTML = html;
+
+    var repay = comp.repaidPct;
+    chartSvg.setAttribute('aria-label',
+      "Courbe d'amortissement : capital restant dû de " + eur(comp.remaining) + ' à 0 €, sur ' +
+      data[0].year + '–' + data[n - 1].year + " (" + pct1(repay) + ' remboursé)');
+
+    chartState = { pts: pts, W: W, H: H, T: T, plotH: plotH, L: L, R: R };
+    onChartLeave();
+  }
+
+  function onChartMove(e) {
+    if (!chartState) return;
+    var rect = chartSvg.getBoundingClientRect();
+    if (!rect.width) return;
+    var x = ((e.clientX - rect.left) / rect.width) * chartState.W;
+    var best = 0, bd = Infinity;
+    for (var i = 0; i < chartState.pts.length; i++) {
+      var d = Math.abs(chartState.pts[i].x - x);
+      if (d < bd) { bd = d; best = i; }
+    }
+    var p = chartState.pts[best];
+    var guide = $('chart-guide');
+    var dot = $('chart-dot');
+    if (guide) { guide.setAttribute('x1', p.x); guide.setAttribute('x2', p.x); guide.setAttribute('opacity', '1'); }
+    if (dot) { dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y); dot.setAttribute('opacity', '1'); }
+
+    chartTip.innerHTML = '<div class="tt-year">' + p.year + '</div>' +
+      '<div class="tt-val">' + eur(p.value) + '</div>' +
+      '<div class="tt-sub">Capital restant dû</div>';
+
+    var scaleX = rect.width / chartState.W;
+    var scaleY = rect.height / chartState.H;
+    var px = p.x * scaleX;
+    var py = p.y * scaleY;
+    var half = 66; // demi-largeur approximative de l'infobulle
+    var left = Math.min(Math.max(px, half), Math.max(half, rect.width - half));
+    chartTip.style.left = left + 'px';
+    chartTip.style.top = Math.max(py - 4, 62) + 'px';
+    chartTip.classList.add('show');
+  }
+  function onChartLeave() {
+    if (chartTip) {
+      chartTip.classList.remove('show');
+      chartTip.style.left = '50%';
+      chartTip.style.top = '50%';
+    }
+    var guide = $('chart-guide');
+    var dot = $('chart-dot');
+    if (guide) guide.setAttribute('opacity', '0');
+    if (dot) dot.setAttribute('opacity', '0');
+  }
+  chartWrap.addEventListener('pointermove', onChartMove);
+  chartWrap.addEventListener('pointerdown', onChartMove);
+  chartWrap.addEventListener('pointerleave', onChartLeave);
+  chartWrap.addEventListener('pointercancel', onChartLeave);
+
+  /* ── Rendu des onglets ────────────────────────────────────────────── */
+  function renderApercu(loan, c) {
+    var repaidLabel = pct1(c.repaidPct);
+    $('hero-remaining').textContent = eur(c.remaining);
+    $('hero-sub').textContent = 'sur ' + eur(c.principal) + ' empruntés';
+    $('hero-sentence').innerHTML = 'Vous avez remboursé <strong>' + repaidLabel + '</strong> de votre prêt qui se termine en <strong>' + monthYearFR(c.effectiveEnd) + '</strong>';
+
+    var C = 2 * Math.PI * 26;
+    var ring = $('hero-ring-bar');
+    ring.setAttribute('stroke-dasharray', C.toFixed(2));
+    ring.setAttribute('stroke-dashoffset', (C * (1 - c.repaidPct / 100)).toFixed(2));
+    $('hero-ring-text').textContent = repaidLabel;
+
+    $('stat-rate').textContent = rateFmt(c.rate);
+    $('stat-monthly').textContent = eur(c.payment);
+    $('stat-cost').textContent = eur(c.totalCost);
+    $('stat-repaid').textContent = repaidLabel;
+    $('stat-remaining').textContent = eur(c.remaining);
+  }
+
+  function renderAnalyse(loan, c) {
+    $('ana-repaid-note').innerHTML = 'Vous avez remboursé <strong>' + pct1(c.repaidPct) + '</strong> de votre prêt';
+
+    // Donut mensualité
+    var total = c.monthlyTotal;
+    $('donut-total').textContent = eur(total);
+    var segs = [
+      { key: 'capital', value: c.monthlyCapital },
+      { key: 'interest', value: c.monthlyInterest },
+      { key: 'insurance', value: c.monthlyInsurance }
+    ];
+    var rad = 78;
+    var circ = 2 * Math.PI * rad;
+    var sw = 20;
+    var gap = total > 0 ? 3 : 0;
+    var offset = 0;
+    var donut = '<circle cx="100" cy="100" r="' + rad + '" fill="none" stroke="#242424" stroke-width="' + sw + '"/>';
+    if (total > 0) {
+      segs.forEach(function (s) {
+        var frac = s.value / total;
+        var len = Math.max(0, frac * circ - gap);
+        if (len > 0.5) {
+          donut += '<circle cx="100" cy="100" r="' + rad + '" fill="none" stroke="' + COLORS[s.key] + '" stroke-width="' + sw +
+            '" stroke-dasharray="' + len.toFixed(2) + ' ' + (circ - len).toFixed(2) +
+            '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 100 100)" stroke-linecap="butt"/>';
+        }
+        offset += frac * circ;
+      });
+    }
+    $('donut-svg').innerHTML = donut;
+
+    // Barres segmentées (40 graduations)
+    var rows = document.querySelectorAll('.tick-row');
+    Array.prototype.forEach.call(rows, function (row) {
+      var key = row.getAttribute('data-key');
+      var value = key === 'capital' ? c.monthlyCapital : key === 'interest' ? c.monthlyInterest : c.monthlyInsurance;
+      var share = total > 0 ? value / total : 0;
+      row.querySelector('.tick-amount').textContent = eur(value);
+      row.querySelector('.tick-share').textContent = pctInt(share * 100);
+      var filled = Math.round(share * 40);
+      if (value > 0 && filled === 0) filled = 1;
+      var ticksHtml = '';
+      for (var i = 0; i < 40; i++) {
+        ticksHtml += '<span style="background:' + (i < filled ? COLORS[key] : '#2a2a2a') + '"></span>';
+      }
+      row.querySelector('.ticks').innerHTML = ticksHtml;
+    });
+
+    // Échéances passées
+    $('ech-paid').textContent = c.paid;
+    $('ech-left').textContent = c.left;
+    $('ech-last').textContent = c.lastPaidDate ? monthYearFR(c.lastPaidDate) : '—';
+    $('ech-duration').textContent = formatDuration(c.N);
+    var pctPaid = c.N > 0 ? (c.paid / c.N) * 100 : 0;
+    $('ech-progress-fill').style.width = Math.min(100, pctPaid).toFixed(1) + '%';
+    $('ech-progress-text').textContent = c.paid + ' échéance' + (c.paid > 1 ? 's' : '') + ' sur ' + c.N;
+    $('ech-progress-pct').textContent = pctInt(pctPaid);
+
+    // Middle row cards
+    $('cost-total').textContent = eur(c.totalCost);
+    $('cost-capital').textContent = eur(c.principal);
+    $('cost-interest').textContent = eur(c.totalInterest);
+    $('cost-insurance').textContent = eur(c.totalInsurance);
+    $('cost-fees').textContent = eur(c.fees);
+
+    $('repaid-total').textContent = eur(c.repaidTotal);
+    $('repaid-caption').textContent = c.paid + ' mensualité' + (c.paid > 1 ? 's' : '') + ' payée' + (c.paid > 1 ? 's' : '');
+    $('repaid-capital').textContent = eur(c.repaidCapital);
+    $('repaid-interest').textContent = eur(c.repaidInterest);
+    $('repaid-insurance').textContent = eur(c.repaidInsurance);
+
+    $('rem-total').textContent = eur(c.remainingToRepay);
+    $('rem-caption').textContent = 'Reste à rembourser · ' + c.left + ' mensualité' + (c.left > 1 ? 's' : '') + ' restante' + (c.left > 1 ? 's' : '');
+    $('rem-principal').textContent = eur(c.remaining);
+    $('rem-pct').textContent = pct1(c.remainingPct);
+
+    renderAssets(loan, c);
+  }
+
+  function renderAssets(loan, c) {
+    var box = $('assets-body');
+    var tag = $('assets-tag');
+    var a = loan.asset;
+    if (!a) {
+      tag.hidden = true;
+      box.innerHTML =
+        '<div class="empty">' +
+          '<div class="empty-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg></div>' +
+          '<div class="empty-title">Aucun actif lié à ce prêt</div>' +
+          '<div class="empty-sub">Liez un bien immobilier depuis la page Actifs pour suivre votre équité nette et votre cashflow.</div>' +
+        '</div>';
+      return;
+    }
+    tag.hidden = false;
+    tag.textContent = a.usage;
+
+    var equity = (Number(a.value) || 0) - c.remaining;
+    var cashflow = (Number(a.rent) || 0) - (Number(a.costs) || 0);
+    var grossYield = a.value > 0 && a.rent > 0 ? (a.rent * 12 / a.value) * 100 : null;
+    var metaParts = [];
+    if (a.surface) metaParts.push(a.surface + ' m²');
+    if (a.acquired) metaParts.push('acquis en ' + a.acquired);
+    if (a.rent > 0) metaParts.push('loyer ' + eur(a.rent) + '/mois');
+
+    box.innerHTML =
+      '<div class="asset">' +
+        '<div class="asset-id">' +
+          '<div class="asset-icon" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg></div>' +
+          '<div>' +
+            '<div class="asset-name">' + escapeHtml(a.name) + '</div>' +
+            '<div class="asset-meta">' + escapeHtml(metaParts.join(' · ')) + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="asset-stats">' +
+          '<div class="asset-stat"><div class="eyebrow">Valeur du bien</div><div class="asset-val num">' + eur(a.value) + '</div></div>' +
+          '<div class="asset-stat"><div class="eyebrow">Équité nette</div><div class="asset-val gold num">' + eurSigned(equity) + '</div></div>' +
+          '<div class="asset-stat"><div class="eyebrow">Cashflow mensuel</div><div class="asset-val num' + (cashflow < 0 ? ' neg' : '') + '">' + eurSigned(cashflow) + '</div></div>' +
+          '<div class="asset-stat"><div class="eyebrow">Rendement brut</div><div class="asset-val num">' + (grossYield == null ? '—' : pct1(grossYield)) + '</div></div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function renderParamsDuration(comp) {
+    $('f-duration').textContent = formatDuration(comp.N) + ' (' + comp.N + ' mois)';
+  }
+
+  function renderAll() {
+    var loan = currentLoan();
+    var c = computeLoan(loan);
+    document.title = 'Konto — ' + loan.name;
+    $('loan-title').textContent = loan.name;
+    renderApercu(loan, c);
+    renderAnalyse(loan, c);
+    renderParamsDuration(c);
+    if (state.tab === 'apercu') drawChart(c);
+  }
+
+  /* ── Formulaire Paramètres ────────────────────────────────────────── */
+  var FIELD_INPUTS = {
+    principal: 'f-principal',
+    rate: 'f-rate',
+    payment: 'f-monthly',
+    insurance: 'f-insurance',
+    start: 'f-start',
+    end: 'f-end'
+  };
+
+  function fillForm(loan) {
+    Object.keys(FIELD_INPUTS).forEach(function (field) {
+      var el = $(FIELD_INPUTS[field]);
+      el.value = loan[field];
+      el.classList.remove('invalid');
+    });
+    renderParamsDuration(computeLoan(loan));
+  }
+
+  function onFieldInput(field, el) {
+    var loan = currentLoan();
+    if (field === 'start' || field === 'end') {
+      if (!parseISO(el.value)) return;
+      var startVal = field === 'start' ? el.value : loan.start;
+      var endVal = field === 'end' ? el.value : loan.end;
+      var a = parseISO(startVal), b = parseISO(endVal);
+      if (!a || !b || fullMonthsBetween(a, b) < 1) {
+        el.classList.add('invalid');
+        return;
+      }
+      el.classList.remove('invalid');
+      loan[field] = el.value;
+    } else {
+      var raw = String(el.value).replace(',', '.').trim();
+      if (raw === '') return;
+      var v = parseFloat(raw);
+      if (!Number.isFinite(v) || v < 0 || (field === 'rate' && v > 100)) {
+        el.classList.add('invalid');
+        return;
+      }
+      el.classList.remove('invalid');
+      loan[field] = v;
+    }
+    renderAll();
+  }
+
+  Object.keys(FIELD_INPUTS).forEach(function (field) {
+    var el = $(FIELD_INPUTS[field]);
+    el.addEventListener('input', function () { onFieldInput(field, el); });
+  });
+
+  /* ── Sélecteur de prêt ────────────────────────────────────────────── */
+  var switcher = $('loan-switcher');
+  DEFAULT_LOANS.forEach(function (l, i) {
+    var opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = l.name;
+    switcher.appendChild(opt);
+  });
+  switcher.addEventListener('change', function () {
+    state.loanIndex = Number(switcher.value);
+    var status = $('dropzone-status');
+    if (status) status.hidden = true;
+    fillForm(currentLoan());
+    renderAll();
+  });
+
+  /* ── Réinitialiser ────────────────────────────────────────────────── */
+  $('btn-reset').addEventListener('click', function () {
+    loans[state.loanIndex] = clone(DEFAULT_LOANS[state.loanIndex]);
+    fillForm(currentLoan());
+    renderAll();
+    showToast('Prêt réinitialisé aux valeurs d\'exemple.', true);
+  });
+
+  /* ── Onglets ──────────────────────────────────────────────────────── */
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  var panels = {
+    apercu: $('panel-apercu'),
+    analyse: $('panel-analyse'),
+    parametres: $('panel-parametres')
+  };
+
+  function setTab(tab) {
+    state.tab = tab;
+    tabs.forEach(function (t) {
+      var on = t.getAttribute('data-tab') === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+    });
+    Object.keys(panels).forEach(function (k) {
+      panels[k].hidden = k !== tab;
+    });
+    if (tab === 'apercu') {
+      requestAnimationFrame(function () { drawChart(computeLoan(currentLoan())); });
+    }
+  }
+
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () { setTab(t.getAttribute('data-tab')); });
+  });
+  document.querySelector('.tabs').addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    var idx = tabs.findIndex(function (t) { return t.getAttribute('data-tab') === state.tab; });
+    if (idx < 0) idx = 0;
+    var next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    e.preventDefault();
+    next.focus();
+    setTab(next.getAttribute('data-tab'));
+  });
+
+  $('btn-back').addEventListener('click', function () {
+    showToast('Retour vers /loans (navigation simulée dans la maquette).', true);
+  });
+
+  /* ── Import PDF (simulé) ──────────────────────────────────────────── */
+  var pdfInput = $('pdf-input');
+  var dropzone = $('dropzone');
+
+  function openPdfPicker() {
+    pdfInput.value = '';
+    pdfInput.click();
+  }
+  $('btn-import').addEventListener('click', openPdfPicker);
+  $('btn-pdf-choose').addEventListener('click', function (e) {
+    e.stopPropagation();
+    openPdfPicker();
+  });
+  dropzone.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#btn-pdf-choose')) return;
+    openPdfPicker();
+  });
+  dropzone.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPdfPicker(); }
+  });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault();
+      dropzone.classList.add('drag');
+    });
+  });
+  ['dragleave', 'dragend'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault();
+      dropzone.classList.remove('drag');
+    });
+  });
+  dropzone.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dropzone.classList.remove('drag');
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handlePdf(f);
+  });
+  pdfInput.addEventListener('change', function () {
+    var f = pdfInput.files && pdfInput.files[0];
+    if (f) handlePdf(f);
+  });
+
+  function handlePdf(file) {
+    var ok = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+    if (!ok) {
+      showToast('Format non pris en charge — choisissez un fichier PDF.', false);
+      return;
+    }
+    var status = $('dropzone-status');
+    status.hidden = false;
+    status.innerHTML =
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' +
+      '<span>' + escapeHtml(file.name) + ' — offre analysée (simulation)</span>';
+    showToast('PDF importé : ' + file.name + ' (simulation)', true);
+  }
+
+  /* ── Toast ────────────────────────────────────────────────────────── */
+  var toastTimer = null;
+  function showToast(msg, ok) {
+    var t = $('toast');
+    t.innerHTML =
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (ok ? '<path d="M20 6 9 17l-5-5"/>' : '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>') +
+      '</svg><span></span>';
+    t.querySelector('span').textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3400);
+  }
+
+  /* ── Divers : redimensionnement, liens de démo ───────────────────── */
+  var redrawQueued = false;
+  function queueRedraw() {
+    if (redrawQueued) return;
+    redrawQueued = true;
+    requestAnimationFrame(function () {
+      redrawQueued = false;
+      if (state.tab === 'apercu') drawChart(computeLoan(currentLoan()));
+    });
+  }
+  window.addEventListener('resize', queueRedraw);
+  if (window.ResizeObserver) {
+    new ResizeObserver(queueRedraw).observe(chartWrap);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('a[href="#"]'), function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); });
+  });
+
+  /* ── Initialisation ───────────────────────────────────────────────── */
+  fillForm(currentLoan());
+  renderAll();
+  setTab('apercu');
+})();
+</script>
+</body>
+</html>
