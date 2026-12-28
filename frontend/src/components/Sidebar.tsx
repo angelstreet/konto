@@ -2,7 +2,7 @@ import { BASE_PATH } from '../config';
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { UserButton } from '@clerk/clerk-react';
+import AccountButton from './AccountButton';
 import { isSandbox } from '../sandbox';
 import { usePreferences } from '../PreferencesContext';
 
@@ -406,19 +406,7 @@ export default function Sidebar({ onLogout }: Props) {
 
       {/* Settings + Logout / Clerk UserButton */}
       <div className="px-2 py-3 short:py-1 space-y-0.5 short:space-y-0">
-        {clerkEnabled && (
-          <div className={`flex items-center ${collapsed ? 'justify-center py-2' : 'px-2.5 py-2 gap-2.5'}`}>
-            <UserButton
-              afterSignOutUrl="/konto/"
-              appearance={{
-                elements: {
-                  avatarBox: 'w-7 h-7',
-                },
-              }}
-            />
-            {!collapsed && <span className="text-sm text-muted">Account</span>}
-          </div>
-        )}
+        {clerkEnabled && <AccountButton collapsed={collapsed} />}
         <button
           onClick={() => navigate('/settings')}
           title={collapsed ? t('settings') : undefined}
