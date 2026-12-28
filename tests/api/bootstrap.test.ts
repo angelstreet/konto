@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Cold starts must not repeat the migrations nor invent transactions, and the
-// daily snapshot must write every row. Temp libsql file, invented figures only.
+// Cold starts must not repeat the migrations, and the daily snapshot must
+// write every row. Temp libsql file, invented figures only.
 
 let dbMod: any;
 let db: any;
