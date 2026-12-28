@@ -50,22 +50,26 @@ export async function createPatrimoineSnapshot(userId: number, date?: string) {
     });
   }
 
+  // One batch: a round trip per row made the first page load of the day wait
+  // about 8 seconds, and could leave a day half written.
+  const categorySql = 'INSERT OR REPLACE INTO patrimoine_snapshots (date, user_id, category, total_value) VALUES (?, ?, ?, ?)';
+  const writes: { sql: string; args: (string | number)[] }[] = [];
   let total = 0;
   for (const [cat, val] of Object.entries(categories)) {
     if (val !== 0) {
-      await db.execute({ sql: 'INSERT OR REPLACE INTO patrimoine_snapshots (date, user_id, category, total_value) VALUES (?, ?, ?, ?)', args: [snapshotDate, userId, cat, val] });
+      writes.push({ sql: categorySql, args: [snapshotDate, userId, cat, val] });
       total += val;
     }
   }
-  await db.execute({ sql: 'INSERT OR REPLACE INTO patrimoine_snapshots (date, user_id, category, total_value) VALUES (?, ?, ?, ?)', args: [snapshotDate, userId, 'total', total] });
-
+  writes.push({ sql: categorySql, args: [snapshotDate, userId, 'total', total] });
   for (const h of holdings) {
-    await db.execute({
+    writes.push({
       sql: `INSERT OR REPLACE INTO holding_snapshots (date, user_id, holding_key, kind, ref_id, name, type, value)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [snapshotDate, userId, h.key, h.kind, h.refId, h.name, h.type, h.value],
     });
   }
+  await db.batch(writes, 'write');
 
   return { ok: true, date: snapshotDate, categories, total, holdings: holdings.length };
 }

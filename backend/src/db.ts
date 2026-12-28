@@ -1037,6 +1037,35 @@ export async function migrateDatabase() {
   )`);
 }
 
+const SCHEMA_VERSION_KEY = 'schema_version';
+
+/**
+ * Create and migrate the schema, at most once per deployed version.
+ *
+ * The migrations are about a hundred sequential round trips, which every
+ * serverless cold start used to repeat while the user waited. The version that
+ * last completed them is stored, so later cold starts cost one read. Without a
+ * version (local dev, tests) they always run.
+ */
+export async function prepareDatabase(version?: string): Promise<void> {
+  if (version) {
+    try {
+      const row = await db.execute({ sql: 'SELECT data FROM kv_cache WHERE key = ?', args: [SCHEMA_VERSION_KEY] });
+      if (row.rows[0]?.data === version) return;
+    } catch {
+      // No kv_cache table yet: a new database, so migrate.
+    }
+  }
+  await initDatabase();
+  await migrateDatabase();
+  if (version) {
+    await db.execute({
+      sql: 'INSERT OR REPLACE INTO kv_cache (key, data, updated_at) VALUES (?, ?, ?)',
+      args: [SCHEMA_VERSION_KEY, version, new Date().toISOString()],
+    });
+  }
+}
+
 // Find or create user by Clerk ID. On first login, migrates existing user_id=1 data.
 export async function ensureUser(clerkId: string): Promise<number> {
   // Try to find existing user with this clerk_id
