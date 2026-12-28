@@ -7,6 +7,7 @@ import { ArrowLeft, GraduationCap, Upload, ChevronDown, Loader2 } from 'lucide-r
 import { useApi, useAuthFetch } from '../useApi';
 import { usePreferences } from '../PreferencesContext';
 import { formatAmount } from '../lib/money';
+import { loanTermMonths } from '../lib/loanDuration';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import AlertDialog from '../components/AlertDialog';
 
@@ -145,6 +146,17 @@ export default function LoanDetail() {
   if (loading && !data) return <div className="text-center text-muted py-10">Loading...</div>;
   if (!data) return <div className="text-center text-muted py-10">{t('loan_not_found') || 'Prêt introuvable'}</div>;
 
+  const totalMonths = loanTermMonths({
+    principal_amount: data.totals.capital_total,
+    remaining: data.loan.remaining,
+    interest_rate: data.loan.interest_rate,
+    monthly_payment: data.loan.monthly_payment,
+    insurance_monthly: data.monthly_breakdown.insurance,
+    duration_months: data.loan.duration_months,
+    start_date: data.loan.start_date,
+    end_date: data.loan.end_date,
+  });
+
   return (
     <div>
       <div className="flex items-center justify-between gap-2 mb-2">
@@ -233,8 +245,8 @@ export default function LoanDetail() {
               <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">{t('loan_total_repaid') || 'Total remboursé'}</span><span>{data.totals.repaid_total != null ? fc(data.totals.repaid_total) : fillPrompt(t('loan_fill_in_principal_hint') || 'Renseigner le capital initial et la date de début')}</span></div>
               <div className="flex justify-between"><span className="text-muted">{t('loan_remaining_total') || 'Reste à rembourser'}</span><span>{fc(data.totals.remaining_to_repay)}</span></div>
               <div className="flex justify-between"><span className="text-muted">Reste %</span><span>{data.totals.remaining_pct != null ? `${Math.round(data.totals.remaining_pct)} %` : fillPrompt(t('loan_fill_in_principal_hint') || 'Renseigner le capital initial et la date de début')}</span></div>
-              {data.loan.duration_months && <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">Durée</span><span>{Math.round(data.loan.duration_months / 12)} ans ({data.loan.duration_months} mois)</span></div>}
-              {data.loan.start_date && <div className={`flex justify-between${data.loan.duration_months ? '' : ' pt-2 border-t border-border'}`}><span className="text-muted">Date de début</span><span>{data.loan.start_date}</span></div>}
+              {totalMonths != null && <div className="flex justify-between pt-2 border-t border-border"><span className="text-muted">Durée</span><span>{Math.round(totalMonths / 12)} ans ({Math.round(totalMonths)} mois)</span></div>}
+              {data.loan.start_date && <div className={`flex justify-between${totalMonths != null ? '' : ' pt-2 border-t border-border'}`}><span className="text-muted">Date de début</span><span>{data.loan.start_date}</span></div>}
               {data.loan.end_date && <div className="flex justify-between"><span className="text-muted">{t('loan_end_date') || 'Date de fin'}</span><span>{data.loan.end_date}</span></div>}
             </div>
           </div>
