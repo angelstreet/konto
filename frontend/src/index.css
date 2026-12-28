@@ -25,6 +25,14 @@ body {
     @apply border border-border rounded-[20px];
     background: linear-gradient(180deg, #1e1d20, #18181a);
   }
+  /* The Konto name: bold, in a stronger gold than the accent; other themes use their own accent. */
+  .wordmark {
+    @apply font-bold tracking-tight;
+    color: rgb(232 190 36);
+  }
+  [data-theme]:not([data-theme='gold']) .wordmark {
+    color: rgb(var(--accent-400));
+  }
   /* Amounts and page titles: wide figures of equal width. */
   .num {
     font-family: 'Archivo', 'Inter', system-ui, sans-serif;

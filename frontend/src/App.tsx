@@ -151,7 +151,7 @@ function ClerkApp() {
     return (
       <div className="min-h-dvh bg-background flex items-center justify-center px-4">
         <div className="w-full max-w-sm text-center">
-          <h1 className="text-3xl font-bold mb-2 text-accent-400">Konto</h1>
+          <h1 className="wordmark text-3xl mb-2">Konto</h1>
           <p className="text-muted text-sm mb-3">Comptabilité simplifiée</p>
           <SignIn
             routing="hash"
