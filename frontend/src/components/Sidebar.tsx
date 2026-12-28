@@ -342,7 +342,7 @@ export default function Sidebar({ onLogout }: Props) {
               alt="Konto logo"
               className="w-[26px] h-[26px] rounded-[7px] object-cover flex-shrink-0"
             />
-            <h1 className="num text-xl font-semibold text-accent-400 truncate">Konto</h1>
+            <h1 className="wordmark text-lg truncate">Konto</h1>
             {sandbox && (
               <span className="ml-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300 whitespace-nowrap">
                 Demo
