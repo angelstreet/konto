@@ -215,7 +215,7 @@ export default function Trends() {
                   )}
 
                   <div className="h-24">
-                    <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                    <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                       <BarChart data={cat.months.map(m => ({ ...m, label: monthLabel(m.month) }))}>
                         <XAxis dataKey="label" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
                         {!hideAmounts && (

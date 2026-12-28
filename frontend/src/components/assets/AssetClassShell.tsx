@@ -370,7 +370,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
             <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-4">
               <div className="bg-surface border border-border rounded-xl p-4">
                 <div className="h-[260px] sm:h-[320px]">
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                     <LineChart data={chartData} margin={{ top: 8, right: 8, left: 8, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                       <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: '#9ca3af', fontSize: 11 }} minTickGap={24} />

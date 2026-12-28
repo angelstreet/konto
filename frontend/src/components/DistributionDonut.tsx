@@ -50,7 +50,7 @@ export default function DistributionDonut({ data, total, loans, hideAmounts }: P
 
       <div className="flex-1 flex flex-wrap items-center content-center justify-center gap-x-4 mt-2">
       <div className={`h-[196px] my-3 relative ${view === 'donut' ? 'w-[196px]' : 'w-full'}`} onMouseLeave={() => setActive(null)}>
-        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
           {view === 'donut' ? (
             <PieChart>
               <Pie

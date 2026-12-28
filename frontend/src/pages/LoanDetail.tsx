@@ -209,7 +209,7 @@ export default function LoanDetail() {
           <div className="xl:col-span-3 bg-surface rounded-xl border border-border p-3">
             <div className="text-sm text-muted mb-2">{t('loan_remaining_timeline') || 'Évolution du capital restant dû'}</div>
             <div className="h-40">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                 <AreaChart data={data.timeline}>
                   <XAxis dataKey="year" tick={{ fill: '#8d9099', fontSize: 11 }} />
                   <YAxis tick={{ fill: '#8d9099', fontSize: 11 }} width={80} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />

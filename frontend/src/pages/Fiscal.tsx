@@ -564,7 +564,7 @@ export default function Fiscal() {
               {breakdownTotal > 0 ? (
                 <div className="flex flex-col items-center gap-4 flex-1 min-h-0">
                   <div className="w-full h-48 flex-shrink-0">
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                       <PieChart>
                         <Pie
                           data={breakdownData}
