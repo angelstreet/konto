@@ -1,13 +1,13 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LayoutDashboard, Landmark, MoreHorizontal, Menu } from 'lucide-react';
+import { ArrowLeftRight, LayoutDashboard, Landmark, Menu } from 'lucide-react';
 import { useState, useEffect } from 'react';
 
 // Mobile: 4 items max with hamburger for more
 const mobileItems = [
   { path: '/', icon: LayoutDashboard, labelKey: 'nav_dashboard' },
   { path: '/accounts', icon: Landmark, labelKey: 'nav_accounts' },
-  { path: '/transactions', icon: MoreHorizontal, labelKey: 'nav_transactions' },
+  { path: '/transactions', icon: ArrowLeftRight, labelKey: 'nav_transactions' },
   { path: 'more', icon: Menu, labelKey: 'more', isHamburger: true },
 ];
 

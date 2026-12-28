@@ -36,6 +36,7 @@ import {
   Bitcoin,
   FileText,
   Scale,
+  Wallet,
 } from 'lucide-react';
 
 /* ── Navigation data structure ──────────────────────────────────────── */
@@ -59,6 +60,7 @@ type NavChild = NavLeaf | NavSubGroup;
 
 interface NavGroup {
   labelKey: string;
+  icon?: LucideIcon;
   children: NavChild[];
 }
 
@@ -71,6 +73,7 @@ const navGroups: NavGroup[] = [
   },
   {
     labelKey: 'nav_group_patrimoine',
+    icon: Wallet,
     children: [
       { kind: 'leaf', path: '/accounts', icon: Landmark, labelKey: 'nav_accounts' },
       { kind: 'leaf', path: '/companies', icon: Building2, labelKey: 'nav_companies' },
@@ -83,18 +86,21 @@ const navGroups: NavGroup[] = [
   },
   {
     labelKey: 'nav_group_transactions',
+    icon: ArrowLeftRight,
     children: [
       { kind: 'leaf', path: '/transactions', icon: ArrowLeftRight, labelKey: 'nav_transactions' },
     ],
   },
   {
     labelKey: 'nav_group_fiscal',
+    icon: FileText,
     children: [
       { kind: 'leaf', path: '/fiscal', icon: FileText, labelKey: 'nav_fiscal' },
     ],
   },
   {
     labelKey: 'nav_group_analyse',
+    icon: BarChart3,
     children: [
       {
         kind: 'subgroup',
@@ -126,6 +132,7 @@ const navGroups: NavGroup[] = [
   },
   {
     labelKey: 'nav_group_outils',
+    icon: Calculator,
     children: [
       { kind: 'leaf', path: '/rapport-patrimoine', icon: FileSpreadsheet, labelKey: 'nav_rapport_patrimoine' },
       { kind: 'leaf', path: '/reconciliation', icon: GitCompareArrows, labelKey: 'nav_reconciliation' },
@@ -247,22 +254,22 @@ export default function Sidebar({ onLogout }: Props) {
   /* ── Render a leaf nav item ──────────────────────────────────────── */
   const renderLeaf = (item: NavLeaf, indent: number = 0) => {
     const active = isActive(item.path, pathname);
-    const pl = collapsed ? 'px-0 justify-center' : indent === 0 ? 'px-2.5' : indent === 1 ? 'pl-5 pr-2.5' : 'pl-9 pr-2.5';
+    const pl = collapsed ? 'px-0 justify-center' : indent === 2 ? 'pl-5 pr-3' : 'px-3';
     return (
       <button
         key={item.path}
         onClick={() => !item.disabled && navigate(item.path)}
         disabled={item.disabled}
         title={collapsed ? t(item.labelKey) : undefined}
-        className={`w-full flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors py-2 ${pl} ${
+        className={`w-full flex items-center gap-3.5 rounded-xl text-sm transition-colors ${indent === 0 && !collapsed ? 'h-11 font-medium' : 'h-9'} ${pl} ${
           item.disabled
             ? 'text-muted/30 cursor-not-allowed'
             : active
-            ? 'bg-accent-500/10 text-accent-400'
-            : 'text-muted hover:text-white hover:bg-surface-hover'
+            ? 'bg-gradient-to-r from-white/[0.12] to-white/[0.04] text-accent-400'
+            : `${indent === 0 ? 'text-white/80' : 'text-muted'} hover:text-white hover:bg-white/5`
         }`}
       >
-        <item.icon size={18} strokeWidth={active ? 2.5 : 1.5} />
+        {(indent === 0 || collapsed) && <item.icon size={20} strokeWidth={1.6} className="flex-shrink-0" />}
         {!collapsed && (
           <span className="flex-1 text-left truncate">{t(item.labelKey)}</span>
         )}
@@ -309,7 +316,7 @@ export default function Sidebar({ onLogout }: Props) {
       <div key={key}>
         <div
           onClick={alwaysOpen ? undefined : () => toggleSubGroup(key)}
-          className={`w-full flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors py-2 pl-5 pr-2.5 ${
+          className={`w-full flex items-center gap-2.5 rounded-xl text-sm font-medium transition-colors h-9 px-3 ${
             alwaysOpen ? 'cursor-default' : 'cursor-pointer'
           } ${
             hasActive ? 'text-accent-400/80' : 'text-muted/70 hover:text-white hover:bg-surface-hover'
@@ -335,20 +342,20 @@ export default function Sidebar({ onLogout }: Props) {
 
   return (
     <aside
-      className={`fixed left-0 top-0 bottom-0 bg-surface border-r border-border flex flex-col transition-all duration-200 z-50 ${
-        collapsed ? 'w-16' : 'w-56'
+      className={`fixed left-0 top-0 bottom-0 flex flex-col transition-all duration-200 z-50 ${
+        collapsed ? 'w-16' : 'w-60'
       }`}
     >
       {/* Logo + collapse toggle */}
-      <div className="px-3 py-4 border-b border-border flex items-center justify-between min-h-[56px]">
+      <div className="pl-5 pr-3 pt-4 pb-3 flex items-center justify-between min-h-[56px]">
         {!collapsed && (
           <div className="flex items-center gap-2 min-w-0">
             <img
               src={`${BASE_PATH}/konto-logo.jpg`}
               alt="Konto logo"
-              className="w-5 h-5 rounded-sm object-cover border border-border/70 flex-shrink-0"
+              className="w-[26px] h-[26px] rounded-[7px] object-cover flex-shrink-0"
             />
-            <h1 className="text-lg font-bold text-accent-400 tracking-tight truncate">Konto</h1>
+            <h1 className="num text-xl font-semibold text-accent-400 truncate">Konto</h1>
             {sandbox && (
               <span className="ml-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300 whitespace-nowrap">
                 Demo
@@ -377,14 +384,16 @@ export default function Sidebar({ onLogout }: Props) {
               {group.labelKey && !collapsed && (
                 <button
                   onClick={() => toggleGroup(gi)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[12px] font-semibold uppercase tracking-wider transition-colors ${
-                    hasActiveItem ? 'text-accent-400/70' : 'text-muted/60 hover:text-muted/80'
+                  aria-expanded={isOpen}
+                  className={`w-full flex items-center gap-3.5 px-3 h-11 rounded-xl text-sm font-medium transition-colors hover:bg-white/5 ${
+                    hasActiveItem ? 'text-accent-400' : 'text-white/80 hover:text-white'
                   }`}
                 >
-                  <span>{t(group.labelKey)}</span>
+                  {group.icon && <group.icon size={20} strokeWidth={1.6} className="flex-shrink-0" />}
+                  <span className="flex-1 text-left truncate">{t(group.labelKey)}</span>
                   <ChevronDown
-                    size={12}
-                    className={`transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`}
+                    size={16}
+                    className={`text-muted transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
                   />
                 </button>
               )}
@@ -394,10 +403,10 @@ export default function Sidebar({ onLogout }: Props) {
 
               {/* Group children */}
               {(!group.labelKey || isOpen || collapsed) && (
-                <div className="space-y-0.5">
+                <div className={group.labelKey && !collapsed ? 'ml-[21px] pl-3 mb-1 border-l border-border' : 'space-y-0.5'}>
                   {group.children.map((child, ci) =>
                     child.kind === 'leaf'
-                      ? renderLeaf(child, 0)
+                      ? renderLeaf(child, group.labelKey ? 1 : 0)
                       : renderSubGroup(child, gi, ci)
                   )}
                 </div>
@@ -408,7 +417,7 @@ export default function Sidebar({ onLogout }: Props) {
       </nav>
 
       {/* Settings + Logout / Clerk UserButton */}
-      <div className="px-2 py-3 border-t border-border space-y-0.5">
+      <div className="px-2 py-3 space-y-0.5">
         {clerkEnabled && (
           <div className={`flex items-center ${collapsed ? 'justify-center py-2' : 'px-2.5 py-2 gap-2.5'}`}>
             <UserButton
@@ -425,34 +434,34 @@ export default function Sidebar({ onLogout }: Props) {
         <button
           onClick={() => navigate('/settings')}
           title={collapsed ? t('settings') : undefined}
-          className={`w-full flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ${
-            collapsed ? 'justify-center px-0 py-2.5' : 'px-2.5 py-2'
+          className={`w-full flex items-center gap-3.5 rounded-xl text-sm font-medium transition-colors ${
+            collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5'
           } ${
             pathname === '/settings'
               ? 'bg-accent-500/10 text-accent-400'
               : 'text-muted hover:text-white hover:bg-surface-hover'
           }`}
         >
-          <Settings size={18} strokeWidth={pathname === '/settings' ? 2.5 : 1.5} />
+          <Settings size={20} strokeWidth={pathname === '/settings' ? 2.5 : 1.5} />
           {!collapsed && <span>{t('settings')}</span>}
         </button>
         {!clerkEnabled && (
           <button
             onClick={onLogout}
             title={collapsed ? t('logout') : undefined}
-            className={`w-full flex items-center gap-2.5 rounded-lg text-sm font-medium text-muted hover:text-red-400 hover:bg-surface-hover transition-colors ${
-              collapsed ? 'justify-center px-0 py-2.5' : 'px-2.5 py-2'
+            className={`w-full flex items-center gap-3.5 rounded-xl text-sm font-medium text-muted hover:text-red-400 hover:bg-surface-hover transition-colors ${
+              collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5'
             }`}
           >
-            <LogOut size={18} strokeWidth={1.5} />
+            <LogOut size={20} strokeWidth={1.5} />
             {!collapsed && <span>{t('logout')}</span>}
           </button>
         )}
         <button
           onClick={() => navigate('/privacy')}
           title={collapsed ? 'Privacy Policy' : undefined}
-          className={`w-full flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ${
-            collapsed ? 'justify-center px-0 py-2.5' : 'px-2.5 py-2'
+          className={`w-full flex items-center gap-3.5 rounded-xl text-sm font-medium transition-colors ${
+            collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5'
           } ${
             pathname === '/privacy'
               ? 'bg-accent-500/10 text-accent-400'

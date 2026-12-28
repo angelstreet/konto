@@ -5,11 +5,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: '#0f0f0f',
-        surface: '#1a1a1a',
-        'surface-hover': '#242424',
-        border: '#2a2a2a',
-        muted: '#888888',
+        background: '#121214',
+        surface: '#1b1b1e',
+        'surface-hover': '#252529',
+        border: '#2c2c30',
+        muted: '#a3a1a6',
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],

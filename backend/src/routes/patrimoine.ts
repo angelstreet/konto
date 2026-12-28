@@ -12,6 +12,7 @@ import { netWorthEur } from '../money.js';
 import { parseSmoobuCredentials, smoobuFetch } from '../smoobu-client.js';
 import { estimatePropertyPrice } from '../services/propertyEstimation.js';
 import { createPatrimoineSnapshot, MAX_PLAUSIBLE_EUR } from '../services/snapshots.js';
+import { scopedHistoryQuery } from '../services/patrimoineHistory.js';
 import { fetchClassifiedTransactions, getPersistedRecurringSeries } from '../classificationService.js';
 import { categoryMeta } from '../categorizer.js';
 import {
@@ -734,8 +735,13 @@ router.get('/api/dashboard/history', async (c) => {
   // would draw a false dip.
   const saneDay = 'AND date NOT IN (SELECT date FROM patrimoine_snapshots WHERE user_id = ? AND ABS(total_value) >= ?)';
   const saneArgs = [userId, MAX_PLAUSIBLE_EUR];
+  const usage = c.req.query('usage');
+  const companyId = c.req.query('company_id');
+  const excludeCrypto = c.req.query('exclude_crypto') === '1';
   let result;
-  if (category === 'all') {
+  if (category === 'all' && (usage || companyId || excludeCrypto)) {
+    result = await db.execute(scopedHistoryQuery({ userId, fromDate, net: isNet, usage, companyId, excludeCrypto }));
+  } else if (category === 'all') {
     const excludeClause = isNet ? "AND category != 'total'" : "AND category NOT IN ('total', 'loan')";
     result = await db.execute({ sql: `SELECT date, SUM(total_value) as value FROM patrimoine_snapshots WHERE user_id = ? AND date >= ? ${excludeClause} ${saneDay} GROUP BY date ORDER BY date`, args: [userId, fromDate, ...saneArgs] });
   } else {

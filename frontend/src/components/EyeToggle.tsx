@@ -13,6 +13,7 @@ export default function EyeToggle({ hidden, onToggle, size = 18 }: Props) {
     <button
       onClick={onToggle}
       className="text-muted hover:text-white transition-colors p-2 flex-shrink-0"
+      aria-label={hidden ? t('show_all_balances') : t('hide_all_balances')}
       title={hidden ? t('show_all_balances') : t('hide_all_balances')}
     >
       {hidden ? <EyeOff size={size} /> : <Eye size={size} />}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileClock, FileDown } from 'lucide-react';
 import { useAuthFetch } from '../useApi';
 import { usePreferences } from '../PreferencesContext';
 import { API } from '../config';
@@ -92,21 +92,23 @@ export default function ExportPdfButton() {
       {lastReportDate && !exporting && (
         <button
           onClick={handleOpenLast}
-          className="text-xs px-2 py-1 rounded-md font-medium transition-colors text-muted hover:text-white hover:bg-surface-hover flex-shrink-0"
+          className="text-xs p-2 sm:px-2 sm:py-1 rounded-md font-medium transition-colors text-muted hover:text-white hover:bg-surface-hover flex-shrink-0"
           title="Ouvrir le dernier rapport"
+          aria-label="Ouvrir le dernier rapport"
         >
-          {new Date(lastReportDate).toLocaleDateString('fr-FR')}
+          <FileClock size={20} strokeWidth={1.6} className="sm:hidden" aria-hidden />
+          <span className="hidden sm:inline">{new Date(lastReportDate).toLocaleDateString('fr-FR')}</span>
         </button>
       )}
 
       <button
         onClick={handleExport}
         disabled={exporting}
-        className="text-xs px-2 py-1 rounded-md font-medium transition-colors text-muted hover:text-white hover:bg-surface-hover flex-shrink-0 flex items-center gap-1"
+        className="icon-btn max-sm:w-9"
         title="Exporter un rapport PDF"
+        aria-label="Exporter un rapport PDF"
       >
-        <FileText size={12} />
-        PDF
+        <FileDown size={20} strokeWidth={1.6} />
       </button>
     </>
   );
