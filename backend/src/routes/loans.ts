@@ -49,16 +49,6 @@ function toYearlyTimeline(startYear: number, endYear: number, startValue: number
   return rows;
 }
 
-function addMonths(date: Date, months: number): Date {
-  const d = new Date(date);
-  d.setMonth(d.getMonth() + months);
-  return d;
-}
-
-function dateOnly(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
 function csvEscape(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
   const s = String(value);
@@ -84,30 +74,34 @@ function buildScopeWhere(usage: string | undefined, companyId: string | undefine
   return { where, args };
 }
 
-export async function inferAndPersistLoanDetails(userId: number): Promise<void> {
-  const ratesRes = await db.execute({
-    sql: 'SELECT duration, avg_rate FROM market_rates WHERE avg_rate IS NOT NULL ORDER BY duration ASC',
-    args: [],
-  });
-  const marketRates = ratesRes.rows as any[];
-  const pickRate = (durationMonths: number): number => {
-    const years = Math.max(1, Math.round(durationMonths / 12));
-    if (!marketRates.length) return 1.9;
-    let best = marketRates[0];
-    let bestDiff = Math.abs(Number(best.duration || 0) - years);
-    for (const row of marketRates) {
-      const diff = Math.abs(Number(row.duration || 0) - years);
-      if (diff < bestDiff) {
-        best = row;
-        bestDiff = diff;
-      }
-    }
-    const rate = Number(best.avg_rate);
-    return Number.isFinite(rate) ? rate : 1.9;
-  };
+// Older inference passes wrote guessed principal / dates / duration / rate / insurance /
+// fees into loan_details with source 'inferred' or 'estimated'. Hide those values from
+// responses while keeping factual fields inferred from transactions (installments_paid,
+// monthly_payment). Rows owned by the user, a PDF import or Powens are left untouched.
+const LEGACY_GUESS_SOURCES = new Set(['inferred', 'estimated']);
 
+function sanitizeLoanRaw(raw: any): any {
+  const source = String(raw?.source || '');
+  if (!LEGACY_GUESS_SOURCES.has(source)) return raw;
+  return {
+    ...raw,
+    principal_amount: null,
+    start_date: null,
+    end_date: null,
+    duration_months: null,
+    interest_rate: null,
+    insurance_monthly: null,
+    fees_total: null,
+  };
+}
+
+// Infer only facts observable from the transaction history (number of installments
+// already paid, observed monthly payment). Never fabricate principal, start/end date,
+// duration, interest rate, insurance or fees: they stay null until Powens or the user
+// provides them. Existing values are never overwritten.
+export async function inferAndPersistLoanDetails(userId: number): Promise<void> {
   const loansRes = await db.execute({
-    sql: `SELECT ba.id, ba.balance, ba.last_sync, ld.*
+    sql: `SELECT ba.id, ba.balance, ld.*
           FROM bank_accounts ba
           LEFT JOIN loan_details ld ON ld.bank_account_id = ba.id AND ld.user_id = ba.user_id
           WHERE ba.user_id = ? AND ba.type = 'loan' AND ba.hidden = 0`,
@@ -135,95 +129,39 @@ export async function inferAndPersistLoanDetails(userId: number): Promise<void> 
   for (const row of loansRes.rows as any[]) {
     const loanId = Number(row.id);
     const source = String(row.source || '');
-    if (source === 'manual') continue;
+    if (source === 'manual' || source === 'pdf') continue;
 
     const txs = txByLoan.get(loanId) || [];
-    const hasTx = txs.length > 0;
+    if (txs.length === 0) continue;
 
-    let median: number | null = null;
-    if (hasTx) {
-      const amounts = txs.map((t) => t.amount).sort((a, b) => a - b);
-      const mid = Math.floor(amounts.length / 2);
-      median = amounts.length % 2 === 0 ? (amounts[mid - 1] + amounts[mid]) / 2 : amounts[mid];
-      if (!Number.isFinite(median) || median <= 0) median = null;
-    }
-
-    const remaining = Math.abs(Math.min(Number(row.balance || 0), 0));
-    if (remaining <= 0) continue;
-    if (median === null && row.monthly_payment) {
-      const m = Number(row.monthly_payment);
-      if (Number.isFinite(m) && m > 0) median = m;
-    }
-    if (median === null) {
-      // Last-resort estimate when connector provides no schedule and no tx history.
-      const assumedRemainingMonths = String(row.loan_type || '').includes('mortgage') ? 300 : 120;
-      median = Math.max(50, Math.round((remaining / assumedRemainingMonths) * 100) / 100);
-    }
+    const amounts = txs.map((t) => t.amount).sort((a, b) => a - b);
+    const mid = Math.floor(amounts.length / 2);
+    const median = amounts.length % 2 === 0 ? (amounts[mid - 1] + amounts[mid]) / 2 : amounts[mid];
+    if (!Number.isFinite(median) || median <= 0) continue;
 
     const tolerance = Math.max(5, median * 0.2);
     const recurring = txs.filter((t) => Math.abs(t.amount - median) <= tolerance);
     const monthSet = new Set(recurring.map((t) => t.date.slice(0, 7)));
-    const inferredInstallmentsPaid = monthSet.size >= 2 ? monthSet.size : 0;
-    const remainingMonths = Math.max(1, Math.ceil(remaining / median));
-    const inferredDuration = inferredInstallmentsPaid + remainingMonths;
-    const inferredStartDate = dateOnly(addMonths(new Date(), -inferredInstallmentsPaid));
-    const inferredEndDate = dateOnly(addMonths(new Date(), remainingMonths));
-
-    let inferredPrincipal: number | null = null;
-    if (inferredDuration > inferredInstallmentsPaid) {
-      const ratio = inferredInstallmentsPaid / inferredDuration;
-      if (ratio > 0 && ratio < 0.98) {
-        inferredPrincipal = Math.round((remaining / (1 - ratio)) * 100) / 100;
-      }
-    }
-    if (inferredPrincipal === null) inferredPrincipal = remaining;
-
-    const next = {
-      loan_type: row.loan_type || 'amortizing',
-      principal_amount: row.principal_amount ?? inferredPrincipal,
-      start_date: row.start_date ?? inferredStartDate,
-      end_date: row.end_date ?? inferredEndDate,
-      duration_months: row.duration_months ?? inferredDuration,
-      installments_paid: row.installments_paid ?? inferredInstallmentsPaid,
-      interest_rate: row.interest_rate ?? pickRate(inferredDuration),
-      monthly_payment: row.monthly_payment ?? Math.round(median * 100) / 100,
-      insurance_monthly: row.insurance_monthly ?? 0,
-      fees_total: row.fees_total ?? 0,
-      source: row.source || (hasTx ? 'inferred' : 'estimated'),
-    };
+    const installmentsPaid = monthSet.size >= 2 ? monthSet.size : null;
 
     await db.execute({
       sql: `INSERT INTO loan_details
             (user_id, bank_account_id, loan_type, principal_amount, start_date, end_date, duration_months,
              installments_paid, interest_rate, monthly_payment, insurance_monthly, fees_total, source, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, NULL, ?, NULL, NULL, ?, datetime('now'))
             ON CONFLICT(bank_account_id) DO UPDATE SET
               loan_type = COALESCE(loan_details.loan_type, excluded.loan_type),
-              principal_amount = COALESCE(loan_details.principal_amount, excluded.principal_amount),
-              start_date = COALESCE(loan_details.start_date, excluded.start_date),
-              end_date = COALESCE(loan_details.end_date, excluded.end_date),
-              duration_months = COALESCE(loan_details.duration_months, excluded.duration_months),
               installments_paid = COALESCE(loan_details.installments_paid, excluded.installments_paid),
-              interest_rate = COALESCE(loan_details.interest_rate, excluded.interest_rate),
               monthly_payment = COALESCE(loan_details.monthly_payment, excluded.monthly_payment),
-              insurance_monthly = COALESCE(loan_details.insurance_monthly, excluded.insurance_monthly),
-              fees_total = COALESCE(loan_details.fees_total, excluded.fees_total),
-              source = CASE WHEN loan_details.source = 'manual' THEN loan_details.source ELSE excluded.source END,
+              source = CASE WHEN loan_details.source IN ('manual', 'pdf') THEN loan_details.source ELSE excluded.source END,
               updated_at = datetime('now')`,
       args: [
         userId,
         loanId,
-        next.loan_type,
-        next.principal_amount,
-        next.start_date,
-        next.end_date,
-        next.duration_months,
-        next.installments_paid,
-        next.interest_rate,
-        next.monthly_payment,
-        next.insurance_monthly,
-        next.fees_total,
-        next.source,
+        row.loan_type || 'amortizing',
+        installmentsPaid,
+        Math.round(median * 100) / 100,
+        source || 'inferred',
       ],
     });
   }
@@ -258,11 +196,15 @@ async function loadMonthlyPaymentFallbacks(userId: number): Promise<Map<number, 
   return fallback;
 }
 
-function buildLoanComputed(raw: any, monthlyFallback: number | null) {
+function buildLoanComputed(rawInput: any, monthlyFallback: number | null) {
+  const raw = sanitizeLoanRaw(rawInput);
   const balance = Number(raw.balance || 0);
   const remaining = Math.abs(Math.min(balance, 0));
   const monthlyPayment = n(raw.monthly_payment) ?? monthlyFallback;
-  const principal = (n(raw.principal_amount) || null) ?? (remaining > 0 ? remaining : null);
+  const principal = (() => {
+    const p = n(raw.principal_amount);
+    return p !== null && p > 0 ? p : null;
+  })();
   const durationMonths = (n(raw.duration_months) || null)
     ?? monthsBetween(d(raw.start_date), d(raw.end_date));
 
@@ -283,25 +225,20 @@ function buildLoanComputed(raw: any, monthlyFallback: number | null) {
     ? Math.max(0, Math.round(durationMonths - (installmentsPaid || 0)))
     : null;
 
-  const repaidPct = principal !== null && principal > 0
-    ? Math.round(clamp((repaidCapital! / principal) * 100) * 100) / 100
-    : (durationMonths !== null && installmentsPaid !== null && durationMonths > 0
-      ? Math.round(clamp((installmentsPaid / durationMonths) * 100) * 100) / 100
-      : null);
+  // No principal known means the repaid percentage is unknown: never guess it from
+  // the current balance or from installments paid.
+  const repaidPct = principal !== null && repaidCapital !== null
+    ? Math.round(clamp((repaidCapital / principal) * 100) * 100) / 100
+    : null;
 
   const rate = n(raw.interest_rate);
-  const insurance = n(raw.insurance_monthly) ?? 0;
+  const insurance = n(raw.insurance_monthly);
   let interestMonthly: number | null = null;
   let capitalMonthly: number | null = null;
 
-  if (monthlyPayment !== null) {
-    if (rate !== null) {
-      interestMonthly = Math.round((remaining * (rate / 100) / 12) * 100) / 100;
-      capitalMonthly = Math.max(0, Math.round((monthlyPayment - insurance - interestMonthly) * 100) / 100);
-    } else if (installmentsLeft && installmentsLeft > 0) {
-      capitalMonthly = Math.round((remaining / installmentsLeft) * 100) / 100;
-      interestMonthly = Math.max(0, Math.round((monthlyPayment - insurance - capitalMonthly) * 100) / 100);
-    }
+  if (monthlyPayment !== null && rate !== null) {
+    interestMonthly = Math.round((remaining * (rate / 100) / 12) * 100) / 100;
+    capitalMonthly = Math.max(0, Math.round((monthlyPayment - (insurance ?? 0) - interestMonthly) * 100) / 100);
   }
 
   return {
@@ -377,7 +314,7 @@ router.get('/api/loans/export.csv', async (c) => {
   const { where, args } = buildScopeWhere(usage, companyId);
   const result = await db.execute({
     sql: `SELECT ba.id, COALESCE(ba.custom_name, ba.name) as name, ba.bank_name, ba.balance,
-                 ld.monthly_payment, ld.interest_rate, ld.end_date, ld.principal_amount
+                 ld.monthly_payment, ld.interest_rate, ld.end_date, ld.principal_amount, ld.source
           FROM bank_accounts ba
           LEFT JOIN loan_details ld ON ld.bank_account_id = ba.id AND ld.user_id = ba.user_id
           WHERE ${where}
@@ -386,16 +323,17 @@ router.get('/api/loans/export.csv', async (c) => {
   });
 
   const lines = ['loan_id,name,bank,remaining,monthly_payment,interest_rate,end_date,principal_amount'];
-  for (const row of result.rows as any[]) {
+  for (const rawRow of result.rows as any[]) {
+    const row = sanitizeLoanRaw(rawRow);
     lines.push([
       row.id,
       row.name,
       row.bank_name || '',
       Math.abs(Math.min(Number(row.balance || 0), 0)),
-      row.monthly_payment ?? '',
-      row.interest_rate ?? '',
+      n(row.monthly_payment) ?? '',
+      n(row.interest_rate) ?? '',
       row.end_date ?? '',
-      row.principal_amount ?? '',
+      n(row.principal_amount) ?? '',
     ].map(csvEscape).join(','));
   }
 
@@ -439,10 +377,24 @@ router.get('/api/loans', async (c) => {
     ? (avgDurationMonthsParts.reduce((s, l) => s + l.remaining * (l.duration_months || 0), 0) / avgDurationDen) / 12
     : null;
 
-  const monthlyTotal = loans.reduce((s, l) => s + (l.monthly_payment || 0), 0);
-  const monthlyCapital = loans.reduce((s, l) => s + (l.monthly_breakdown.capital || 0), 0);
-  const monthlyInterest = loans.reduce((s, l) => s + (l.monthly_breakdown.interest || 0), 0);
-  const monthlyInsurance = loans.reduce((s, l) => s + (l.monthly_breakdown.insurance || 0), 0);
+  // Summary totals only include known values; a component is null when no loan has it known.
+  const sumKnown = (getter: (l: any) => number | null | undefined): number | null => {
+    let sum = 0;
+    let count = 0;
+    for (const l of loans) {
+      const v = getter(l);
+      const num = n(v);
+      if (num !== null) {
+        sum += num;
+        count++;
+      }
+    }
+    return count > 0 ? Math.round(sum * 100) / 100 : null;
+  };
+  const monthlyTotal = sumKnown((l) => l.monthly_payment);
+  const monthlyCapital = sumKnown((l) => l.monthly_breakdown.capital);
+  const monthlyInterest = sumKnown((l) => l.monthly_breakdown.interest);
+  const monthlyInsurance = sumKnown((l) => l.monthly_breakdown.insurance);
 
   const distribution = loans
     .map((l) => ({
@@ -468,11 +420,11 @@ router.get('/api/loans', async (c) => {
     total_outstanding: Math.round(totalOutstanding * 100) / 100,
     currency: 'EUR',
     summary: {
-      monthly_total: Math.round(monthlyTotal * 100) / 100,
+      monthly_total: monthlyTotal,
       monthly_breakdown: {
-        capital: Math.round(monthlyCapital * 100) / 100,
-        interest: Math.round(monthlyInterest * 100) / 100,
-        insurance: Math.round(monthlyInsurance * 100) / 100,
+        capital: monthlyCapital,
+        interest: monthlyInterest,
+        insurance: monthlyInsurance,
       },
       avg_duration_years: avgDurationYears !== null ? Math.round(avgDurationYears * 10) / 10 : null,
       avg_rate: weightedRate !== null ? Math.round(weightedRate * 100) / 100 : null,
@@ -503,7 +455,8 @@ router.get('/api/loans/:loanId', async (c) => {
   });
   if (result.rows.length === 0) return c.json({ error: 'Loan not found' }, 404);
 
-  const loan = buildLoanComputed(result.rows[0] as any, fallbackMap.get(loanId) ?? null);
+  const rawLoan = sanitizeLoanRaw(result.rows[0] as any);
+  const loan = buildLoanComputed(rawLoan, fallbackMap.get(loanId) ?? null);
 
   const linkedRes = await db.execute({
     sql: `SELECT id, name, current_value, purchase_price, property_usage,
@@ -568,26 +521,44 @@ router.get('/api/loans/:loanId', async (c) => {
     };
   });
 
-  const principal = loan.principal_amount ?? loan.remaining;
-  const installmentsPaid = loan.installments_paid || 0;
-  const installmentsLeft = loan.installments_left || 0;
-  const interestMonthly = loan.monthly_breakdown.interest || 0;
-  const insuranceMonthly = loan.monthly_breakdown.insurance || 0;
+  const principal = loan.principal_amount;
+  const installmentsPaid = loan.installments_paid;
+  const installmentsLeft = loan.installments_left;
+  const interestMonthly = loan.monthly_breakdown.interest;
+  const insuranceMonthly = loan.monthly_breakdown.insurance;
 
-  const repaidCapital = loan.repaid_capital || 0;
-  const repaidInterest = Math.round(installmentsPaid * interestMonthly * 100) / 100;
-  const repaidInsurance = Math.round(installmentsPaid * insuranceMonthly * 100) / 100;
+  const repaidCapital = loan.repaid_capital;
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+  const repaidInterest = installmentsPaid != null && interestMonthly != null
+    ? round2(installmentsPaid * interestMonthly)
+    : null;
+  const repaidInsurance = installmentsPaid != null && insuranceMonthly != null
+    ? round2(installmentsPaid * insuranceMonthly)
+    : null;
 
-  const remainingPct = Math.round((100 - (loan.repaid_pct || 0)) * 100) / 100;
-  const monthly = loan.monthly_payment || (loan.remaining > 0 && installmentsLeft > 0 ? loan.remaining / installmentsLeft : 0);
-  const remainingToRepay = Math.round(monthly * installmentsLeft * 100) / 100;
-  const feesTotal = n((result.rows[0] as any).fees_total) || 0;
+  const remainingPct = loan.repaid_pct != null ? round2(100 - loan.repaid_pct) : null;
+  const monthly = loan.monthly_payment ?? (loan.remaining > 0 && installmentsLeft != null && installmentsLeft > 0 ? loan.remaining / installmentsLeft : null);
+  const remainingToRepay = monthly != null && installmentsLeft != null ? round2(monthly * installmentsLeft) : null;
+  const feesTotal = n(rawLoan.fees_total);
 
-  const totalMonths = installmentsPaid + installmentsLeft;
-  const totalInterest = Math.round(interestMonthly * totalMonths * 100) / 100;
-  const totalInsurance = Math.round(insuranceMonthly * totalMonths * 100) / 100;
-  const totalInterestInsurance = Math.round((totalInterest + totalInsurance) * 100) / 100;
-  const loanCost = Math.round((principal + totalInterestInsurance + feesTotal) * 100) / 100;
+  const totalMonths = installmentsPaid != null && installmentsLeft != null
+    ? installmentsPaid + installmentsLeft
+    : null;
+  const totalInterest = interestMonthly != null && totalMonths != null
+    ? round2(interestMonthly * totalMonths)
+    : null;
+  const totalInsurance = insuranceMonthly != null && totalMonths != null
+    ? round2(insuranceMonthly * totalMonths)
+    : null;
+  const totalInterestInsurance = totalInterest != null && totalInsurance != null
+    ? round2(totalInterest + totalInsurance)
+    : null;
+  const loanCost = principal != null && totalInterestInsurance != null
+    ? round2(principal + totalInterestInsurance + (feesTotal ?? 0))
+    : null;
+  const repaidTotal = repaidCapital != null && repaidInterest != null && repaidInsurance != null
+    ? round2(repaidCapital + repaidInterest + repaidInsurance)
+    : null;
 
   const startYear = new Date().getFullYear();
   const endYear = loan.end_date ? new Date(loan.end_date).getFullYear() : startYear + Math.max(2, Math.ceil((loan.duration_months || 240) / 12));
@@ -608,22 +579,22 @@ router.get('/api/loans/:loanId', async (c) => {
       end_date: loan.end_date,
       duration_months: (() => {
         if (loan.start_date && loan.end_date) return Math.round((new Date(loan.end_date).getTime() - new Date(loan.start_date).getTime()) / (1000 * 60 * 60 * 24 * 30.4375));
-        return installmentsPaid + installmentsLeft || loan.duration_months || null;
+        return loan.duration_months ?? null;
       })(),
     },
     monthly_breakdown: loan.monthly_breakdown,
     totals: {
       loan_cost: loanCost,
-      capital_total: Math.round(principal * 100) / 100,
+      capital_total: principal != null ? round2(principal) : null,
       interest_insurance_total: totalInterestInsurance,
       interest_total: totalInterest,
       insurance_total: totalInsurance,
       fees_total: feesTotal,
-      repaid_total: Math.round((repaidCapital + repaidInterest + repaidInsurance) * 100) / 100,
-      repaid_capital: Math.round(repaidCapital * 100) / 100,
+      repaid_total: repaidTotal,
+      repaid_capital: repaidCapital != null ? round2(repaidCapital) : null,
       repaid_interest: repaidInterest,
       repaid_insurance: repaidInsurance,
-      remaining_total: Math.round(loan.remaining * 100) / 100,
+      remaining_total: round2(loan.remaining),
       remaining_to_repay: remainingToRepay,
       remaining_pct: remainingPct,
     },
@@ -666,8 +637,8 @@ router.post('/api/loans', async (c) => {
       n(body.installments_paid),
       n(body.interest_rate),
       n(body.monthly_payment),
-      n(body.insurance_monthly) ?? 0,
-      n(body.fees_total) ?? 0,
+      n(body.insurance_monthly),
+      n(body.fees_total),
       'manual',
     ],
   });
@@ -727,9 +698,14 @@ router.patch('/api/loans/:loanId', async (c) => {
   if (body.installments_paid !== undefined) { detailUpdates.push('installments_paid = ?'); detailArgs.push(n(body.installments_paid)); }
   if (body.interest_rate !== undefined) { detailUpdates.push('interest_rate = ?'); detailArgs.push(n(body.interest_rate)); }
   if (body.monthly_payment !== undefined) { detailUpdates.push('monthly_payment = ?'); detailArgs.push(n(body.monthly_payment)); }
-  if (body.insurance_monthly !== undefined) { detailUpdates.push('insurance_monthly = ?'); detailArgs.push(n(body.insurance_monthly) ?? 0); }
-  if (body.fees_total !== undefined) { detailUpdates.push('fees_total = ?'); detailArgs.push(n(body.fees_total) ?? 0); }
-  if (body.source !== undefined) { detailUpdates.push('source = ?'); detailArgs.push(d(body.source) || 'manual'); }
+  if (body.insurance_monthly !== undefined) { detailUpdates.push('insurance_monthly = ?'); detailArgs.push(n(body.insurance_monthly)); }
+  if (body.fees_total !== undefined) { detailUpdates.push('fees_total = ?'); detailArgs.push(n(body.fees_total)); }
+  if (body.source !== undefined) {
+    detailUpdates.push('source = ?'); detailArgs.push(d(body.source) || 'manual');
+  } else if (detailUpdates.length > 0) {
+    // A user edit owns the loan: later Powens syncs and inference must not override it.
+    detailUpdates.push('source = ?'); detailArgs.push('manual');
+  }
 
   if (detailUpdates.length > 0) {
     // Try UPDATE first; if row doesn't exist, INSERT
@@ -750,7 +726,7 @@ router.patch('/api/loans/:loanId', async (c) => {
           body.loan_type !== undefined ? (d(body.loan_type) || 'amortizing') : 'amortizing',
           n(body.principal_amount), d(body.start_date), d(body.end_date),
           n(body.duration_months), n(body.installments_paid), n(body.interest_rate),
-          n(body.monthly_payment), n(body.insurance_monthly) ?? 0, n(body.fees_total) ?? 0,
+          n(body.monthly_payment), n(body.insurance_monthly), n(body.fees_total),
           'manual',
         ],
       });
@@ -952,7 +928,7 @@ router.post('/api/loans/:loanId/enrich', async (c) => {
     if (updates.length > 0) {
       args.push(loanId, userId);
       await db.execute({
-        sql: `UPDATE loan_details SET ${updates.join(', ')}, updated_at = datetime('now') WHERE bank_account_id = ? AND user_id = ?`,
+        sql: `UPDATE loan_details SET ${updates.join(', ')}, source = CASE WHEN source = 'manual' THEN source ELSE 'pdf' END, updated_at = datetime('now') WHERE bank_account_id = ? AND user_id = ?`,
         args,
       });
     }

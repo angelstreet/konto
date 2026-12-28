@@ -1,6 +1,6 @@
 import { API } from '../config';
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, Tooltip, PieChart, Pie, Cell } from 'recharts';
 import { Plus, Download, GraduationCap, Pencil, Trash2 } from 'lucide-react';
@@ -26,11 +26,11 @@ type LoanRow = {
   end_date: string | null;
   duration_months: number | null;
   installments_paid: number | null;
-  insurance_monthly: number;
+  insurance_monthly: number | null;
   monthly_breakdown: {
     capital: number | null;
     interest: number | null;
-    insurance: number;
+    insurance: number | null;
   };
   usage: 'personal' | 'professional';
   company_id: number | null;
@@ -40,8 +40,8 @@ type LoansResponse = {
   date: string;
   total_outstanding: number;
   summary: {
-    monthly_total: number;
-    monthly_breakdown: { capital: number; interest: number; insurance: number };
+    monthly_total: number | null;
+    monthly_breakdown: { capital: number | null; interest: number | null; insurance: number | null };
     avg_duration_years: number | null;
     avg_rate: number | null;
     capacity_available: number | null;
@@ -95,6 +95,7 @@ function parseNum(value: string): number | undefined {
 export default function LoansDashboard() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const authFetch = useAuthFetch();
   const { appendScope } = useFilter();
   const { formatCurrency } = usePreferences();
@@ -124,9 +125,21 @@ export default function LoansDashboard() {
   }, [data, loans, selectedProvider]);
 
   const fc = (amount: number | null | undefined) => {
-    const value = amount || 0;
-    return hideAmounts ? <span className="amount-masked">{formatCurrency(value)}</span> : formatCurrency(value);
+    if (amount === null || amount === undefined || !Number.isFinite(amount)) return <span className="text-muted">—</span>;
+    return hideAmounts ? <span className="amount-masked">{formatCurrency(amount)}</span> : formatCurrency(amount);
   };
+  const fillPrompt = (loan: LoanRow, title?: string) => (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); openEdit(loan); }}
+      className="inline-flex items-center gap-1 text-xs text-muted hover:text-accent-400 transition-colors"
+      title={title || (t('loan_fill_in_hint') || 'Renseigner les informations du prêt')}
+    >
+      <span>—</span>
+      <span>·</span>
+      <span className="underline underline-offset-2">{t('loan_fill_in') || 'Compléter'}</span>
+    </button>
+  );
   const formatLoanDate = (value: string | null) => {
     if (!value) return '-';
     const dt = new Date(value);
@@ -135,11 +148,11 @@ export default function LoansDashboard() {
   };
 
   const summary = useMemo(() => {
-    const monthlyCapital = filteredLoans.reduce((s, l) => s + (l.monthly_breakdown.capital || 0), 0);
-    const monthlyInterest = filteredLoans.reduce((s, l) => s + (l.monthly_breakdown.interest || 0), 0);
-    const monthlyInsurance = filteredLoans.reduce((s, l) => s + (l.monthly_breakdown.insurance || 0), 0);
-    const monthlyTotal = filteredLoans.reduce((s, l) => s + (l.monthly_payment || 0), 0);
-    return { monthlyCapital, monthlyInterest, monthlyInsurance, monthlyTotal };
+    const knownMonthly = filteredLoans.filter((l) => l.monthly_payment != null);
+    const monthlyTotal = knownMonthly.length > 0
+      ? knownMonthly.reduce((s, l) => s + (l.monthly_payment || 0), 0)
+      : null;
+    return { monthlyTotal };
   }, [filteredLoans]);
 
   const totalOutstanding = filteredLoans.reduce((s, l) => s + l.remaining, 0);
@@ -175,6 +188,18 @@ export default function LoansDashboard() {
     setForm(EMPTY_FORM);
     setEditingLoanId(null);
   };
+
+  // Open the edit modal when arriving from a detail page prompt (/loans?edit=<id>).
+  useEffect(() => {
+    const editId = Number(searchParams.get('edit'));
+    if (!Number.isFinite(editId) || editId <= 0 || showModal) return;
+    const loan = loans.find((l) => l.loan_id === editId);
+    if (!loan) return;
+    openEdit(loan);
+    const next = new URLSearchParams(searchParams);
+    next.delete('edit');
+    setSearchParams(next, { replace: true });
+  }, [loans, searchParams, showModal]);
 
   const onSave = async () => {
     setSaving(true);
@@ -367,7 +392,7 @@ export default function LoansDashboard() {
                 </div>
                 <div className="bg-surface rounded-xl border border-border p-4">
                   <div className="text-xs text-muted uppercase">{t('loan_avg_rate') || 'Taux moyen'}</div>
-                  <div className="text-2xl sm:text-3xl mt-3">{data.summary.avg_rate != null ? `${data.summary.avg_rate} %` : '-'}</div>
+                  <div className="text-2xl sm:text-3xl mt-3">{data.summary.avg_rate != null ? `${data.summary.avg_rate} %` : <span className="text-muted">—</span>}</div>
                 </div>
               </div>
 
@@ -400,8 +425,8 @@ export default function LoansDashboard() {
                             return parts.length > 0 ? <div className="text-xs text-muted">{parts.join(' · ')}</div> : null;
                           })()}
                         </td>
-                        <td className="px-4 py-3 text-right">{loan.repaid_pct != null ? `${Math.round(loan.repaid_pct)} %` : '-'}</td>
-                        <td className="px-4 py-3 text-right">{loan.interest_rate != null ? `${loan.interest_rate} %` : '-'}</td>
+                        <td className="px-4 py-3 text-right">{loan.repaid_pct != null ? `${Math.round(loan.repaid_pct)} %` : fillPrompt(loan, t('loan_fill_in_principal_hint') || 'Renseigner le capital initial et la date de début')}</td>
+                        <td className="px-4 py-3 text-right">{loan.interest_rate != null ? `${loan.interest_rate} %` : fillPrompt(loan, t('loan_fill_in_rate_hint') || "Renseigner le taux d'intérêt")}</td>
                         <td className="px-4 py-3 text-right">{loan.monthly_breakdown.insurance ? fc(loan.monthly_breakdown.insurance) : '-'}</td>
                         <td className="px-4 py-3 text-right">{loan.monthly_payment != null ? fc(loan.monthly_payment) : '-'}</td>
                         <td className="px-4 py-3 text-right">{fc(loan.remaining)}</td>
@@ -433,11 +458,20 @@ export default function LoansDashboard() {
                         return parts.length > 0 ? <div className="text-xs text-muted mb-2">{parts.join(' · ')}</div> : null;
                       })()}
                       <div className="text-2xl font-semibold text-accent-400 mb-1">{fc(loan.remaining)}</div>
-                      <div className="text-xs text-muted mb-1">{loan.repaid_pct != null ? `${t('loan_repaid_sentence') || 'Vous avez remboursé'} ${Math.round(loan.repaid_pct)} %` : (t('loan_no_data') || 'Pas de données')}</div>
-                      <div className="h-1.5 bg-background rounded-full overflow-hidden">
-                        <div className="h-full bg-accent-500" style={{ width: `${Math.max(0, Math.min(100, loan.repaid_pct || 0))}%` }} />
-                      </div>
+                      {loan.repaid_pct != null ? (
+                        <>
+                          <div className="text-xs text-muted mb-1">{`${t('loan_repaid_sentence') || 'Vous avez remboursé'} ${Math.round(loan.repaid_pct)} %`}</div>
+                          <div className="h-1.5 bg-background rounded-full overflow-hidden">
+                            <div className="h-full bg-accent-500" style={{ width: `${Math.max(0, Math.min(100, loan.repaid_pct))}%` }} />
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-xs text-muted mb-1">{t('loan_repaid_unknown') || 'Capital initial non renseigné'}</div>
+                      )}
                     </button>
+                    {loan.repaid_pct == null && (
+                      <div className="mt-1">{fillPrompt(loan, t('loan_fill_in_principal_hint') || 'Renseigner le capital initial et la date de début')}</div>
+                    )}
                     <div className="flex justify-end gap-2 mt-2">
                       <button className="p-1.5 rounded hover:bg-background" onClick={() => openEdit(loan)}><Pencil size={14} /></button>
                       <button className="p-1.5 rounded hover:bg-background text-red-300" onClick={() => onDelete(loan)}><Trash2 size={14} /></button>
