@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import db from '../db.js';
+import { sanitizeLoanRaw, LEGACY_GUESS_SOURCES } from '../loanDetails.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
@@ -372,7 +373,7 @@ router.get('/api/assets/:id/cashflow', async (c) => {
             WHERE ba.id = ? AND ba.user_id = ? AND ba.type = 'loan' LIMIT 1`,
       args: [asset.linked_loan_account_id, userId],
     });
-    const row = loanRes.rows[0] as any;
+    const row = sanitizeLoanRaw(loanRes.rows[0] as any);
     if (row) {
       const monthlyPayment = Number(row.monthly_payment) || 0;
       const insurance = Number(row.insurance_monthly) || 0;
@@ -1322,7 +1323,7 @@ router.get('/api/properties/:assetId/arbitrage', async (c) => {
             WHERE ba.id = ? AND ba.user_id = ? AND ba.type = 'loan' LIMIT 1`,
       args: [asset.linked_loan_account_id, userId],
     });
-    const row = loanRes.rows[0] as any;
+    const row = sanitizeLoanRaw(loanRes.rows[0] as any);
     if (row) {
       // A loan's balance is stored negative; the page wants the capital owed.
       const balance = Math.abs(Math.min(Number(row.balance) || 0, 0));
@@ -1332,7 +1333,7 @@ router.get('/api/properties/:assetId/arbitrage', async (c) => {
       // instalment is balance / duration with the interest ignored, so it runs
       // ~14 % under the real one and a schedule projected from it is fiction.
       // Treat it as unusable rather than project confidently from invented data.
-      const estimated = row.source === 'estimated'
+      const estimated = LEGACY_GUESS_SOURCES.has(String(row.source || ''))
         || (duration > 0 && payment > 0 && Math.abs(payment - balance / duration) < 0.5);
       loan = {
         account_id: Number(row.id),

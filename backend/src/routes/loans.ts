@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import db from '../db.js';
 import { getUserId } from '../shared.js';
+import { sanitizeLoanRaw, LEGACY_GUESS_SOURCES } from '../loanDetails.js';
 
 const router = new Hono();
 
@@ -72,27 +73,6 @@ function buildScopeWhere(usage: string | undefined, companyId: string | undefine
     args.push(companyId);
   }
   return { where, args };
-}
-
-// Older inference passes wrote guessed principal / dates / duration / rate / insurance /
-// fees into loan_details with source 'inferred' or 'estimated'. Hide those values from
-// responses while keeping factual fields inferred from transactions (installments_paid,
-// monthly_payment). Rows owned by the user, a PDF import or Powens are left untouched.
-const LEGACY_GUESS_SOURCES = new Set(['inferred', 'estimated']);
-
-function sanitizeLoanRaw(raw: any): any {
-  const source = String(raw?.source || '');
-  if (!LEGACY_GUESS_SOURCES.has(source)) return raw;
-  return {
-    ...raw,
-    principal_amount: null,
-    start_date: null,
-    end_date: null,
-    duration_months: null,
-    interest_rate: null,
-    insurance_monthly: null,
-    fees_total: null,
-  };
 }
 
 // Infer only facts observable from the transaction history (number of installments
@@ -687,6 +667,14 @@ router.patch('/api/loans/:loanId', async (c) => {
     });
   }
 
+  const existingDetailsRes = await db.execute({
+    sql: 'SELECT source FROM loan_details WHERE user_id = ? AND bank_account_id = ? LIMIT 1',
+    args: [userId, loanId],
+  });
+  const existingSource = existingDetailsRes.rows.length > 0
+    ? String((existingDetailsRes.rows[0] as any).source || '')
+    : '';
+
   // Build loan_details partial update — only touch fields that were sent
   const detailUpdates: string[] = [];
   const detailArgs: any[] = [];
@@ -700,11 +688,28 @@ router.patch('/api/loans/:loanId', async (c) => {
   if (body.monthly_payment !== undefined) { detailUpdates.push('monthly_payment = ?'); detailArgs.push(n(body.monthly_payment)); }
   if (body.insurance_monthly !== undefined) { detailUpdates.push('insurance_monthly = ?'); detailArgs.push(n(body.insurance_monthly)); }
   if (body.fees_total !== undefined) { detailUpdates.push('fees_total = ?'); detailArgs.push(n(body.fees_total)); }
+  const hasDetailEdits = detailUpdates.length > 0;
+  const becomesManual = hasDetailEdits && (body.source === undefined || d(body.source) === 'manual');
   if (body.source !== undefined) {
     detailUpdates.push('source = ?'); detailArgs.push(d(body.source) || 'manual');
-  } else if (detailUpdates.length > 0) {
+  } else if (hasDetailEdits) {
     // A user edit owns the loan: later Powens syncs and inference must not override it.
     detailUpdates.push('source = ?'); detailArgs.push('manual');
+  }
+
+  // When a legacy inferred/estimated row becomes user-owned, clear every guessed field
+  // that the request did not explicitly provide (explicit nulls count as provided).
+  // Keep observed fields (monthly_payment, installments_paid) untouched.
+  if (LEGACY_GUESS_SOURCES.has(existingSource) && becomesManual) {
+    const guessedFields = [
+      'principal_amount', 'start_date', 'end_date', 'duration_months',
+      'interest_rate', 'insurance_monthly', 'fees_total',
+    ];
+    for (const field of guessedFields) {
+      if (body[field] === undefined) {
+        detailUpdates.push(`${field} = NULL`);
+      }
+    }
   }
 
   if (detailUpdates.length > 0) {

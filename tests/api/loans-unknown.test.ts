@@ -73,6 +73,8 @@ beforeAll(async () => {
   user = await dbMod.ensureUser('loan-unknown-user');
 
   const loansRoutes = (await import('../../backend/src/routes/loans.js')).default;
+  const apiV1Routes = (await import('../../backend/src/routes/api_v1.js')).default;
+  const patrimoineRoutes = (await import('../../backend/src/routes/patrimoine.js')).default;
   const loanDetailsMod = await import('../../backend/src/loanDetails.js');
   ({ inferAndPersistLoanDetails } = await import('../../backend/src/routes/loans.js'));
   ({ upsertPowensLoanDetails } = loanDetailsMod);
@@ -85,6 +87,8 @@ beforeAll(async () => {
     await next();
   });
   app.route('', loansRoutes);
+  app.route('', apiV1Routes);
+  app.route('', patrimoineRoutes);
 });
 
 afterAll(() => {
@@ -382,5 +386,106 @@ describe('manual loan creation with unknown fields', () => {
     const after = await req(`/api/loans/${loanId}`);
     expect(after.body.loan.interest_rate).toBe(1.5);
     expect(after.body.loan.repaid_pct).toBe(50);
+  });
+});
+
+describe('partial edit of a legacy inferred loan', () => {
+  it('editing only interest_rate clears unsubmitted guessed fields and keeps them hidden', async () => {
+    const otherUser = await (await import('../../backend/src/db.js')).ensureUser('loan-partial-edit');
+    const acc = await db.execute({
+      sql: `INSERT INTO bank_accounts (user_id, provider, name, type, usage, balance)
+            VALUES (?, 'powens', 'Legacy Partial', 'loan', 'personal', -70000)`,
+      args: [otherUser],
+    });
+    const loanId = Number(acc.lastInsertRowid);
+    await db.execute({
+      sql: `INSERT INTO loan_details
+              (user_id, bank_account_id, loan_type, principal_amount, start_date, end_date,
+               duration_months, installments_paid, interest_rate, monthly_payment,
+               insurance_monthly, fees_total, source)
+            VALUES (?, ?, 'amortizing', 70000, '2026-12-01', '2036-12-01', 120, 5, 3.1, 500, 0, 0, 'inferred')`,
+      args: [otherUser, loanId],
+    });
+
+    const headers = { 'x-test-user': 'loan-partial-edit' };
+    const patch = await app.request(`/api/loans/${loanId}`, {
+      method: 'PATCH',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ interest_rate: 4.5 }),
+    });
+    expect(patch.status).toBe(200);
+
+    const row = (await db.execute({ sql: 'SELECT * FROM loan_details WHERE bank_account_id = ?', args: [loanId] })).rows[0] as any;
+    expect(row.source).toBe('manual');
+    expect(Number(row.interest_rate)).toBe(4.5);
+    expect(row.principal_amount).toBeNull();
+    expect(row.start_date).toBeNull();
+    expect(row.end_date).toBeNull();
+    expect(row.duration_months).toBeNull();
+    expect(row.insurance_monthly).toBeNull();
+    expect(row.fees_total).toBeNull();
+    // observed transaction fields are kept
+    expect(Number(row.monthly_payment)).toBe(500);
+    expect(Number(row.installments_paid)).toBe(5);
+
+    const detail = await (await app.request(`/api/loans/${loanId}`, { headers })).json();
+    expect(detail.loan.repaid_pct).toBeNull();
+    expect(detail.loan.principal_amount).toBeUndefined();
+    expect(detail.loan.start_date).toBeNull();
+    expect(detail.loan.interest_rate).toBe(4.5);
+    expect(detail.totals.remaining_pct).toBeNull();
+
+    const list = await (await app.request('/api/loans', { headers })).json();
+    const loan = list.loans.find((l: any) => l.loan_id === loanId);
+    expect(loan.principal_amount).toBeNull();
+    expect(loan.start_date).toBeNull();
+    expect(loan.repaid_pct).toBeNull();
+    expect(loan.interest_rate).toBe(4.5);
+  });
+});
+
+describe('other read endpoints hide legacy inferred guesses', () => {
+  it('/api/v1/loans and patrimoine arbitrage do not leak guessed rate, principal or dates', async () => {
+    const otherUser = await (await import('../../backend/src/db.js')).ensureUser('loan-leak-user');
+    const acc = await db.execute({
+      sql: `INSERT INTO bank_accounts (user_id, provider, name, type, usage, balance)
+            VALUES (?, 'powens', 'Legacy Leak', 'loan', 'personal', -70000)`,
+      args: [otherUser],
+    });
+    const loanId = Number(acc.lastInsertRowid);
+    await db.execute({
+      sql: `INSERT INTO loan_details
+              (user_id, bank_account_id, loan_type, principal_amount, start_date, end_date,
+               duration_months, installments_paid, interest_rate, monthly_payment,
+               insurance_monthly, fees_total, source)
+            VALUES (?, ?, 'amortizing', 70000, '2026-12-01', '2036-12-01', 120, 5, 3.1, 500, 0, 0, 'inferred')`,
+      args: [otherUser, loanId],
+    });
+    const asset = await db.execute({
+      sql: `INSERT INTO assets (user_id, type, name, purchase_price, current_value, linked_loan_account_id)
+            VALUES (?, 'real_estate', 'Maison Legacy', 150000, 200000, ?)`,
+      args: [otherUser, loanId],
+    });
+    const assetId = Number(asset.lastInsertRowid);
+
+    const headers = { 'x-test-user': 'loan-leak-user' };
+    const v1Res = await app.request('/api/v1/loans', { headers });
+    expect(v1Res.status).toBe(200);
+    const v1Text = await v1Res.text();
+    expect(v1Text).not.toContain('3.1');
+    const v1 = JSON.parse(v1Text);
+    expect(v1.loans).toHaveLength(1);
+    expect(v1.loans[0].rate).toBeNull();
+    expect(v1.loans[0].start_date).toBeNull();
+    expect(v1.loans[0].end_date).toBeNull();
+    expect(v1.loans[0].duration_months).toBeNull();
+    expect(v1.loans[0].insurance_monthly).toBeNull();
+
+    const arbRes = await app.request(`/api/properties/${assetId}/arbitrage`, { headers });
+    expect(arbRes.status).toBe(200);
+    const arb = await arbRes.json();
+    expect(arb.loan).toBeTruthy();
+    expect(arb.loan.rate).not.toBe(3.1);
+    expect(arb.loan.estimated).toBe(true);
   });
 });

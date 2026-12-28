@@ -1,4 +1,5 @@
 import db from '../db.js';
+import { sanitizeLoanRaw } from '../loanDetails.js';
 import { categorizeTransaction } from '../categorizer.js';
 import { getCryptoEurPrices, getFiatEurRates, accountBalanceEur } from '../shared.js';
 import { netWorthEur } from '../money.js';
@@ -173,19 +174,22 @@ async function listLoans(userId: number) {
     args: [userId],
   });
 
-  const loans = (result.rows as any[]).map((r) => ({
-    id: Number(r.id),
-    name: r.name || '',
-    remaining_amount: roundMoney(r.balance),
-    monthly_payment: r.monthly_payment ? roundMoney(r.monthly_payment) : null,
-    rate: r.interest_rate ? roundMoney(r.interest_rate) : null,
-    start_date: r.start_date || null,
-    end_date: r.end_date || null,
-    duration_months: r.duration_months || null,
-    installments_paid: r.installments_paid || null,
-    insurance_monthly: r.insurance_monthly ? roundMoney(r.insurance_monthly) : null,
-    provider: r.bank_name || null,
-  }));
+  const loans = (result.rows as any[]).map((raw) => {
+    const r = sanitizeLoanRaw(raw);
+    return {
+      id: Number(r.id),
+      name: r.name || '',
+      remaining_amount: roundMoney(r.balance),
+      monthly_payment: r.monthly_payment ? roundMoney(r.monthly_payment) : null,
+      rate: r.interest_rate ? roundMoney(r.interest_rate) : null,
+      start_date: r.start_date || null,
+      end_date: r.end_date || null,
+      duration_months: r.duration_months || null,
+      installments_paid: r.installments_paid || null,
+      insurance_monthly: r.insurance_monthly ? roundMoney(r.insurance_monthly) : null,
+      provider: r.bank_name || null,
+    };
+  });
 
   const latestEndDate = loans.map((loan) => loan.end_date).filter(Boolean).sort().at(-1) || null;
 

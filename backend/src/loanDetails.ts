@@ -54,3 +54,25 @@ export async function upsertPowensLoanDetails(
     args: [userId, bankAccountId, principal, startDate, endDate, rate, monthlyPayment],
   });
 }
+
+// Older inference passes wrote guessed principal / dates / duration / rate / insurance /
+// fees into loan_details with source 'inferred' or 'estimated'. Hide those values from
+// responses while keeping factual fields inferred from transactions (installments_paid,
+// monthly_payment). Rows owned by the user, a PDF import or Powens are left untouched.
+export const LEGACY_GUESS_SOURCES = new Set(['inferred', 'estimated']);
+
+export function sanitizeLoanRaw(raw: any): any {
+  if (!raw) return raw;
+  const source = String(raw.source || '');
+  if (!LEGACY_GUESS_SOURCES.has(source)) return raw;
+  return {
+    ...raw,
+    principal_amount: null,
+    start_date: null,
+    end_date: null,
+    duration_months: null,
+    interest_rate: null,
+    insurance_monthly: null,
+    fees_total: null,
+  };
+}
