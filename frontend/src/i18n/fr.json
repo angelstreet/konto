@@ -808,5 +808,12 @@
   "fiscal_docs_error_drive_expired": "Google Drive est déconnecté. Reconnectez-le avec le bandeau en haut de page.",
   "privacy": "Confidentialité",
   "privacy_policy": "Politique de confidentialité",
-  "nav_subscriptions": "Abonnements"
+  "nav_subscriptions": "Abonnements",
+  "home_intro": "Konto est un tableau de bord de finances personnelles et de petites entreprises : comptes bancaires, placements, prêts, patrimoine, factures et documents fiscaux français au même endroit.",
+  "home_features_title": "Ce que fait Konto",
+  "home_feature_accounts": "Réunit vos comptes bancaires, placements, cryptos, prêts et biens, et affiche votre patrimoine net.",
+  "home_feature_invoices": "Rapproche vos factures et justificatifs de vos transactions bancaires.",
+  "home_feature_tax": "Vous aide à préparer les comptes de votre entreprise et vos documents fiscaux français.",
+  "home_drive_title": "Comment Konto utilise Google Drive",
+  "home_drive_text": "La connexion à Google Drive est facultative. Si vous l'activez, Konto lit les factures, justificatifs et comptes annuels que vous y conservez, les rapproche de vos transactions bancaires et y enregistre les documents que vous ajoutez. Les données Google Drive servent uniquement à ces fonctions, jamais à la publicité ni à l'entraînement de modèles d'IA."
 }

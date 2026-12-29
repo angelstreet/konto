@@ -808,5 +808,12 @@
   "fiscal_docs_error_drive_expired": "Google Drive is disconnected. Reconnect it with the banner at the top of the page.",
   "privacy": "Privacy",
   "privacy_policy": "Privacy Policy",
-  "nav_subscriptions": "Subscriptions"
+  "nav_subscriptions": "Subscriptions",
+  "home_intro": "Konto is a personal and small-business finance dashboard: bank accounts, investments, loans, assets, invoices and French tax documents in one place.",
+  "home_features_title": "What Konto does",
+  "home_feature_accounts": "Brings your bank accounts, investments, crypto, loans and assets together and shows your net worth.",
+  "home_feature_invoices": "Matches your invoices and receipts with your bank transactions.",
+  "home_feature_tax": "Helps you prepare company accounts and French tax paperwork.",
+  "home_drive_title": "How Konto uses Google Drive",
+  "home_drive_text": "Connecting Google Drive is optional. If you connect it, Konto reads the invoices, receipts and annual accounts you keep there, matches them with your bank transactions and saves the documents you add. Google Drive data is used only for these features, and never for advertising or to train AI models."
 }
