@@ -34,6 +34,7 @@ import { PreferencesProvider, usePreferences } from './PreferencesContext';
 import { AmountVisibilityProvider } from './AmountVisibilityContext';
 import { LogoutProvider } from './LogoutContext';
 import { HomeIntro, HomeInfo } from './components/HomeInfo';
+import KontoMark from './components/KontoMark';
 import { AssistantProvider } from './AssistantContext';
 import Assistant from './pages/Assistant';
 import CookieConsent from './components/CookieConsent';
@@ -156,6 +157,7 @@ function ClerkApp() {
     return (
       <div className="min-h-dvh bg-background flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-sm text-center">
+          <KontoMark className="w-14 h-14 mx-auto mb-3" />
           <h1 className="wordmark text-3xl mb-2">Konto</h1>
           <HomeIntro />
           <SignIn

@@ -2,6 +2,7 @@ import { PlayCircle } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { enableSandbox } from '../sandbox';
+import KontoMark from '../components/KontoMark';
 
 interface Props {
   onLogin: () => void;
@@ -30,6 +31,7 @@ export default function Login({ onLogin }: Props) {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
+        <KontoMark className="w-14 h-14 mx-auto mb-3" />
         <h1 className="wordmark text-3xl text-center mb-2">Konto</h1>
         <p className="text-muted text-center mb-8 text-sm">Comptabilité simplifiée</p>
 
