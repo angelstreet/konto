@@ -794,5 +794,10 @@
   "fiscal_kf_dettesFinancieres": "Emprunts",
   "fiscal_kf_comptesCourants": "Comptes courants d'associés",
   "yes": "Oui",
-  "no": "Non"
+  "no": "Non",
+  "drive_reconnect_title": "Google Drive est déconnecté",
+  "drive_reconnect_desc_one": "Reconnectez-vous pour retrouver vos documents.",
+  "drive_reconnect_desc_other": "{{count}} connexions à renouveler, une à la fois.",
+  "drive_reconnect_failed": "La connexion n'a pas pu démarrer. Réessayez.",
+  "fiscal_docs_error_drive_expired": "Google Drive est déconnecté. Reconnectez-le avec le bandeau en haut de page."
 }

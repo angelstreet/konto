@@ -1,6 +1,7 @@
 import { ReactNode, useState, useEffect } from 'react';
 import BottomNav from './BottomNav';
 import Sidebar from './Sidebar';
+import DriveReconnectBanner from './DriveReconnectBanner';
 import { isSandbox, disableSandbox } from '../sandbox';
 
 interface Props {
@@ -49,7 +50,10 @@ export default function Layout({ children, onLogout }: Props) {
         }`}
       >
         {/* Centered in the space beside the sidebar on wide screens */}
-        <div className="max-w-[68rem] mx-auto">{children}</div>
+        <div className="max-w-[68rem] mx-auto">
+          <DriveReconnectBanner />
+          {children}
+        </div>
       </main>
 
       <div className="md:hidden">

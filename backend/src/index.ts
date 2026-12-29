@@ -250,7 +250,7 @@ app.use('/api/*', async (c, next) => {
 
   // Public endpoints that don't need auth
   const path = c.req.path;
-  if (path === '/api/health' || path === '/api/bank-callback' || path === '/api/coinbase-callback' || path === '/api/preferences' || path === '/api/bank/webview') return next();
+  if (path === '/api/health' || path === '/api/bank-callback' || path === '/api/coinbase-callback' || path === '/api/drive-callback' || path === '/api/preferences' || path === '/api/bank/webview') return next();
 
   // A reconnect link carrying its own single-use token authenticates itself —
   // it has to, because it is opened from a notification in a browser with no
