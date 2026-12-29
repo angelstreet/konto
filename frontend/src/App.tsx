@@ -32,6 +32,7 @@ import { FilterProvider } from './FilterContext';
 import { PreferencesProvider, usePreferences } from './PreferencesContext';
 import { AmountVisibilityProvider } from './AmountVisibilityContext';
 import { LogoutProvider } from './LogoutContext';
+import { HomeIntro, HomeInfo } from './components/HomeInfo';
 import CookieConsent from './components/CookieConsent';
 import Privacy from './pages/Privacy';
 import Ranking from './pages/Ranking';
@@ -149,12 +150,10 @@ function ClerkApp() {
     }
 
     return (
-      <div className="min-h-dvh bg-background flex items-center justify-center px-4">
+      <div className="min-h-dvh bg-background flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-sm text-center">
           <h1 className="wordmark text-3xl mb-2">Konto</h1>
-          <p className="text-muted text-sm mb-3">
-            Vos comptes bancaires, placements, prêts, patrimoine, factures et documents fiscaux réunis dans un seul tableau de bord.
-          </p>
+          <HomeIntro />
           <SignIn
             routing="hash"
             appearance={{
@@ -197,9 +196,7 @@ function ClerkApp() {
               🎮 Essayer en mode démo
             </button>
           </div>
-          <p className="mt-6 text-xs text-muted">
-            <a href={`${import.meta.env.BASE_URL}privacy.html`} className="underline hover:text-white">Politique de confidentialité · Privacy Policy</a>
-          </p>
+          <HomeInfo />
         </div>
       </div>
     );
