@@ -8,6 +8,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
+import { isAdmin } from '../ownership.js';
 import { manualBlacklistHandler } from '../middleware/ipBlacklist.js';
 
 const router = new Hono();
@@ -64,13 +65,15 @@ router.get('/api/admin/audit-log', async (c) => {
 
 // --- Users ---
 router.get('/api/users', async (c) => {
-  // PII cleanup task #950: remove name, phone, address from response
-  const result = await db.execute(`
+  // Only the caller's own row: this used to list everyone.
+  const userId = await getUserId(c);
+  const result = await db.execute({ sql: `
     SELECT u.id, u.role, u.clerk_id, u.created_at,
            COALESCE(up.email, '') AS email, up.city, up.country
     FROM users u
     LEFT JOIN user_profiles up ON up.user_id = u.id
-  `);
+    WHERE u.id = ?
+  `, args: [userId] });
   return c.json(result.rows);
 });
 
@@ -89,6 +92,7 @@ router.post('/api/settings/api-keys', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const name = body.name || 'default';
   const scope = body.scope === 'analytics' ? 'analytics' : 'personal';
+  if (scope === 'analytics' && !(await isAdmin(userId))) return c.json({ error: 'Analytics keys are for admins only' }, 403);
   const rawKey = generateApiKey();
   const keyHash = sha256(rawKey);
   const keyPrefix = rawKey.slice(0, 14); // 'konto_' + first 8 chars

@@ -70,7 +70,7 @@ All endpoints are prefixed with `/api/`.
 #### Users
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/users` | List all users |
+| GET | `/api/users` | The caller's own user row |
 
 #### Companies
 | Method | Path | Description |

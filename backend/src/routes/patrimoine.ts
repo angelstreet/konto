@@ -9,6 +9,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          calcInvestmentDiff, calcInvDiff, getCryptoEurPrices, updateCryptoBalanceNative,
          getFiatEurRates, accountBalanceEur } from '../shared.js';
 import { netWorthEur } from '../money.js';
+import { ownsAccount, ownsCompany } from '../ownership.js';
 import { parseSmoobuCredentials, smoobuFetch } from '../smoobu-client.js';
 import { estimatePropertyPrice } from '../services/propertyEstimation.js';
 import { createPatrimoineSnapshot, MAX_PLAUSIBLE_EUR } from '../services/snapshots.js';
@@ -608,6 +609,7 @@ router.get('/api/assets/:id/cashflow', async (c) => {
 router.post('/api/assets', async (c) => {
   const userId = await getUserId(c);
   const body = await c.req.json() as any;
+  if (body.linked_loan_account_id && !(await ownsAccount(userId, body.linked_loan_account_id))) return c.json({ error: 'Unknown loan account' }, 400);
   const result = await db.execute({
     sql: `INSERT INTO assets (user_id, type, name, purchase_price, notary_fees, travaux, purchase_date, current_value, current_value_date, photo_url, linked_loan_account_id, notes, address, citycode, latitude, longitude, surface, property_type, estimated_value, estimated_price_m2, estimation_date, property_usage, monthly_rent, tenant_name, kozy_property_id, usage, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [userId, body.type, body.name, body.purchase_price || null, body.notary_fees || null, body.travaux || null, body.purchase_date || null, body.current_value || null, body.current_value_date || null, body.photo_url || null, body.linked_loan_account_id || null, body.notes || null, body.address || null, body.citycode || null, body.latitude || null, body.longitude || null, body.surface || null, body.property_type || null, body.estimated_value || null, body.estimated_price_m2 || null, body.estimated_value ? new Date().toISOString() : null, body.property_usage || 'principal', body.monthly_rent || null, body.tenant_name || null, body.kozy_property_id || null, body.usage || 'personal', body.company_id || null]
@@ -633,8 +635,12 @@ router.patch('/api/assets/:id', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json() as any;
 
-  const owned = await db.execute({ sql: 'SELECT id FROM assets WHERE id = ? AND user_id = ?', args: [id, userId] });
+  const owned = await db.execute({ sql: 'SELECT id, linked_loan_account_id FROM assets WHERE id = ? AND user_id = ?', args: [id, userId] });
   if (owned.rows.length === 0) return c.json({ error: 'Not found' }, 404);
+
+  // Saving a form sends the stored link back unchanged: only a new link needs checking.
+  if (body.linked_loan_account_id && Number(body.linked_loan_account_id) !== Number(owned.rows[0].linked_loan_account_id)
+      && !(await ownsAccount(userId, body.linked_loan_account_id))) return c.json({ error: 'Unknown loan account' }, 400);
 
   const fields = ['type', 'name', 'purchase_price', 'notary_fees', 'travaux', 'purchase_date', 'current_value', 'current_value_date', 'photo_url', 'linked_loan_account_id', 'notes', 'address', 'citycode', 'latitude', 'longitude', 'surface', 'property_type', 'estimated_value', 'estimated_price_m2', 'estimation_date', 'property_usage', 'monthly_rent', 'tenant_name', 'kozy_property_id', 'usage', 'company_id'];
   const updates: string[] = [];
@@ -697,7 +703,9 @@ router.post('/api/accounts/:id/update-balance', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json() as any;
   if (body.balance === undefined) return c.json({ error: 'Balance required' }, 400);
-  await db.execute({ sql: 'UPDATE bank_accounts SET balance = ?, last_sync = ? WHERE id = ?', args: [body.balance, new Date().toISOString(), id] });
+  const userId = await getUserId(c);
+  const updated = await db.execute({ sql: 'UPDATE bank_accounts SET balance = ?, last_sync = ? WHERE id = ? AND user_id = ?', args: [body.balance, new Date().toISOString(), id, userId] });
+  if (updated.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   const account = await db.execute({ sql: 'SELECT * FROM bank_accounts WHERE id = ?', args: [id] });
   return c.json(account.rows[0]);
 });
@@ -740,14 +748,17 @@ router.get('/api/estimation/price', async (c) => {
 });
 
 router.post('/api/estimation/refresh-all', async (c) => {
+  const userId = await getUserId(c);
   try {
     const assetsResult = await db.execute({
       sql: `SELECT id, citycode, latitude, longitude, surface, property_type
             FROM assets
-            WHERE type = 'real_estate'
+            WHERE user_id = ?
+              AND type = 'real_estate'
               AND citycode IS NOT NULL
               AND surface IS NOT NULL
-              AND surface > 0`
+              AND surface > 0`,
+      args: [userId],
     });
 
     let updated = 0;
@@ -1018,7 +1029,7 @@ router.get('/api/report/patrimoine', async (c) => {
 
   const accountsResult = await db.execute({ sql: 'SELECT * FROM bank_accounts WHERE hidden = 0 AND user_id = ?', args: [userId] });
   const assetsResult = await db.execute({
-    sql: `SELECT a.*, ba.balance as loan_balance FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id WHERE a.user_id = ?`,
+    sql: `SELECT a.*, ba.balance as loan_balance FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id AND ba.user_id = a.user_id WHERE a.user_id = ?`,
     args: [userId]
   });
 
@@ -1146,7 +1157,7 @@ router.get('/api/report/patrimoine/last/html', async (c) => {
 router.get('/api/income', async (c) => {
   const userId = await getUserId(c);
   const result = await db.execute({
-    sql: `SELECT ie.*, co.name as company_name FROM income_entries ie LEFT JOIN companies co ON co.id = ie.company_id WHERE ie.user_id = ? ORDER BY ie.year DESC, ie.start_date DESC, ie.employer`,
+    sql: `SELECT ie.*, co.name as company_name FROM income_entries ie LEFT JOIN companies co ON co.id = ie.company_id AND co.user_id = ie.user_id WHERE ie.user_id = ? ORDER BY ie.year DESC, ie.start_date DESC, ie.employer`,
     args: [userId]
   });
   return c.json({ entries: result.rows });
@@ -1156,6 +1167,7 @@ router.post('/api/income', async (c) => {
   const userId = await getUserId(c);
   const { year, employer, job_title, country, gross_annual, net_annual, start_date, end_date, company_id } = await c.req.json();
   if (!year || !employer || !gross_annual) return c.json({ error: 'Missing required fields' }, 400);
+  if (company_id && !(await ownsCompany(userId, company_id))) return c.json({ error: 'Unknown company' }, 400);
   const result = await db.execute({
     sql: 'INSERT INTO income_entries (user_id, year, employer, job_title, country, gross_annual, net_annual, start_date, end_date, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     args: [userId, year, employer, job_title || null, country || 'FR', gross_annual, net_annual || null, start_date || null, end_date || null, company_id || null]
@@ -1164,18 +1176,23 @@ router.post('/api/income', async (c) => {
 });
 
 router.put('/api/income/:id', async (c) => {
+  const userId = await getUserId(c);
   const id = c.req.param('id');
   const { year, employer, job_title, country, gross_annual, net_annual, start_date, end_date, company_id } = await c.req.json();
-  await db.execute({
-    sql: 'UPDATE income_entries SET year=?, employer=?, job_title=?, country=?, gross_annual=?, net_annual=?, start_date=?, end_date=?, company_id=? WHERE id=?',
-    args: [year, employer, job_title || null, country || 'FR', gross_annual, net_annual || null, start_date || null, end_date || null, company_id || null, id]
+  if (company_id && !(await ownsCompany(userId, company_id))) return c.json({ error: 'Unknown company' }, 400);
+  const updated = await db.execute({
+    sql: 'UPDATE income_entries SET year=?, employer=?, job_title=?, country=?, gross_annual=?, net_annual=?, start_date=?, end_date=?, company_id=? WHERE id=? AND user_id=?',
+    args: [year, employer, job_title || null, country || 'FR', gross_annual, net_annual || null, start_date || null, end_date || null, company_id || null, id, userId]
   });
+  if (updated.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   return c.json({ success: true });
 });
 
 router.delete('/api/income/:id', async (c) => {
   const id = c.req.param('id');
-  await db.execute({ sql: 'DELETE FROM income_entries WHERE id = ?', args: [id] });
+  const userId = await getUserId(c);
+  const deleted = await db.execute({ sql: 'DELETE FROM income_entries WHERE id = ? AND user_id = ?', args: [id, userId] });
+  if (deleted.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   return c.json({ success: true });
 });
 
@@ -1691,7 +1708,7 @@ router.get('/api/properties/roi', async (c) => {
                  a.kozy_property_id,
                  ld.monthly_payment as loan_monthly, ld.insurance_monthly as loan_insurance
           FROM assets a
-          LEFT JOIN loan_details ld ON ld.bank_account_id = a.linked_loan_account_id
+          LEFT JOIN loan_details ld ON ld.bank_account_id = a.linked_loan_account_id AND ld.user_id = a.user_id
           WHERE a.type = 'real_estate' AND a.user_id = ?`,
     args: [userId],
   });
@@ -2001,7 +2018,7 @@ router.get('/api/dashboard', async (c) => {
   const assetsResult = await db.execute({
     sql: `SELECT a.id, a.type, a.name, a.current_value, a.purchase_price, a.notary_fees, a.travaux,
                  a.property_usage, a.address, ba.id as linked_loan_id, ba.balance as loan_balance
-          FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id WHERE ${assetWhere}`,
+          FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id AND ba.user_id = a.user_id WHERE ${assetWhere}`,
     args: assetParams
   });
   const assets = assetsResult.rows as any[];

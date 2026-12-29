@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import db from '../db.js';
+import { ownsAccount, ownsCompany } from '../ownership.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
@@ -67,7 +68,7 @@ router.get('/api/export', async (c) => {
   const companies = await db.execute({ sql: 'SELECT * FROM companies WHERE user_id = ?', args: [userId] });
   const bankConnections = await db.execute({ sql: 'SELECT id, user_id, powens_connection_id, status, created_at FROM bank_connections WHERE user_id = ?', args: [userId] });
   const bankAccounts = await db.execute({ sql: 'SELECT * FROM bank_accounts WHERE user_id = ?', args: [userId] });
-  const transactions = await db.execute('SELECT * FROM transactions');
+  const transactions = await db.execute({ sql: 'SELECT * FROM transactions WHERE bank_account_id IN (SELECT id FROM bank_accounts WHERE user_id = ?)', args: [userId] });
   const assetsResult = await db.execute({ sql: 'SELECT * FROM assets WHERE user_id = ?', args: [userId] });
   const assets = assetsResult.rows as any[];
   for (const a of assets) {
@@ -105,14 +106,18 @@ router.post('/api/import', async (c) => {
     for (const ba of data.bank_accounts) {
       await db.execute({
         sql: `INSERT OR IGNORE INTO bank_accounts (user_id, company_id, provider, provider_account_id, name, custom_name, bank_name, account_number, iban, balance, hidden, last_sync, type, usage, subtype) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [userId, ba.company_id, ba.provider, ba.provider_account_id, ba.name, ba.custom_name, ba.bank_name, ba.account_number, ba.iban, ba.balance, ba.hidden, ba.last_sync, ba.type, ba.usage, ba.subtype || null]
+        args: [userId, (await ownsCompany(userId, ba.company_id)) ? ba.company_id : null, ba.provider, ba.provider_account_id, ba.name, ba.custom_name, ba.bank_name, ba.account_number, ba.iban, ba.balance, ba.hidden, ba.last_sync, ba.type, ba.usage, ba.subtype || null]
       });
       imported.bank_accounts++;
     }
   }
 
   if (data.transactions?.length) {
+    const accounts = await db.execute({ sql: 'SELECT id FROM bank_accounts WHERE user_id = ?', args: [userId] });
+    const own = new Set(accounts.rows.map((row) => Number(row.id)));
     for (const tx of data.transactions) {
+      // The file is the user's to edit: never write into an account that is not theirs.
+      if (!own.has(Number(tx.bank_account_id))) continue;
       await db.execute({
         sql: 'INSERT OR IGNORE INTO transactions (bank_account_id, date, amount, label, category, is_pro) VALUES (?, ?, ?, ?, ?, ?)',
         args: [tx.bank_account_id, tx.date, tx.amount, tx.label, tx.category, tx.is_pro ?? 1]
@@ -125,7 +130,7 @@ router.post('/api/import', async (c) => {
     for (const a of data.assets) {
       const r = await db.execute({
         sql: `INSERT INTO assets (user_id, type, name, purchase_price, notary_fees, purchase_date, current_value, current_value_date, photo_url, linked_loan_account_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [userId, a.type, a.name, a.purchase_price, a.notary_fees || null, a.purchase_date, a.current_value, a.current_value_date, a.photo_url, a.linked_loan_account_id, a.notes]
+        args: [userId, a.type, a.name, a.purchase_price, a.notary_fees || null, a.purchase_date, a.current_value, a.current_value_date, a.photo_url, (await ownsAccount(userId, a.linked_loan_account_id)) ? a.linked_loan_account_id : null, a.notes]
       });
       const newId = Number(r.lastInsertRowid);
       if (a.costs) for (const co of a.costs) {

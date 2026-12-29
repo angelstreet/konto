@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import db from '../db.js';
+import { ownsAccount } from '../ownership.js';
 import { getUserId } from '../shared.js';
 import { sanitizeLoanRaw, LEGACY_GUESS_SOURCES } from '../loanDetails.js';
 
@@ -633,6 +634,7 @@ router.patch('/api/loans/:loanId', async (c) => {
   const userId = await getUserId(c);
   const loanId = Number(c.req.param('loanId'));
   if (!Number.isFinite(loanId)) return c.json({ error: 'Invalid loan id' }, 400);
+  if (!(await ownsAccount(userId, loanId))) return c.json({ error: 'Not found' }, 404);
 
   const body = await c.req.json();
   const updates: string[] = [];

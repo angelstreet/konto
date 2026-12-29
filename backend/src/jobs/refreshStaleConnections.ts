@@ -133,8 +133,8 @@ async function refreshStaleConnections() {
         
         const providerId = String(powensAcc.id);
         const accRes = await db.execute({
-          sql: 'SELECT id, company_id FROM bank_accounts WHERE provider = "powens" AND provider_account_id = ?',
-          args: [providerId],
+          sql: 'SELECT id, company_id FROM bank_accounts WHERE provider = "powens" AND provider_account_id = ? AND user_id = ?',
+          args: [providerId, userId],
         });
         const ba = accRes.rows[0] as any;
         if (!ba) continue;
