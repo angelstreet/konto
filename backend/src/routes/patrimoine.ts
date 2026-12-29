@@ -1992,7 +1992,7 @@ router.get('/api/dashboard', async (c) => {
   else if (companyId) { assetWhere += ' AND a.company_id = ?'; assetParams.push(companyId); }
   const assetsResult = await db.execute({
     sql: `SELECT a.id, a.type, a.name, a.current_value, a.purchase_price, a.notary_fees, a.travaux,
-                 a.property_usage, a.address, ba.balance as loan_balance
+                 a.property_usage, a.address, ba.id as linked_loan_id, ba.balance as loan_balance
           FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id WHERE ${assetWhere}`,
     args: assetParams
   });
@@ -2015,6 +2015,7 @@ router.get('/api/dashboard', async (c) => {
         return {
           id: a.id, type: a.type, name: a.name, currentValue,
           loanBalance: a.loan_balance || 0,
+          linkedLoanId: a.linked_loan_id ?? null,
           address: a.address || null,
           propertyUsage: a.property_usage || null,
           acquisitionCost,
