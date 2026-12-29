@@ -1,4 +1,5 @@
 import { API } from '../config';
+import { openBankPage } from '../bankReturn';
 import { useTranslation } from 'react-i18next';
 import {
   Landmark, Plus, RefreshCw, Pencil, Trash2, Eye, EyeOff, Check, X, Wallet, Bitcoin, Building2, CircleDollarSign,
@@ -190,7 +191,12 @@ export default function Accounts() {
   useEffect(() => {
     try {
       const ch = new BroadcastChannel('konto-bank');
-      ch.onmessage = () => { refetchAll(); };
+      ch.onmessage = (e) => {
+        if (e.data !== 'reconnected') return;
+        // Tells the bank tab that Konto is still open here, so it can close.
+        ch.postMessage('listening');
+        refetchAll();
+      };
       return () => ch.close();
     } catch { /* BroadcastChannel not supported */ }
   }, []);
@@ -198,13 +204,13 @@ export default function Accounts() {
   const connectBank = async () => {
     const res = await authFetch(`${API}/bank/connect-url?lang=${lang}`);
     const { url } = await res.json();
-    window.open(`${API}/bank/webview?url=${encodeURIComponent(url)}`, '_blank');
+    openBankPage(`${API}/bank/webview?url=${encodeURIComponent(url)}`);
   };
 
   const reconnectAccount = async (accountId: number) => {
     const res = await authFetch(`${API}/bank/reconnect-url/${accountId}?lang=${lang}`);
     const { url } = await res.json();
-    window.open(`${API}/bank/webview?url=${encodeURIComponent(url)}`, '_blank');
+    openBankPage(`${API}/bank/webview?url=${encodeURIComponent(url)}`);
   };
 
   const reconnectConnection = async (connectionId: string, sameTab = false) => {
@@ -214,7 +220,7 @@ export default function Accounts() {
     if (!url) return;
     const target = `${API}/bank/webview?url=${encodeURIComponent(url)}`;
     // From a notification the user is already in the only tab they want.
-    if (sameTab) window.location.href = target; else window.open(target, '_blank');
+    openBankPage(target, sameTab);
   };
 
   // ?reconnect=<powens connection id> — how a link sent to the phone gets here.

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { pathForBase } from '../../frontend/src/bankReturn';
 import { connectionErrorText, connectionPage, syncedLabel } from '../../backend/src/connectionPage';
 
 describe('connectionPage', () => {
@@ -30,6 +31,63 @@ describe('connectionPage', () => {
     expect(accents).toHaveLength(15);
     for (const [, value] of accents) expect(html).toContain(value);
   });
+});
+
+describe('leaving the bank page', () => {
+  // Runs the page's own script against a minimal browser.
+  const run = (stored: Record<string, string>, status: 'success' | 'error' = 'success', konto: 'answers' | 'opener' | 'gone' = 'answers') => {
+    vi.useFakeTimers();
+    const html = connectionPage({ service: 'bank', status, title: 'T', notifyAccounts: true });
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)![1];
+    const seen = { closed: 0, went: [] as string[] };
+    const link = { href: '/konto/accounts', setAttribute: (_: string, v: string) => { link.href = v; }, addEventListener: () => {} };
+    const storage = { getItem: (k: string) => stored[k] ?? null, removeItem: (k: string) => { delete stored[k]; } };
+    class Channel {
+      onmessage: (e: { data: string }) => void = () => {};
+      postMessage() { if (konto === 'answers') this.onmessage({ data: 'listening' }); }
+    }
+    const opener = konto === 'opener' ? { closed: false } : null;
+    new Function('document', 'sessionStorage', 'window', 'location', 'BroadcastChannel', script)(
+      { querySelector: () => link }, storage, { opener, close: () => { seen.closed++; } }, { replace: (u: string) => seen.went.push(u) }, Channel,
+    );
+    vi.advanceTimersByTime(5000);
+    vi.useRealTimers();
+    return { ...seen, href: link.href, stored };
+  };
+
+  it('closes the tab Konto opened, with the start page as fallback', () => {
+    const r = run({ konto_bank_return: '/accounts?x=1', konto_bank_tab: '1' });
+    expect(r).toMatchObject({ closed: 1, went: ['/accounts?x=1'], stored: {} });
+  });
+
+  it('closes only while Konto is still open elsewhere', () => {
+    const stored = () => ({ konto_bank_return: '/accounts', konto_bank_tab: '1' });
+    expect(run(stored(), 'success', 'opener').closed).toBe(1);
+    expect(run(stored(), 'success', 'gone')).toMatchObject({ closed: 0, went: ['/accounts'] });
+  });
+
+  it('goes back to the start page when the bank used the same tab', () => {
+    expect(run({ konto_bank_return: '/transactions' })).toMatchObject({ closed: 0, went: ['/transactions'] });
+  });
+
+  it('uses the Accounts page when nothing valid was remembered', () => {
+    for (const path of ['', '//evil.example', '/\\\\evil.example', 'https://evil.example']) {
+      expect(run({ konto_bank_return: path }).went).toEqual(['/konto/accounts']);
+    }
+  });
+
+  it('stays on an error, with the button leading to the start page', () => {
+    const r = run({ konto_bank_return: '/transactions', konto_bank_tab: '1' }, 'error');
+    expect(r).toMatchObject({ closed: 0, went: [], href: '/transactions' });
+  });
+});
+
+it('opens /konto/ links when the app is served at the root', () => {
+  expect(pathForBase('/konto/accounts', '/')).toBe('/accounts');
+  expect(pathForBase('/konto', '/')).toBe('/');
+  expect(pathForBase('/konto//accounts', '/')).toBe('/accounts');
+  expect(pathForBase('/kontoext', '/')).toBe('/kontoext');
+  expect(pathForBase('/konto/accounts', '/konto/')).toBe('/konto/accounts');
 });
 
 it('words counts and cancellations plainly', () => {

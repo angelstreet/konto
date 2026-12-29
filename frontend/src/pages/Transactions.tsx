@@ -1,4 +1,5 @@
 import { API } from '../config';
+import { openBankPage } from '../bankReturn';
 import { useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -203,7 +204,7 @@ export default function Transactions() {
         const result = await res.json();
         if (result.reconnect_required) {
           const connectRes = await apiFetchJson(`${API}/bank/connect-url`);
-          window.location.href = connectRes.url;
+          openBankPage(connectRes.url, true);
           return;
         }
       }
