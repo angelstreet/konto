@@ -21,7 +21,7 @@ Use Konto if you want to:
 
 In short: Konto is a practical money cockpit, not just a technical dashboard.
 
-![MIT License](https://img.shields.io/badge/license-MIT-green)
+![AGPL-3.0 License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 ## Features
 
@@ -207,4 +207,8 @@ PRs welcome. Please:
 
 ## License
 
-[MIT](LICENSE) — Joschim N'DOYE
+Copyright (C) 2026 Joachim N'Doye
+
+Konto is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+
+You may use, modify, and self-host it, including commercially. If you distribute Konto, or let users interact with a modified version over a network, you must offer those users the complete corresponding source code under the same license.
