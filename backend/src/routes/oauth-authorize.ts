@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { randomBytes } from 'node:crypto';
-import { sha256 } from '../shared.js';
+import { getUserId } from '../shared.js';
 import db from '../db.js';
 
 const router = new Hono();
@@ -18,7 +18,19 @@ function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-// GET /oauth/authorize — show login or consent page
+// Only a registered client and its own redirect_uri may receive a code.
+async function findClient(clientId: string, redirectUri: string): Promise<{ client?: any; error?: string }> {
+  const result = await db.execute({
+    sql: 'SELECT * FROM oauth_clients WHERE client_id = ? AND active = 1',
+    args: [clientId],
+  });
+  const client = result.rows[0] as any;
+  if (!client) return { error: 'invalid_client' };
+  if (redirectUri !== client.redirect_uri) return { error: 'redirect_uri mismatch' };
+  return { client };
+}
+
+// GET /oauth/authorize — show the consent page (login is enforced in index.ts)
 router.get('/authorize', async (c) => {
   const clientId = c.req.query('client_id');
   const redirectUri = c.req.query('redirect_uri');
@@ -32,51 +44,13 @@ router.get('/authorize', async (c) => {
     return c.json({ error: 'invalid_request', error_description: 'Missing required parameters' }, 400);
   }
 
-  // Validate client
-  const clientRow = await db.execute({
-    sql: 'SELECT * FROM oauth_clients WHERE client_id = ? AND active = 1',
-    args: [clientId],
-  });
-  if (!clientRow.rows.length) {
-    return c.json({ error: 'invalid_client' }, 400);
-  }
-  const client = clientRow.rows[0] as any;
-
-  // Validate redirect_uri (must match stored)
-  if (redirectUri !== client.redirect_uri) {
-    return c.json({ error: 'invalid_request', error_description: 'redirect_uri mismatch' }, 400);
-  }
-
-  // Check if user is already authenticated via Clerk JWT
-  let userId: number | null = null;
-  try {
-    const { getUserId } = await import('../shared.js');
-    userId = await getUserId(c);
-  } catch {
-    // not authenticated
-  }
-
-  // Dev mode: Clerk not configured → auto-login as user 1
-  if (!userId) {
-    const CLERK_SECRET_KEY = process.env.CLERK_SECRET_KEY;
-    if (!CLERK_SECRET_KEY) {
-      userId = 1; // default dev user
-    }
-  }
-
-  if (!userId) {
-    // Show login page
-    return c.html(
-      getLoginPage(client.name, scope, redirectUri, state, clientId, codeChallenge, codeChallengeMethod),
-      200,
-      { 'Content-Type': 'text/html; charset=utf-8' }
-    );
-  }
+  const { client, error } = await findClient(clientId, redirectUri);
+  if (error) return c.json({ error }, 400);
 
   // Show consent page
   const scopes = scope.split(' ').filter(Boolean);
   return c.html(
-    getConsentPage(client.name, scopes, redirectUri, state, clientId, userId, codeChallenge, codeChallengeMethod),
+    getConsentPage(client.name, scopes, redirectUri, state, clientId, codeChallenge, codeChallengeMethod),
     200,
     { 'Content-Type': 'text/html; charset=utf-8' }
   );
@@ -89,18 +63,24 @@ router.post('/authorize', async (c) => {
   const clientId = body['client_id'] as string;
   const redirectUri = body['redirect_uri'] as string;
   const state = (body['state'] as string) || '';
-  const userId = parseInt(body['user_id'] as string, 10);
   const codeChallenge = (body['code_challenge'] as string) || '';
   const codeChallengeMethod = (body['code_challenge_method'] as string) || 'S256';
   const scope = (body['scope'] as string) || 'openid profile email loans assets';
+
+  if (!clientId || !redirectUri) return c.json({ error: 'invalid_request' }, 400);
+  const { error } = await findClient(clientId, redirectUri);
+  if (error) return c.json({ error }, 400);
 
   if (action === 'deny') {
     return c.redirect(`${redirectUri}?error=access_denied&state=${encodeURIComponent(state)}`);
   }
 
-  if (action !== 'authorize' || !clientId || !userId || isNaN(userId)) {
+  if (action !== 'authorize') {
     return c.json({ error: 'invalid_request' }, 400);
   }
+
+  // The user comes from the login, never from the submitted form.
+  const userId = await getUserId(c);
 
   // Generate authorization code
   const code = base64url(randomBytes(32));
@@ -122,72 +102,12 @@ router.post('/authorize', async (c) => {
   return c.redirect(`${redirectUri}?${params.toString()}`);
 });
 
-function getLoginPage(
-  clientName: string,
-  scope: string,
-  redirectUri: string,
-  state: string,
-  clientId: string,
-  codeChallenge: string,
-  codeChallengeMethod: string
-): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sign in — Konto</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
-  .card { background: #fff; border-radius: 16px; box-shadow: 0 4px 24px rgba(0,0,0,0.08); padding: 40px; width: 100%; max-width: 400px; }
-  .logo { text-align: center; margin-bottom: 32px; }
-  .logo h1 { font-size: 28px; font-weight: 800; color: #1a1a2e; letter-spacing: -0.5px; }
-  .logo span { color: #f0a500; }
-  h2 { font-size: 22px; font-weight: 600; margin-bottom: 8px; color: #1a1a2e; }
-  p { color: #666; font-size: 14px; margin-bottom: 24px; line-height: 1.5; }
-  .notice { background: #fffbeb; border: 1px solid #fbbf24; border-radius: 8px; padding: 12px 16px; margin-bottom: 20px; font-size: 13px; color: #92400e; }
-  input { width: 100%; padding: 12px 16px; border: 1.5px solid #e5e7eb; border-radius: 10px; font-size: 15px; transition: border-color 0.2s; }
-  input:focus { outline: none; border-color: #f0a500; }
-  button { width: 100%; padding: 14px; background: #1a1a2e; color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 8px; transition: background 0.2s; }
-  button:hover { background: #2d2d5a; }
-</style>
-</head>
-<body>
-<div class="card">
-  <div class="logo"><h1>Konto<span>.</span></h1></div>
-  <h2>Sign in to continue</h2>
-  <p>You are signing in to <strong>${escapeHtml(clientName)}</strong></p>
-  <div class="notice">Dev mode: enter any credentials to continue (Clerk not configured in dev)</div>
-  <form method="POST">
-    <input type="hidden" name="action" value="authorize">
-    <input type="hidden" name="client_id" value="${escapeHtml(clientId)}">
-    <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}">
-    <input type="hidden" name="state" value="${escapeHtml(state)}">
-    <input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}">
-    <input type="hidden" name="code_challenge_method" value="${escapeHtml(codeChallengeMethod)}">
-    <input type="hidden" name="scope" value="${escapeHtml(scope)}">
-    <input type="hidden" name="user_id" value="1">
-    <div style="margin-bottom: 16px;">
-      <input type="email" name="email" placeholder="Email address" value="dev@konto.local" required>
-    </div>
-    <div style="margin-bottom: 16px;">
-      <input type="password" name="password" placeholder="Password" value="devpass" required>
-    </div>
-    <button type="submit">Sign in</button>
-  </form>
-</div>
-</body>
-</html>`;
-}
-
 function getConsentPage(
   clientName: string,
   scopes: string[],
   redirectUri: string,
   state: string,
   clientId: string,
-  userId: number,
   codeChallenge: string,
   codeChallengeMethod: string
 ): string {
@@ -257,7 +177,6 @@ function getConsentPage(
       <input type="hidden" name="client_id" value="${escapeHtml(clientId)}">
       <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}">
       <input type="hidden" name="state" value="${escapeHtml(state)}">
-      <input type="hidden" name="user_id" value="${userId}">
       <input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}">
       <input type="hidden" name="code_challenge_method" value="${escapeHtml(codeChallengeMethod)}">
       <input type="hidden" name="scope" value="${escapeHtml(scopes.join(' '))}">
