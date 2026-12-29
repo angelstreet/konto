@@ -56,15 +56,26 @@ router.patch('/api/companies/:id', async (c) => {
   return c.json(updated.rows[0]);
 });
 
+// Only the owner of a company may delete it or detach its accounts.
+async function ownsCompany(userId: number, id: string) {
+  const row = await db.execute({ sql: 'SELECT id FROM companies WHERE id = ? AND user_id = ?', args: [id, userId] });
+  return row.rows.length > 0;
+}
+
 router.delete('/api/companies/:id', async (c) => {
+  const userId = await getUserId(c);
   const id = c.req.param('id');
+  if (!(await ownsCompany(userId, id))) return c.json({ error: 'Company not found' }, 404);
   await db.execute({ sql: "UPDATE bank_accounts SET company_id = NULL, usage = 'personal' WHERE company_id = ?", args: [id] });
-  await db.execute({ sql: 'DELETE FROM companies WHERE id = ?', args: [id] });
+  await db.execute({ sql: 'DELETE FROM fiscal_documents WHERE company_id = ? AND user_id = ?', args: [id, userId] });
+  await db.execute({ sql: 'DELETE FROM companies WHERE id = ? AND user_id = ?', args: [id, userId] });
   return c.json({ ok: true });
 });
 
 router.post('/api/companies/:id/unlink-all', async (c) => {
+  const userId = await getUserId(c);
   const id = c.req.param('id');
+  if (!(await ownsCompany(userId, id))) return c.json({ error: 'Company not found' }, 404);
   await db.execute({ sql: "UPDATE bank_accounts SET company_id = NULL, usage = 'personal' WHERE company_id = ?", args: [id] });
   return c.json({ ok: true });
 });

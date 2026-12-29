@@ -95,6 +95,17 @@ describe('comptes annuels', () => {
     expect(batiments[0].current).toBe(100000);
   });
 
+  it('does not take a page number for an amount', () => {
+    const [bank] = parseAccounts(['DETAILS DE COMPTES', 'Bilan Actif détaillé', '512100 Banque\t', '4 000.00', '\t4 000.00', '17'].join('\n'));
+    expect(bank).toMatchObject({ current: 4000, previous: 4000 });
+  });
+
+  it('stays fast on text built to stall it', () => {
+    const start = Date.now();
+    parseFiscalDocument('SIRET' + ' '.repeat(200_000) + 'au compte « '.repeat(20_000));
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+
   it('files each account under its statement', () => {
     const by = (n: string) => doc.accounts.find(a => a.number === n)!;
     expect(by('512100')).toMatchObject({ statement: 'actif', current: 4000, previous: 0 });

@@ -242,14 +242,22 @@ async function resolveCompany(userId: number, parsed: ParsedFiscalDocument, requ
   const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '').slice(0, 9);
   const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+  // A company whose SIREN differs from the document's is never a candidate.
+  const compatible = (c: any) => !parsed.siren || !digits(c.siren) || digits(c.siren) === parsed.siren;
+
   let match: any = null;
   if (parsed.siren) match = companies.find(c => digits(c.siren) === parsed.siren) ?? null;
   if (!match && parsed.companyName) {
+    // The document may add the legal form in front of the name ("SCI ACME").
     const name = norm(parsed.companyName);
-    match = companies.find(c => norm(c.name) && (norm(c.name) === name || name.endsWith(norm(c.name)))) ?? null;
+    const same = (c: any) => norm(c.name).length >= 4 && (norm(c.name) === name || name.endsWith(norm(c.name)));
+    match = companies.find(c => compatible(c) && same(c)) ?? null;
   }
   if (match) return Number(match.id);
-  if (requested !== null && companies.some(c => Number(c.id) === requested)) return requested;
+  // Nothing in the document settles it: trust the selection, unless the
+  // document names a company (by SIREN) that the selected one is not.
+  const selected = requested === null ? null : companies.find(c => Number(c.id) === requested);
+  if (selected && compatible(selected) && !(parsed.siren && !digits(selected.siren))) return requested;
   return null;
 }
 
@@ -266,17 +274,22 @@ async function storeDocument(userId: number, requested: number | null, filename:
   const companyId = await resolveCompany(userId, parsed, requested);
   if (companyId === null) return { error: 'unknown_company' as const, parsed };
 
-  // Importing the same document again replaces it.
-  await db.execute({
-    sql: `DELETE FROM fiscal_documents WHERE user_id = ? AND company_id = ? AND doc_type = ?
-          AND COALESCE(fiscal_year, 0) = ? AND COALESCE(filename, '') = ?`,
-    args: [userId, companyId, parsed.docType, parsed.fiscalYear ?? 0, filename],
-  });
-  const ins = await db.execute({
-    sql: `INSERT INTO fiscal_documents (user_id, company_id, fiscal_year, doc_type, source, drive_file_id, filename, extracted)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [userId, companyId, parsed.fiscalYear, parsed.docType, source, driveFileId, filename, JSON.stringify(parsed)],
-  });
+  // Importing the same document again replaces it: the same Drive file, or the
+  // same file name for the same company, type and year. Both steps or neither.
+  const [, ins] = await db.batch([
+    driveFileId
+      ? { sql: 'DELETE FROM fiscal_documents WHERE user_id = ? AND drive_file_id = ?', args: [userId, driveFileId] }
+      : {
+          sql: `DELETE FROM fiscal_documents WHERE user_id = ? AND company_id = ? AND doc_type = ?
+                AND COALESCE(fiscal_year, 0) = ? AND COALESCE(filename, '') = ? AND drive_file_id IS NULL`,
+          args: [userId, companyId, parsed.docType, parsed.fiscalYear ?? 0, filename],
+        },
+    {
+      sql: `INSERT INTO fiscal_documents (user_id, company_id, fiscal_year, doc_type, source, drive_file_id, filename, extracted)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [userId, companyId, parsed.fiscalYear, parsed.docType, source, driveFileId, filename, JSON.stringify(parsed)],
+    },
+  ], 'write');
   const row = await db.execute({ sql: 'SELECT * FROM fiscal_documents WHERE id = ?', args: [Number(ins.lastInsertRowid)] });
   return { document: documentRow(row.rows[0]) };
 }

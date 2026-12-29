@@ -354,7 +354,7 @@ function CompanySection({ name, documents, year, onYear, onDelete, mask, showNam
                         {mask(fmt(pair.current))}
                       </div>
                       <div className="text-xs text-muted font-mono tabular-nums truncate">
-                        {selected - 1} : {mask(fmt(pair.previous))}
+                        {selected ? `${selected - 1} : ` : ''}{mask(fmt(pair.previous))}
                       </div>
                     </div>
                   );
@@ -439,7 +439,7 @@ function CompanySection({ name, documents, year, onYear, onDelete, mask, showNam
                     <tr className="text-muted text-left border-y border-border">
                       <th className="p-2 pl-4 font-normal">{t('fiscal_docs_account')}</th>
                       <th className="p-2 font-normal text-right">{selected}</th>
-                      <th className="p-2 pr-4 font-normal text-right">{selected - 1}</th>
+                      <th className="p-2 pr-4 font-normal text-right">{selected ? selected - 1 : ''}</th>
                     </tr>
                   </thead>
                   <tbody>

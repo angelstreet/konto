@@ -177,7 +177,9 @@ export function parseAccounts(text: string): AccountLine[] {
     if (sameLine) cells.push(...sameLine);
     let j = i + 1;
     while (j < lines.length && cells.length < 4) {
-      const next = cellsOf(lines[j]);
+      // A bare page number on its own line is not an amount: amounts carry cents.
+      const amounts = lines[j].split('\t').map(c => c.trim()).filter(Boolean).every(c => c === '-' || /[.,]\d{2}$/.test(c));
+      const next = amounts ? cellsOf(lines[j]) : null;
       if (!next) break;
       cells.push(...next);
       j++;
@@ -262,7 +264,7 @@ export function detectDocType(text: string): FiscalDocType {
 const LEGAL_PREFIX = /^(sas|sasu|sarl|eurl|sci|sa|snc|scp|selarl|societe)\s+/i;
 
 function findSiren(text: string): string | null {
-  const siret = text.match(/SIRE[NT]\s*:?\s*(\d{3})\s?(\d{3})\s?(\d{3})/i);
+  const siret = text.match(/SIRE[NT]\s{0,5}:?\s{0,5}(\d{3})\s?(\d{3})\s?(\d{3})/i);
   if (siret) return siret[1] + siret[2] + siret[3];
   const rcs = text.match(/(\d{3})\s?(\d{3})\s?(\d{3})\s+RCS/i);
   if (rcs) return rcs[1] + rcs[2] + rcs[3];
@@ -322,7 +324,7 @@ function parseComptesAnnuels(text: string, out: ParsedFiscalDocument) {
     forms.add([m[1], m[2], m[3] ? 'BIS' : null].filter(Boolean).join(' '));
   }
   const deficit = text.match(/D[ée]ficit \(II - I\)\s+XJ\s+([\d \u00a0\u202f]+)/);
-  const reportables = text.match(/Total des d[ée]ficits restant [àa] reporter[^\n]*?YK\s+([\d \u00a0\u202f]+)/);
+  const reportables = text.match(/Total des d[ée]ficits restant [àa] reporter[^\n]{0,200}?YK\s+([\d \u00a0\u202f]+)/);
   out.tax = {
     forms: [...forms].sort(),
     taxGroup: /Date d'entr[ée]e dans le groupe de la soci[ée]t[ée] d[ée]clarante\s+\d{2}\/\d{2}\/\d{4}/.test(text),
@@ -341,9 +343,9 @@ function parseLegal(text: string, out: ParsedFiscalDocument) {
     out.fiscalYear = Number(closed[3]);
   }
   const meeting = flat.match(/\bDU (\d{1,2})(?:er)? ?([A-Za-zéûÉÛ]+) ?(\d{4})/);
-  const result = flat.match(/(perte|b[ée]n[ée]fice) de l'exercice clos le [^.]*?s'[ée]levant [àa] (-?[\d \u00a0\u202f]+(?:[.,]\d+)?) euros/i);
+  const result = flat.match(/(perte|b[ée]n[ée]fice) de l'exercice clos le [^.]{0,200}?s'[ée]levant [àa] (-?[\d \u00a0\u202f]+(?:[.,]\d+)?) euros/i);
   const shown = flat.match(/font appara[îi]tre (?:une |un )?(perte|b[ée]n[ée]fice) de (-?[\d \u00a0\u202f]+(?:[.,]\d+)?) euros/i);
-  const account = flat.match(/(?:au|sur le) compte «\s*([^»]+?)\s*»/i);
+  const account = flat.match(/(?:au|sur le) compte «\s{0,5}([^»]{1,120}?)\s{0,5}»/i);
   const noDividend = /aucun(e)? (distribution de )?dividende n'a [ée]t[ée] (distribu[ée]|effectu[ée]e)/i.test(flat);
 
   let resultat: number | null = null;
@@ -383,7 +385,11 @@ function parsePortfolio(text: string, out: ParsedFiscalDocument) {
   out.portfolio = { valuationDate: date, lines: isins.size };
 }
 
-export function parseFiscalDocument(text: string): ParsedFiscalDocument {
+// Far above the longest set of accounts seen; keeps a hostile PDF from stalling the parser.
+const MAX_TEXT_CHARS = 1_000_000;
+
+export function parseFiscalDocument(input: string): ParsedFiscalDocument {
+  const text = input.length > MAX_TEXT_CHARS ? input.slice(0, MAX_TEXT_CHARS) : input;
   const out: ParsedFiscalDocument = {
     docType: detectDocType(text),
     companyName: null,

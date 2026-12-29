@@ -232,6 +232,7 @@ async function deleteAccountData(userId: number, clerkUserId?: string): Promise<
   await db.execute({ sql: 'DELETE FROM investments WHERE bank_account_id IN (SELECT id FROM bank_accounts WHERE user_id = ?)', args: [userId] });
   await db.execute({ sql: 'DELETE FROM bank_accounts WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM bank_connections WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM fiscal_documents WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM companies WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'UPDATE user_preferences SET smoobu_api_key = NULL WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM user_preferences WHERE user_id = ?', args: [userId] });
@@ -277,6 +278,7 @@ async function exportUserData(userId: number) {
     args: [userId]
   });
   const companies = await db.execute({ sql: 'SELECT * FROM companies WHERE user_id = ?', args: [userId] });
+  const fiscalDocuments = await db.execute({ sql: 'SELECT * FROM fiscal_documents WHERE user_id = ?', args: [userId] });
   const accounts = await db.execute({ sql: 'SELECT id, name, custom_name, bank_name, account_number, iban, balance, type, usage, currency, created_at FROM bank_accounts WHERE user_id = ?', args: [userId] });
   const transactions = await db.execute({ sql: 'SELECT t.date, t.amount, t.label, t.category FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ?', args: [userId] });
   const investments = await db.execute({ sql: 'SELECT i.name, i.type, i.quantity, i.purchase_price, i.current_price, i.currency FROM investments i JOIN bank_accounts ba ON i.bank_account_id = ba.id WHERE ba.user_id = ?', args: [userId] });
@@ -293,6 +295,7 @@ async function exportUserData(userId: number) {
     user: user.rows[0] || null,
     preferences: preferences.rows[0] || null,
     companies: companies.rows,
+    fiscal_documents: fiscalDocuments.rows,
     bank_accounts: accounts.rows,
     transactions: transactions.rows,
     investments: investments.rows,

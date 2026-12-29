@@ -57,8 +57,10 @@ function useAuthToken() {
 
 // Personal taxes, or a company's year-end documents, depending on the scope.
 export default function Fiscal() {
-  const { scope } = useFilter();
-  return scope === 'pro' || typeof scope === 'number' ? <CompanyFiscal /> : <PersonalFiscal />;
+  const { scope, companies } = useFilter();
+  // Without a company there is no scope dropdown to come back with: stay personal.
+  const company = companies.length > 0 && (scope === 'pro' || typeof scope === 'number');
+  return company ? <CompanyFiscal /> : <PersonalFiscal />;
 }
 
 function PersonalFiscal() {
