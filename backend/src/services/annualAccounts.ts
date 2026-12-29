@@ -258,8 +258,6 @@ const isoFromSlash = (d: string) => { const [dd, mm, yyyy] = d.split('/'); retur
 export function detectDocType(text: string): FiscalDocType {
   const p = plain(text.slice(0, 6000));
   if (/releve de compte titres/.test(p)) return 'releve_titres';
-  // A tax return on its own opens on its first form.
-  if (/n[°o]\s?20(65|33|50)/.test(p.slice(0, 2500)) && !/comptes annuels/.test(p.slice(0, 2500))) return 'liasse_fiscale';
   if (/comptes annuels/.test(p) && /(bilan actif|attestation|sommaire)/.test(p)) return 'comptes_annuels';
   // A PV quotes the reports it approves, so the title that comes first decides.
   const titles: [FiscalDocType, RegExp][] = [
@@ -275,6 +273,10 @@ export function detectDocType(text: string): FiscalDocType {
     if (i >= 0 && i < at) { at = i; best = type; }
   }
   if (best) return best;
+  // A tax return on its own opens on its first form. A set of accounts that
+  // lists its account lines is read as accounts, whatever its cover page says.
+  const detailed = /(bilan actif|bilan passif|compte de resultat) detaille/.test(plain(text.slice(0, 400000)));
+  if (!detailed && /n[°o]\s?20(65|33|50)(?!\d)(?!-\d)/.test(p.slice(0, 2500)) && !/comptes annuels/.test(p.slice(0, 2500))) return 'liasse_fiscale';
   if (/bilan actif/.test(plain(text.slice(0, 40000)))) return 'comptes_annuels';
   return 'autre';
 }
@@ -324,18 +326,24 @@ function parseComptesAnnuels(text: string, out: ParsedFiscalDocument) {
   out.accounts = parseAccounts(text);
   if (out.accounts.length > 0) {
     // Liabilities plus the result must equal the assets. When they do not, a line
-    // that could be read two ways is read the other way if that closes the gap.
+    // that could be read two ways is read the other way if that closes the gap fully.
     const gap = () => {
       const figures = computeKeyFigures(out.accounts);
       return Math.abs(sum(out.accounts, a => a.statement === 'passif').current + figures.resultatNet.current - figures.totalBilan.current);
     };
-    for (const account of out.accounts) {
-      const second = otherReading.get(account);
-      if (!second || gap() <= 1) continue;
-      const first = { current: account.current, previous: account.previous };
-      const before = gap();
-      Object.assign(account, second);
-      if (gap() >= before) Object.assign(account, first);
+    // Such lines are rare: a document with many of them is not settled this way.
+    const twoWays = out.accounts.filter(a => otherReading.has(a));
+    if (twoWays.length > 0 && twoWays.length <= 8 && gap() > 1) {
+      const first = twoWays.map(a => ({ current: a.current, previous: a.previous }));
+      for (const account of twoWays) {
+        const before = gap();
+        if (before <= 1) break;
+        const mine = { current: account.current, previous: account.previous };
+        Object.assign(account, otherReading.get(account));
+        if (gap() >= before) Object.assign(account, mine);
+      }
+      // Narrowing the gap is not enough: all of it or nothing.
+      if (gap() > 1) twoWays.forEach((a, n) => Object.assign(a, first[n]));
     }
     const k = computeKeyFigures(out.accounts);
     out.keyFigures = k;
@@ -361,7 +369,7 @@ function readTax(text: string): ParsedFiscalDocument['tax'] {
   for (const m of text.matchAll(/N[°º]\s?(20\d{2})\s?([A-Z]{1,3})?(\s?BIS)?\s?-\s?20\d{2}/g)) {
     forms.add([m[1], m[2], m[3] ? 'BIS' : null].filter(Boolean).join(' '));
   }
-  for (const m of text.matchAll(/N[°º] (20\d{2})(?:-([A-Z]))?(?:-SD)?(?![\w-])/g)) {
+  for (const m of text.matchAll(/N[°º] (20(?:3[1-9]|[5-8]\d))(?:-([A-Z]))?(?:-SD)?(?![\w-])/g)) {
     forms.add(m[2] ? `${m[1]} ${m[2]}` : m[1]);
   }
   const deficit = text.match(/D[ée]ficit \(II - I\)\s+XJ\s+([\d \u00a0\u202f]+)/);
@@ -378,9 +386,10 @@ function readTax(text: string): ParsedFiscalDocument['tax'] {
 function readPeriod(text: string, out: ParsedFiscalDocument) {
   if (out.fiscalYear !== null) return;
   const head = text.slice(0, 20000);
-  const span = head.match(/Exercice du (\d{2}\/\d{2}\/\d{4})\s*au (\d{2}\/\d{2}\/\d{4})/i);
+  const span = head.match(/Exercice du (\d{2}\/\d{2}\/\d{4})\s{0,5}au (\d{2}\/\d{2}\/\d{4})/i);
   const end = span?.[2]
-    ?? head.match(/Exercice(?: N,?)? clos le\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i)?.[1]
+    ?? head.match(/Exercice(?: N,?)? clos le\s{0,5}:?\s{0,5}(\d{2}\/\d{2}\/\d{4})/i)?.[1]
+    ?? head.match(/Exercice ouvert le \d{2}\/\d{2}\/\d{4} et clos le (\d{2}\/\d{2}\/\d{4})/i)?.[1]
     ?? head.match(/Arr[êe]t[ée] au (\d{2}\/\d{2}\/\d{4})/i)?.[1]
     ?? head.match(/[ÉE]tats de synth[èe]se au (\d{2}\/\d{2}\/\d{4})/i)?.[1];
   if (!end) return;

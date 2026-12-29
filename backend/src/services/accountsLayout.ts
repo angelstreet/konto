@@ -18,6 +18,8 @@ export type LayoutRow = LayoutCell[];
 export type LayoutPage = LayoutRow[];
 
 export interface LayoutReading {
+  /** Employee profit-sharing (form 2053), part of the net result. */
+  participation: Pair | null;
   accounts: AccountLine[];
   /** Figures read from labelled totals or tax-form boxes. May be incomplete. */
   figures: Partial<KeyFigures>;
@@ -30,7 +32,14 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const near = (a: number, b: number, tol = 1) => Math.abs(a - b) <= tol;
 
 type ColKind = 'brut' | 'amort' | 'net' | 'total' | 'period' | 'pct' | 'var' | 'other';
-interface Col { x0: number; x1: number; kind: ColKind }
+interface Col { x0: number; x1: number; kind: ColKind; /** closing date printed in the header, yyyymmdd */ date?: string }
+
+// "du 01/01/31" opens a period: only a closing date tells which year a column is.
+function headerDate(text: string): string | undefined {
+  const m = plain(text).match(/(?:^|au |net )(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/);
+  if (!m) return undefined;
+  return `${m[3].length === 2 ? `20${m[3]}` : m[3]}${m[2]}${m[1]}`;
+}
 
 function headerKind(text: string): ColKind | null {
   const p = plain(text).trim();
@@ -38,7 +47,7 @@ function headerKind(text: string): ColKind | null {
   if (/^variation|^absolue$|^\(montant\)$/.test(p)) return 'var';
   if (/^brut$/.test(p)) return 'brut';
   if (/^amort|^depreciations$|^provisions$/.test(p)) return 'amort';
-  if (/^net( au)? ?(\d{2}\/\d{2}\/\d{2,4})?$/.test(p)) return 'net';
+  if (/^(montant )?net( au)? ?(\d{2}\/\d{2}\/\d{2,4})?$/.test(p)) return 'net';
   if (/^total$/.test(p)) return 'total';
   if (/^(au |du )?\d{2}\/\d{2}\/\d{2,4}$|^\d{1,2} mois$|^exercice n(-1)?$|^n(-1)?$/.test(p)) return 'period';
   if (/^france$|^export/.test(p)) return 'other';
@@ -46,7 +55,20 @@ function headerKind(text: string): ColKind | null {
 }
 
 const overlaps = (a: { x0: number; x1: number }, b: { x0: number; x1: number }) => a.x0 <= b.x1 && b.x0 <= a.x1;
-const isAmount = (c: LayoutCell) => parseAmount(c.text) !== null;
+// A loss is printed "-3 000", "- 3 000", "\u22123 000" or "(3 000)".
+function amountOf(text: string): number | null {
+  let t = text.trim().replace(/\u2212/g, '-');
+  let negative = false;
+  // "(3)" is a footnote mark, "(3 000)" a loss.
+  const inBrackets = t.match(/^\((-?\s?\d[\d \u00a0\u202f]{2,}(?:[.,]\d+)?)\)$/);
+  if (inBrackets) { negative = true; t = inBrackets[1].trim(); }
+  const signed = t.match(/^-\s+(\d.*)$/);
+  if (signed) { negative = !negative; t = signed[1]; }
+  const n = parseAmount(t);
+  if (n === null) return null;
+  return negative ? -n : n;
+}
+const isAmount = (c: LayoutCell) => amountOf(c.text) !== null;
 const HEADER_MIN_X = 180; // labels sit left of this, column headers right of it
 
 // Column headers are printed over one to three lines, sometimes with the date
@@ -57,20 +79,29 @@ function buildColumns(rows: LayoutRow[]): Col[] {
   for (const row of rows) {
     if (row.some(isAmount)) continue;
     let prev: (Col & { order: number }) | null = null;
+    const headers = row.filter(c => c.x0 >= HEADER_MIN_X && headerKind(c.text));
+    const nets = headers.filter(c => ['net', 'total'].includes(headerKind(c.text) as string)).length;
+    const lastHeader = headers[headers.length - 1];
     for (const cell of row) {
       const kind = cell.x0 >= HEADER_MIN_X ? headerKind(cell.text) : null;
       if (!kind) { prev = null; continue; }
-      const beside = prev && cell.x0 - prev.x1 <= 22
-        && ((kind === 'period' && (prev.kind === 'net' || prev.kind === 'total')) || (kind === 'amort' && prev.kind === 'amort'));
-      if (beside && prev) { prev.x1 = cell.x1; continue; }
-      prev = { x0: cell.x0, x1: cell.x1, kind, order: order++ };
+      // "Net 31/12/2031" and "Amort. provisions" are one heading in two pieces;
+      // a date further away heads a column of its own.
+      const gap = prev ? cell.x0 - prev.x1 : Infinity;
+      const alone = nets === 1 && cell === lastHeader; // "Brut | Amort. | Net | 31/12/2030"
+      const beside = prev && ((kind === 'period' && (prev.kind === 'net' || prev.kind === 'total') && (gap <= 8 || (gap <= 22 && !alone)))
+        || (kind === 'amort' && prev.kind === 'amort' && gap <= 22));
+      if (beside && prev) { prev.x1 = cell.x1; prev.date ??= headerDate(cell.text); continue; }
+      prev = { x0: cell.x0, x1: cell.x1, kind, order: order++, date: headerDate(cell.text) };
       typed.push(prev);
     }
   }
   const cols: Col[] = [];
   const add = (c: Col, onlyPeriods: boolean) => {
     const hit = cols.find(k => overlaps(k, c));
-    if (!hit) { cols.push({ x0: c.x0, x1: c.x1, kind: c.kind }); return; }
+    if (!hit) { cols.push({ x0: c.x0, x1: c.x1, kind: c.kind, date: c.date }); return; }
+    // A date under "Net au" belongs to that column, whatever it is called.
+    hit.date ??= c.date;
     if (hit.kind === c.kind && (!onlyPeriods || hit.kind === 'period')) {
       hit.x0 = Math.min(hit.x0, c.x0);
       hit.x1 = Math.max(hit.x1, c.x1);
@@ -97,7 +128,7 @@ function columnOf(cell: LayoutCell, cols: Col[]): Col | null {
 }
 
 type FigureKey = keyof KeyFigures | 'totalPassif' | 'resultatPassif'
-  | 'produitsFinanciers' | 'chargesFinancieres' | 'produitsExceptionnels' | 'chargesExceptionnelles' | 'ventes';
+  | 'produitsFinanciers' | 'chargesFinancieres' | 'produitsExceptionnels' | 'chargesExceptionnelles' | 'ventes' | 'participation';
 
 // Tax-form boxes, by form. A figure listed for several boxes is their sum.
 const BOXES: Record<string, Record<string, FigureKey>> = {
@@ -111,7 +142,7 @@ const BOXES: Record<string, Record<string, FigureKey>> = {
   '2050:actif': { BJ: 'immobilisationsNettes', CD: 'tresorerie', CF: 'tresorerie', CO: 'totalBilan' },
   '2051:passif': { DL: 'capitauxPropres', DS: 'dettesFinancieres', DT: 'dettesFinancieres', DU: 'dettesFinancieres', EE: 'totalPassif', DI: 'resultatPassif' },
   '2052:resultat': { FL: 'chiffreAffaires', GG: 'resultatExploitation', GV: 'resultatFinancier' },
-  '2053:resultat': { HI: 'resultatExceptionnel', HK: 'impotSocietes', HN: 'resultatNet' },
+  '2053:resultat': { HI: 'resultatExceptionnel', HJ: 'participation', HK: 'impotSocietes', HN: 'resultatNet' },
 };
 
 // Labelled totals of a statement without account lines.
@@ -133,9 +164,11 @@ const LABELS: Record<Statement, [RegExp, FigureKey][]> = {
     [/^resultat de l'exercice$/, 'resultatPassif'],
   ],
   resultat: [
-    [/^(montant net du )?chiffres? d'affaires? nets?$/, 'chiffreAffaires'],
+    [/^(montant net du )?chiffres? d'affaires?( nets?)?$/, 'chiffreAffaires'],
+    // Without a turnover line, turnover is goods sold plus production sold.
     [/^ventes de marchandises$/, 'ventes'],
-    [/^production vendue$/, 'ventes'],
+    [/^production vendue( de| \(|$)/, 'ventes'],
+    [/^production vendue (biens|services)$/, 'ventes'],
     [/^resultat d'exploitation$/, 'resultatExploitation'],
     [/^resultat financier$/, 'resultatFinancier'],
     [/^(total des )?produits financiers$/, 'produitsFinanciers'],
@@ -151,6 +184,7 @@ const LABELS: Record<Statement, [RegExp, FigureKey][]> = {
 const ACCOUNT_RE = /^(\d{6,8})\s*[\u2013\u2014-]\s*(\S.*)$/;
 
 function cleanLabel(text: string): string {
+  if (text.length > 200) return ''; // no total has a name that long
   return plain(text)
     .replace(/\([^)]*\)/g, ' ')
     .replace(/[’`]/g, "'")
@@ -166,6 +200,26 @@ function formOf(page: LayoutPage): string | null {
     if (m) return m[1] + (m[2] ? m[2].toUpperCase() : '');
   }
   return null;
+}
+
+// A box code is a cell of its own ("044", "DL", "D L") or ends a cell of words
+// ("VII 306"). Never part of an amount ("9 084"), never a word ("du").
+function codeCells(row: LayoutRow): { code: string; x0: number; x1: number }[] {
+  const out: { code: string; x0: number; x1: number }[] = [];
+  for (const c of row) {
+    const t = c.text.trim();
+    const whole = t.match(/^(\d{3}|[A-Z]{2}|[A-Z] [A-Z])$/);
+    const last = whole ? null : t.match(/[^\d\s]\S*\s+(\d{3}|[A-Z]{2})$/);
+    const code = whole ? whole[1].replace(' ', '') : last ? last[1] : null;
+    if (code) out.push({ code, x0: c.x0, x1: c.x1 });
+  }
+  return out;
+}
+
+// Left edge of the first amount that follows a cell on its line.
+function firstFigureAfter(row: LayoutRow, cell: { x0: number; x1: number }): number {
+  const next = row.filter(c => c.x0 > cell.x0 && isAmount(c) && !/^\d{3}$/.test(c.text.trim())).map(c => c.x0);
+  return next.length > 0 ? Math.min(...next) : Infinity;
 }
 
 interface Section {
@@ -246,9 +300,15 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
       if (!s.cols) {
         s.cols = buildColumns(page.slice(Math.max(0, s.start - 4), i));
         const values = s.cols.filter(c => c.kind === 'net' || c.kind === 'total');
-        const pick = values.length > 0 ? values : s.cols.filter(c => c.kind === 'period');
+        const periods = s.cols.filter(c => c.kind === 'period');
+        const pick = values.length > 0 ? values : periods;
         s.current = pick[0] ?? null;
-        s.previous = pick[1] ?? null;
+        // "Brut | Amort. | Net | 31/12/2030": the year before has only its date.
+        s.previous = pick[1] ?? (values.length === 1 ? periods.find(c => c.x0 > values[0].x1) ?? null : null);
+        // Some firms print the earlier year first: the closing dates decide.
+        if (s.current?.date && s.previous?.date && s.current.date < s.previous.date) {
+          [s.current, s.previous] = [s.previous, s.current];
+        }
         // These two forms print the year before in a last column without a header.
         if (s.current && !s.previous && (form === '2052' || form === '2053')) {
           s.previous = { x0: s.current.x1 + 60, x1: s.current.x1 + 110, kind: 'period' };
@@ -260,17 +320,28 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
 
       let cur: number | null = null;
       let prev: number | null = null;
+      let curCell: LayoutCell | null = null;
+      let prevCell: LayoutCell | null = null;
+      let unsure = false;
       const loose: LayoutCell[] = [];
       for (const cell of row) {
-        const n = parseAmount(cell.text);
+        const n = amountOf(cell.text);
         // Statements without account lines are in whole euros: a figure with
         // decimals there is a percentage.
-        const decimals = /[.,]\d{1,2}$/.test(cell.text.trim());
+        const decimals = /[.,]\d{1,2}\)?$/.test(cell.text.trim());
         const col = n !== null && (s.detailed || !decimals) ? columnOf(cell, s.cols) : null;
-        if (col && col === s.current) { if (cur === null) cur = n; }
-        else if (col && col === s.previous) { if (prev === null) prev = n; }
-        else loose.push(cell); // a box code may stand under another column's header
+        if (n === null && /\d/.test(cell.text) && !/%/.test(cell.text)) {
+          // Digits that do not read as an amount, where an amount is expected.
+          const where = columnOf(cell, s.cols);
+          if (where && (where === s.current || where === s.previous) && overlaps(cell, where)) unsure = true;
+        }
+        if (col && col === s.current) {
+          if (cur === null) { cur = n; curCell = cell; } else unsure = true; // two figures for one column
+        } else if (col && col === s.previous) {
+          if (prev === null) { prev = n; prevCell = cell; } else unsure = true;
+        } else loose.push(cell);
       }
+      if (unsure) continue; // a wrong figure is worse than none
       if (cur === null && prev === null) continue;
       const pair: Pair = { current: cur ?? 0, previous: prev ?? 0 };
       // The name is what stands left of the first figure; a "100,00%" further right is not part of it.
@@ -287,25 +358,33 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
       if (s.form) {
         const boxes = BOXES[`${s.form}:${s.statement}`];
         if (!boxes) continue;
-        const codeOf = (cells: LayoutCell[]) => {
-          // "D L" is box DL; a box code may also end a cell ("VII 306").
-          const codes = cells.flatMap(c => [c.text.replace(/\s/g, ''), ...c.text.split(/\s+/)]).map(c => c.toUpperCase());
-          return codes.find(c => boxes[c]);
-        };
-        const code = codeOf(loose);
-        if (code) { record(byBox, boxes[code], code, pair); continue; }
+        const valueCell = (curCell ?? prevCell) as LayoutCell;
+        const allCodes = codeCells(row.filter(c => c !== curCell && c !== prevCell));
+        // "TOTAL II" ends on a numeral, not on a box.
+        const codes = allCodes.filter(c => boxes[c.code]);
+        // Assets: the box stands at the start of the line, before the gross
+        // amount. Elsewhere it stands just left of the amount.
+        const code = s.statement === 'actif'
+          ? (codes[0] && codes[0].x1 <= firstFigureAfter(row, codes[0]) ? codes[0].code : undefined)
+          : codes.filter(c => c.x1 <= valueCell.x0 + 1).pop()?.code;
+        if (code && boxes[code]) { record(byBox, boxes[code], code, pair); continue; }
+        if (allCodes.length > 0) continue;
         // The official form prints one amount between the two lines of a brace
         // ("Production vendue { biens / services"), so it has no box of its own.
-        // Only this turnover case is read: both empty boxes around it are turnover.
-        const cols = s.cols;
-        const around = [i - 2, i - 1, i + 1, i + 2]
-          .map(j => page[j])
-          .filter(r => r && !r.some(c => isAmount(c) && columnOf(c, cols) === s.current))
-          .map(r => codeOf(r))
-          .filter((c): c is string => !!c);
-        if (around.length >= 2 && around.every(c => boxes[c] === 'ventes')) {
-          record(byBox, 'ventes', `between:${around.join('+')}`, pair);
-        }
+        // Only this turnover case is read: an empty turnover box just above and
+        // one just below.
+        const emptyBox = (from: number, step: number) => {
+          for (let j = from; j !== from + 2 * step; j += step) {
+            const r = page[j];
+            if (!r) return null;
+            const found = codeCells(r).map(c => c.code).filter(c => boxes[c]);
+            if (found.length === 0) continue;
+            return r.some(c => isAmount(c) && s.current !== null && overlaps(c, s.current)) ? null : found[found.length - 1];
+          }
+          return null;
+        };
+        const up = emptyBox(i - 1, -1), down = emptyBox(i + 1, 1);
+        if (up && down && boxes[up] === 'ventes' && boxes[down] === 'ventes') record(byBox, 'ventes', `between:${up}+${down}`, pair);
         continue;
       }
       // A total whose name is printed on the line just above its amounts.
@@ -329,25 +408,37 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
     if (!x && !y) return null;
     return { current: round2((x ?? zero).current - (y ?? zero).current), previous: round2((x ?? zero).previous - (y ?? zero).previous) };
   };
+  const fromBoxes = sums === byBox;
+  // Turnover is the sum of its sales lines (three boxes on a tax form).
   if (!figures.chiffreAffaires && sums.get('ventes')) figures.chiffreAffaires = sums.get('ventes');
   if (!figures.resultatFinancier) { const d = diff('produitsFinanciers', 'chargesFinancieres'); if (d) figures.resultatFinancier = d; }
   if (!figures.resultatExceptionnel) { const d = diff('produitsExceptionnels', 'chargesExceptionnelles'); if (d) figures.resultatExceptionnel = d; }
-  // An income statement that gives its operating and net results was read in
-  // full: a line it leaves empty is zero. A balance sheet likewise.
-  if (figures.resultatNet && figures.resultatExploitation) {
-    figures.chiffreAffaires ??= zero;
-    figures.resultatFinancier ??= zero;
-    figures.resultatExceptionnel ??= zero;
-    figures.impotSocietes ??= zero;
-  }
-  if (figures.totalBilan) {
-    figures.immobilisationsNettes ??= zero;
-    figures.tresorerie ??= zero;
-  }
-  if (figures.capitauxPropres && sums.get('totalPassif')) figures.dettesFinancieres ??= zero;
   if (!figures.resultatNet && sums.get('resultatPassif')) figures.resultatNet = sums.get('resultatPassif');
+  // A line the statement leaves empty is zero, but a line whose name was not
+  // recognised is not. An income statement tells the two apart: its parts must
+  // add up to its net result. Only a tax form, read box by box, does for the rest.
+  if (figures.resultatNet && figures.resultatExploitation) {
+    const filled: (keyof KeyFigures)[] = [];
+    for (const k of ['resultatFinancier', 'resultatExceptionnel', 'impotSocietes'] as const) {
+      if (!figures[k]) { figures[k] = zero; filled.push(k); }
+    }
+    const part = sums.get('participation') ?? zero;
+    const adds = (col: 'current' | 'previous') => near(
+      figures.resultatExploitation![col] + figures.resultatFinancier![col] + figures.resultatExceptionnel![col] - figures.impotSocietes![col] - part[col],
+      figures.resultatNet![col], 2);
+    if (filled.length > 0 && !adds('current')) for (const k of filled) delete figures[k];
+  }
+  if (fromBoxes) {
+    if (figures.resultatNet && figures.resultatExploitation) figures.chiffreAffaires ??= zero;
+    if (figures.totalBilan) {
+      figures.immobilisationsNettes ??= zero;
+      figures.tresorerie ??= zero;
+    }
+    if (figures.capitauxPropres && sums.get('totalPassif')) figures.dettesFinancieres ??= zero;
+  }
 
   return {
+    participation: sums.get('participation') ?? null,
     accounts: [...accounts.values()],
     figures,
     totalPassif: sums.get('totalPassif') ?? null,
@@ -392,7 +483,7 @@ export function applyLayout(doc: ParsedFiscalDocument, pages: LayoutPage[]): voi
     doc.checks.push({ name: 'passif', ok: near(read.totalPassif.current, f.totalBilan.current, 2), expected: f.totalBilan.current, found: read.totalPassif.current });
   }
   if (f.resultatNet && f.resultatExploitation && f.resultatFinancier && f.resultatExceptionnel && f.impotSocietes) {
-    const built = round2(f.resultatExploitation.current + f.resultatFinancier.current + f.resultatExceptionnel.current - f.impotSocietes.current);
+    const built = round2(f.resultatExploitation.current + f.resultatFinancier.current + f.resultatExceptionnel.current - f.impotSocietes.current - (read.participation?.current ?? 0));
     doc.checks.push({ name: 'resultat', ok: near(built, f.resultatNet.current, 2), expected: f.resultatNet.current, found: built });
   } else if (f.resultatNet && read.resultatPassif && f.resultatNet !== read.resultatPassif) {
     doc.checks.push({ name: 'resultat', ok: near(read.resultatPassif.current, f.resultatNet.current, 2), expected: f.resultatNet.current, found: read.resultatPassif.current });
@@ -458,7 +549,7 @@ export async function extractPdfLayout(buffer: Uint8Array): Promise<LayoutPage[]
         const text = typeof item.str === 'string' ? item.str.trim() : '';
         if (!text) continue;
         const x0 = item.transform[4], y = item.transform[5];
-        let line = lines.find(l => Math.abs(l.y - y) < 3);
+        let line = lines.filter(l => Math.abs(l.y - y) < 3).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
         if (!line) { line = { y, cells: [] }; lines.push(line); }
         line.cells.push({ x0, x1: x0 + (item.width || 0), text });
       }

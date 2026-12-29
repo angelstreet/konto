@@ -251,4 +251,41 @@ describe('year-end documents in other wordings', () => {
     expect(doc.fiscalYear).toBe(2031);
     expect(doc.companyName).toBe('ACME CONSEIL');
   });
+
+  it('reads the year of a tax return from its "ouvert le … et clos le" line', () => {
+    const doc = parseFiscalDocument(`ACME CONSEIL\nN° 2065-SD\nIMPÔT SUR LES SOCIÉTÉS\nExercice ouvert le 01/01/2031 et clos le 31/12/2031\n${'x '.repeat(200)}`);
+    expect(doc.docType).toBe('liasse_fiscale');
+    expect(doc.fiscalYear).toBe(2031);
+  });
+
+  it('does not take for a tax return a document that only mentions one', () => {
+    const filler = 'x '.repeat(200);
+    // Minutes that approve the accounts and quote the return.
+    expect(detectDocType(`ACME CONSEIL\nPROCÈS-VERBAL DES DÉCISIONS DE L'ASSOCIÉ UNIQUE\nvu la déclaration n° 2065 déposée\n${filler}`)).toBe('pv_assemblee');
+    // An invoice whose number starts like a form.
+    expect(detectDocType(`ACME CONSEIL\nFacture N°20331 du 03/02/2031\n${filler}`)).toBe('autre');
+    // A set of accounts whose cover lists the return among its contents.
+    const set = `ACME CONSEIL\nDossier annuel\nLiasse fiscale N°2065\n${filler}\nBilan Actif détaillé\n${account('512100 Banque', '1 000.00', '950.00', '50.00', '5.26')}`;
+    expect(detectDocType(set)).not.toBe('liasse_fiscale');
+  });
+
+  it('keeps every first reading when the other readings do not close the gap', () => {
+    const text = [
+      'ACME CONSEIL \tArrêté au 31/12/2031',
+      'COMPTES ANNUELS',
+      'DETAILS DE COMPTES',
+      'Bilan Actif détaillé',
+      account('512100 Banque', '1 000.00', '950.00', '50.00', '5.26'),
+      'Bilan Passif détaillé',
+      account('101300 Capital', '100.00', '100.00'),
+      'Compte de résultat détaillé',
+      account('706000 Prestations', '900.00', '800.00', '100.00', '12.50'),
+      account('606400 Fournitures', '300.00', '200.00', '100.00', '50.00'),
+      account('791000 Transfert de charges', '-50.00', '50.00', '-100.00'),
+    ].join('\n');
+    const doc = parseFiscalDocument(text);
+    // Reading the line the other way narrows the gap without closing it.
+    expect(doc.accounts.find(a => a.number === '791000')).toMatchObject({ current: -50, previous: 50 });
+    expect(doc.checks.find(c => c.name === 'passif')!.ok).toBe(false);
+  });
 });

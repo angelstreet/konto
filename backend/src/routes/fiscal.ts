@@ -296,9 +296,10 @@ async function storeDocument(userId: number, requested: number | null, filename:
     driveFileId
       ? { sql: 'DELETE FROM fiscal_documents WHERE user_id = ? AND drive_file_id = ?', args: [userId, driveFileId] }
       : {
-          sql: `DELETE FROM fiscal_documents WHERE user_id = ? AND company_id = ? AND doc_type = ?
-                AND COALESCE(fiscal_year, 0) = ? AND COALESCE(filename, '') = ? AND drive_file_id IS NULL`,
-          args: [userId, companyId, parsed.docType, parsed.fiscalYear ?? 0, filename],
+          // An earlier import of the same file may have found no type or no year.
+          sql: `DELETE FROM fiscal_documents WHERE user_id = ? AND company_id = ? AND COALESCE(filename, '') = ? AND drive_file_id IS NULL
+                AND ((doc_type = ? AND COALESCE(fiscal_year, 0) = ?) OR doc_type = 'autre' OR fiscal_year IS NULL)`,
+          args: [userId, companyId, filename, parsed.docType, parsed.fiscalYear ?? 0],
         },
     {
       sql: `INSERT INTO fiscal_documents (user_id, company_id, fiscal_year, doc_type, source, drive_file_id, filename, extracted)

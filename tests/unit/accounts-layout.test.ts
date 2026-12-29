@@ -243,3 +243,133 @@ describe('joinLetters', () => {
     expect(joinLetters(cells).map(c => c.text)).toEqual(['Bilan Actif', '1 000']);
   });
 });
+
+// Each case below once stored a wrong figure without a warning.
+describe('figures that must not be read wrong', () => {
+  const income = (rows: LayoutPage): Partial<NonNullable<ParsedFiscalDocument['keyFigures']>> => {
+    const doc = blank();
+    applyLayout(doc, [[
+      [at(200, 'Compte de résultat')],
+      [at(370, 'Total'), at(430, '%'), at(480, 'Total'), at(540, '%')],
+      ...rows,
+    ]]);
+    return doc.keyFigures ?? {};
+  };
+
+  it('reads a loss printed in brackets, with a spaced sign or a typographic minus', () => {
+    const k = income([
+      [at(38, "RÉSULTAT D'EXPLOITATION"), amount(395, '(3 000)'), amount(505, '- 2 000')],
+      [at(38, 'Impôts sur les bénéfices'), amount(395, '500'), amount(505, '0')],
+      [at(38, 'BÉNÉFICES OU PERTES'), amount(395, '\u22123 500'), amount(505, '-2 000')],
+    ]);
+    expect(k.resultatExploitation).toEqual({ current: -3000, previous: -2000 });
+    expect(k.resultatNet).toEqual({ current: -3500, previous: -2000 });
+  });
+
+  it('drops a line whose amount cannot be read instead of storing zero', () => {
+    const k = income([
+      [at(38, "RÉSULTAT D'EXPLOITATION"), amount(395, '3 000*'), amount(505, '2 000')],
+      [at(38, 'BÉNÉFICES OU PERTES'), amount(395, '3 000'), amount(505, '2 000')],
+    ]);
+    expect(k).not.toHaveProperty('resultatExploitation');
+    expect(k.resultatNet).toEqual({ current: 3000, previous: 2000 });
+  });
+
+  it('drops a line whose amount is split into two pieces', () => {
+    const k = income([
+      [at(38, "RÉSULTAT D'EXPLOITATION"), amount(372, '12'), amount(395, '345'), amount(505, '2 000')],
+    ]);
+    expect(k).not.toHaveProperty('resultatExploitation');
+  });
+
+  it('accepts the turnover line without "net", and adds up sales lines when there is none', () => {
+    expect(income([[at(38, "Montant net du chiffre d'affaires"), amount(395, '20 000'), amount(505, '15 000')]]).chiffreAffaires)
+      .toEqual({ current: 20000, previous: 15000 });
+    expect(income([
+      [at(38, 'Ventes de marchandises'), amount(395, '1 000'), amount(505, '500')],
+      [at(38, 'Production vendue de services'), amount(395, '9 000'), amount(505, '4 500')],
+    ]).chiffreAffaires).toEqual({ current: 10000, previous: 5000 });
+  });
+
+  it('does not report zero for a line it did not find', () => {
+    // The parts do not add up to the net result: a line was missed, so nothing is assumed.
+    const k = income([
+      [at(38, "RÉSULTAT D'EXPLOITATION"), amount(395, '8 000'), amount(505, '5 000')],
+      [at(38, 'Une ligne au nom inconnu'), amount(395, '1 000'), amount(505, '500')],
+      [at(38, 'BÉNÉFICES OU PERTES'), amount(395, '7 000'), amount(505, '4 500')],
+    ]);
+    expect(k).not.toHaveProperty('chiffreAffaires');
+    expect(k).not.toHaveProperty('impotSocietes');
+    expect(k).not.toHaveProperty('resultatFinancier');
+
+    const sheet = blank();
+    applyLayout(sheet, [[
+      [at(250, 'Bilan passif')],
+      [at(440, '31/12/2031'), at(510, '31/12/2030')],
+      [at(40, 'TOTAL CAPITAUX PROPRES'), amount(480, '7 000'), amount(550, '6 000')],
+      [at(40, 'TOTAL PASSIF'), amount(480, '12 500'), amount(550, '9 000')],
+    ]]);
+    expect(sheet.keyFigures).not.toHaveProperty('dettesFinancieres');
+    expect(sheet.keyFigures).not.toHaveProperty('tresorerie');
+  });
+
+  it('puts each year in its column when the earlier year is printed first', () => {
+    const read = readLayout([[
+      [at(250, 'Bilan passif')],
+      [at(440, '31/12/2030'), at(510, '31/12/2031')],
+      [at(40, "Résultat de l'exercice"), amount(480, '2 000'), amount(550, '3 500')],
+    ]]);
+    expect(read.figures.resultatNet).toEqual({ current: 3500, previous: 2000 });
+  });
+
+  it('reads the earlier year under a bare date beside a single net column', () => {
+    const read = readLayout([[
+      [at(250, 'Bilan actif')],
+      [at(300, 'Brut'), at(370, 'Amort.'), at(455, 'Montant net'), at(520, '31/12/2030')],
+      [at(40, 'TOTAL ACTIF'), amount(330, '14 500'), amount(410, '2 000'), amount(490, '12 500'), amount(560, '9 000')],
+    ]]);
+    expect(read.figures.totalBilan).toEqual({ current: 12500, previous: 9000 });
+  });
+
+  const form = (rows: LayoutPage) => readLayout([[
+    [at(40, 'COMPTE DE RÉSULTAT SIMPLIFIÉ'), at(430, 'N° 2033-B')],
+    [at(497, 'Exercice N clos le')],
+    [at(503, '31/12/2031')],
+    ...rows,
+  ]]).figures;
+
+  it('does not take stored production for turnover when the sales boxes are empty', () => {
+    const k = form([
+      [at(47, 'Ventes de marchandises'), at(470, '210')],
+      [at(232, 'biens'), at(470, '214')],
+      [at(232, 'services'), at(470, '218')],
+      [at(47, 'Production stockée'), at(470, '222'), amount(557, '4 000')],
+      [at(33, "RÉSULTAT D'EXPLOITATION"), at(470, '270'), amount(557, '8 000')],
+      [at(32, 'BÉNÉFICE OU PERTE'), at(470, '310'), amount(557, '8 000')],
+    ]);
+    expect(k.chiffreAffaires).toEqual({ current: 0, previous: 0 });
+  });
+
+  it('does not mistake a word of the label, or part of an amount, for a box', () => {
+    const read = readLayout([
+      [
+        [at(40, 'BILAN - PASSIF'), at(430, 'N° 2051')],
+        [at(450, '31/12/2031'), at(515, '31/12/2030')],
+        [at(40, 'TOTAL I'), at(410, 'DL'), amount(490, '7 000'), amount(550, '6 000')],
+        [at(40, 'Écarts de conversion'), at(200, 'du'), at(230, 'passif'), at(410, 'ED'), amount(490, '900'), amount(550, '800')],
+        [at(40, 'TOTAL GÉNÉRAL'), at(410, 'EE'), amount(490, '10 000'), amount(550, '9 000')],
+      ],
+      [
+        [at(40, 'BILAN SIMPLIFIÉ'), at(430, 'N°2033 A - 2032')],
+        [at(40, 'ACTIF')],
+        [at(330, 'Brut'), at(400, 'Amort.'), at(470, 'Net'), at(530, 'Net')],
+        [at(40, 'Autres créances'), at(282, '072'), amount(360, '9 084'), at(385, '074'), amount(490, '3 110'), amount(550, '2 000')],
+        [at(40, 'Total général'), at(282, '110'), amount(360, '11 000'), at(385, '112'), amount(430, '1 000'), amount(490, '10 000'), amount(550, '9 000')],
+      ],
+    ]);
+    // Neither "du" (box DU) nor "9 084" (box 084) nor "3 110" (box 110) is a box here.
+    expect(read.figures.dettesFinancieres).toEqual({ current: 0, previous: 0 });
+    expect(read.figures.tresorerie).toEqual({ current: 0, previous: 0 });
+    expect(read.figures.totalBilan).toEqual({ current: 10000, previous: 9000 });
+  });
+});
