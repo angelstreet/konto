@@ -11,6 +11,10 @@ const PageIcon = PAGE_ICONS['/assistant'];
 
 const ICON_BUTTON = 'w-11 h-11 grid place-items-center rounded-lg text-muted hover:text-white hover:bg-surface-hover flex-shrink-0';
 
+const DEMO_OPENING = [1, 3];
+/** The demo opens on an example conversation, once: a new conversation then starts empty. */
+let demoOpened = false;
+
 export default function Assistant() {
   const { t } = useTranslation();
   const { settings, messages, activity, pdf, attach, detach, send, retry, stop, reset } = useAssistant();
@@ -21,7 +25,15 @@ export default function Assistant() {
   const textArea = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
 
-  const ready = !!settings?.configured && !!settings.model;
+  const demo = !!settings?.demo;
+  const ready = demo || (!!settings?.configured && !!settings.model);
+  const asked = messages.filter((m) => m.role === 'user').map((m) => m.text);
+
+  useEffect(() => {
+    if (!demo || demoOpened || activity) return;
+    if (asked.length < DEMO_OPENING.length) send(t(`assistant_example_${DEMO_OPENING[asked.length]}`));
+    else demoOpened = true;
+  }, [demo, activity, asked.length, send, t]);
 
   // Follow the answer as it grows, unless the user scrolled up to read.
   useEffect(() => {
@@ -53,30 +65,34 @@ export default function Assistant() {
     <div className="max-w-[45rem] mx-auto">
       <div className="flex items-center justify-between gap-2 mb-4 h-11">
         <h1 className="text-xl font-semibold whitespace-nowrap">{t('nav_assistant')}</h1>
-        {settings?.configured && (
+        {(settings?.configured || demo) && (
           <div className="flex items-center">
             {messages.length > 0 && (
               <button onClick={reset} className={ICON_BUTTON} title={t('assistant_new_chat')} aria-label={t('assistant_new_chat')}><SquarePen size={18} /></button>
             )}
-            <button onClick={() => setShowSettings((v) => !v)} aria-expanded={showSettings} className={ICON_BUTTON} title={t('assistant_settings')} aria-label={t('assistant_settings')}>
-              <Settings size={18} />
-            </button>
+            {!demo && (
+              <button onClick={() => setShowSettings((v) => !v)} aria-expanded={showSettings} className={ICON_BUTTON} title={t('assistant_settings')} aria-label={t('assistant_settings')}>
+                <Settings size={18} />
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {!settings?.configured ? (
+      {demo && <p className="text-sm text-muted mb-6">{t('assistant_demo')} {t('assistant_demo_hint')}</p>}
+
+      {!settings?.configured && !demo ? (
         <div className="card p-6 max-w-md mx-auto mt-8">
           <span className="icon-tile w-11 h-11 text-accent-400 mb-4"><PageIcon size={20} /></span>
-          <h2 className="text-lg font-semibold mb-1">{settings?.demo ? t('assistant_demo') : t('assistant_connect_title')}</h2>
-          <p className={`text-sm text-muted ${settings?.demo ? '' : 'mb-6'}`}>{settings?.demo ? t('assistant_demo_hint') : t('assistant_connect_hint')}</p>
-          {!settings?.demo && <AiProviderSettings />}
+          <h2 className="text-lg font-semibold mb-1">{t('assistant_connect_title')}</h2>
+          <p className="text-sm text-muted mb-6">{t('assistant_connect_hint')}</p>
+          <AiProviderSettings />
         </div>
       ) : (
         <>
-          {(showSettings || !settings.model) && (
+          {!demo && (showSettings || !settings?.model) && (
             <div className="card p-5 mb-6">
-              {!settings.model && <p className="text-sm mb-4">{t('assistant_pick_model_first')}</p>}
+              {!settings?.model && <p className="text-sm mb-4">{t('assistant_pick_model_first')}</p>}
               <AiProviderSettings />
             </div>
           )}
@@ -124,6 +140,14 @@ export default function Assistant() {
             )))}
           </div>
 
+          {demo && !activity && messages.length > 0 && (
+            <div className="flex flex-wrap gap-2 mt-6">
+              {[1, 2, 3].map((n) => t(`assistant_example_${n}`)).filter((q) => !asked.includes(q)).map((q) => (
+                <button key={q} onClick={() => submit(q)} className="min-h-[44px] px-4 py-2 rounded-lg border border-border text-sm hover:bg-surface-hover">{q}</button>
+              ))}
+            </div>
+          )}
+
           {ready && (
             <div className="sticky bottom-[calc(57px+env(safe-area-inset-bottom))] md:bottom-0 bg-background pt-4 pb-3 md:pb-6 mt-4">
               {pdfError && <p role="alert" className="flex items-center gap-2 text-sm text-red-400 mb-2"><AlertTriangle size={16} className="flex-shrink-0" />{t('assistant_error_invalid_pdf')}</p>}
@@ -147,13 +171,13 @@ export default function Assistant() {
                       if (file) setPdfError(!(await attach(file)));
                     }}
                   />
-                  <button type="button" onClick={() => fileInput.current?.click()} disabled={!!activity} className={ICON_BUTTON} title={t('assistant_attach')} aria-label={t('assistant_attach')}><Paperclip size={18} /></button>
+                  {!demo && <button type="button" onClick={() => fileInput.current?.click()} disabled={!!activity} className={ICON_BUTTON} title={t('assistant_attach')} aria-label={t('assistant_attach')}><Paperclip size={18} /></button>}
                   <textarea
                     ref={textArea} rows={1} value={draft} maxLength={10000}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
                     placeholder={t('assistant_placeholder')} aria-label={t('assistant_placeholder')}
-                    className="flex-1 min-w-0 min-h-[44px] resize-none bg-transparent px-1 py-2.5 text-base md:text-sm focus:outline-none"
+                    className="flex-1 min-w-0 min-h-[44px] resize-none bg-transparent px-2 py-2.5 text-base md:text-sm focus:outline-none"
                   />
                   {activity
                     ? <button type="button" onClick={stop} className="w-11 h-11 grid place-items-center rounded-lg border border-border flex-shrink-0" title={t('assistant_stop')} aria-label={t('assistant_stop')}><Square size={16} /></button>

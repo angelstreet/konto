@@ -168,6 +168,33 @@ describe('stored copy', () => {
     expect((await get('/investments?usage=professional')).investments).toEqual([]);
   });
 
+  test('the assistant answers with the figures of the other pages and saves a confirmed change', async () => {
+    const { enableSandbox } = await import('../../frontend/src/sandbox');
+    enableSandbox();
+    const get = (path: string) => window.fetch(`/konto/api${path}`).then(r => r.json());
+    const post = (path: string, body: unknown) => window.fetch(`/konto/api${path}`, { method: 'POST', body: JSON.stringify(body) });
+    const ask = async (text: string) => {
+      const lines = (await (await post('/assistant/chat', { messages: [{ role: 'user', text }] })).text()).trim().split('\n').map(l => JSON.parse(l));
+      expect(lines.at(-1)).toEqual({ type: 'done' });
+      return { text: lines.filter(l => l.type === 'text').map(l => l.text).join(''), suggestion: lines.find(l => l.type === 'suggestion')?.suggestion };
+    };
+    const net = (await get('/dashboard')).totals.net;
+    const euros = (locale: string) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(net);
+    expect((await ask('Quel est mon patrimoine net ?')).text).toContain(euros('fr'));
+    expect((await ask('What is my net worth?')).text).toContain(euros('en'));
+    for (const [question, word] of [['Combien ai-je dépensé le mois dernier ?', 'dépenses'], ['How much did I spend last month?', 'You spent'],
+      ['Mes abonnements', 'récurrents'], ['How much tax did I pay?', 'average rate'], ['Bonjour', 'mode démo']]) {
+      const { text } = await ask(question);
+      expect(text).toContain(word);
+      expect(text).not.toMatch(/NaN|undefined|null/);
+    }
+    const { suggestion: s } = await ask("(App note, suggestions so far: change to X: not answered yet)\n\nMettez à jour la valeur d'un bien");
+    expect((await ask('Update the value of an asset')).suggestion.asset_id).toBe(s.asset_id);
+    expect((await post('/assistant/actions', { kind: s.kind, asset_id: s.asset_id, changes: s.changes, before: s.before })).status).toBe(200);
+    expect((await get('/assets')).find((a: any) => a.id === s.asset_id).current_value).toBe(s.changes.current_value);
+    expect((await post('/assistant/actions', { kind: s.kind, asset_id: 999, changes: {} })).status).toBe(404);
+  });
+
   test("leaving the demo gives back the visitor's own invoice company", async () => {
     store.set('konto_invoices_company', '7');
     const { enableSandbox, disableSandbox } = await import('../../frontend/src/sandbox');

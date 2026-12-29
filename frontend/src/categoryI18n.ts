@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
-const CATEGORY_KEYS: Record<string, string> = {
+export const CATEGORY_KEYS: Record<string, string> = {
   'alimentation': 'cat_alimentation',
   'logement': 'cat_logement',
   'loyer': 'cat_loyer',
