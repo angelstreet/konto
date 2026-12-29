@@ -697,7 +697,9 @@ router.post('/api/accounts/:id/update-balance', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json() as any;
   if (body.balance === undefined) return c.json({ error: 'Balance required' }, 400);
-  await db.execute({ sql: 'UPDATE bank_accounts SET balance = ?, last_sync = ? WHERE id = ?', args: [body.balance, new Date().toISOString(), id] });
+  const userId = await getUserId(c);
+  const updated = await db.execute({ sql: 'UPDATE bank_accounts SET balance = ?, last_sync = ? WHERE id = ? AND user_id = ?', args: [body.balance, new Date().toISOString(), id, userId] });
+  if (updated.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   const account = await db.execute({ sql: 'SELECT * FROM bank_accounts WHERE id = ?', args: [id] });
   return c.json(account.rows[0]);
 });
@@ -1143,6 +1145,12 @@ router.get('/api/report/patrimoine/last/html', async (c) => {
 
 // ========== INCOME ENTRIES ==========
 
+// The income list shows the company's name, so an entry may only point at the caller's own company.
+async function ownsCompany(userId: number, companyId: unknown): Promise<boolean> {
+  const row = await db.execute({ sql: 'SELECT 1 FROM companies WHERE id = ? AND user_id = ?', args: [Number(companyId), userId] });
+  return row.rows.length > 0;
+}
+
 router.get('/api/income', async (c) => {
   const userId = await getUserId(c);
   const result = await db.execute({
@@ -1156,6 +1164,7 @@ router.post('/api/income', async (c) => {
   const userId = await getUserId(c);
   const { year, employer, job_title, country, gross_annual, net_annual, start_date, end_date, company_id } = await c.req.json();
   if (!year || !employer || !gross_annual) return c.json({ error: 'Missing required fields' }, 400);
+  if (company_id && !(await ownsCompany(userId, company_id))) return c.json({ error: 'Unknown company' }, 400);
   const result = await db.execute({
     sql: 'INSERT INTO income_entries (user_id, year, employer, job_title, country, gross_annual, net_annual, start_date, end_date, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     args: [userId, year, employer, job_title || null, country || 'FR', gross_annual, net_annual || null, start_date || null, end_date || null, company_id || null]
@@ -1164,18 +1173,23 @@ router.post('/api/income', async (c) => {
 });
 
 router.put('/api/income/:id', async (c) => {
+  const userId = await getUserId(c);
   const id = c.req.param('id');
   const { year, employer, job_title, country, gross_annual, net_annual, start_date, end_date, company_id } = await c.req.json();
-  await db.execute({
-    sql: 'UPDATE income_entries SET year=?, employer=?, job_title=?, country=?, gross_annual=?, net_annual=?, start_date=?, end_date=?, company_id=? WHERE id=?',
-    args: [year, employer, job_title || null, country || 'FR', gross_annual, net_annual || null, start_date || null, end_date || null, company_id || null, id]
+  if (company_id && !(await ownsCompany(userId, company_id))) return c.json({ error: 'Unknown company' }, 400);
+  const updated = await db.execute({
+    sql: 'UPDATE income_entries SET year=?, employer=?, job_title=?, country=?, gross_annual=?, net_annual=?, start_date=?, end_date=?, company_id=? WHERE id=? AND user_id=?',
+    args: [year, employer, job_title || null, country || 'FR', gross_annual, net_annual || null, start_date || null, end_date || null, company_id || null, id, userId]
   });
+  if (updated.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   return c.json({ success: true });
 });
 
 router.delete('/api/income/:id', async (c) => {
   const id = c.req.param('id');
-  await db.execute({ sql: 'DELETE FROM income_entries WHERE id = ?', args: [id] });
+  const userId = await getUserId(c);
+  const deleted = await db.execute({ sql: 'DELETE FROM income_entries WHERE id = ? AND user_id = ?', args: [id, userId] });
+  if (deleted.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   return c.json({ success: true });
 });
 

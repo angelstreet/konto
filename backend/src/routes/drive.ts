@@ -669,7 +669,8 @@ router.get('/api/invoices/debug', async (c) => {
 // Poll scan progress
 router.get('/api/invoices/scan/:scanId', async (c) => {
   const scanId = c.req.param('scanId');
-  const job = scanJobs.get(scanId);
+  // The caller's id is part of the scan id: another user's scan is reported as missing.
+  const job = scanId.startsWith(`scan_${await getUserId(c)}_`) ? scanJobs.get(scanId) : undefined;
   if (!job) return c.json({ status: 'not_found' }, 404);
   return c.json(job);
 });
@@ -957,7 +958,8 @@ router.get('/api/invoices', async (c) => {
 // Delete cached invoice
 router.delete('/api/invoices/:id', async (c) => {
   const id = c.req.param('id');
-  await db.execute({ sql: 'DELETE FROM invoice_cache WHERE id = ?', args: [Number(id)] });
+  const deleted = await db.execute({ sql: 'DELETE FROM invoice_cache WHERE id = ? AND user_id = ?', args: [Number(id), await getUserId(c)] });
+  if (deleted.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   return c.json({ ok: true });
 });
 
@@ -966,20 +968,29 @@ router.post('/api/invoices/:id/match', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json();
   const { transaction_id } = body;
-  await db.execute({
-    sql: 'UPDATE invoice_cache SET transaction_id = ?, match_confidence = 1.0 WHERE id = ?',
-    args: [transaction_id, Number(id)]
+  const userId = await getUserId(c);
+  // The invoice list shows the matched transaction, so it must be the caller's own too.
+  const transaction = await db.execute({
+    sql: 'SELECT 1 FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id WHERE t.id = ? AND ba.user_id = ?',
+    args: [Number(transaction_id), userId]
   });
+  if (transaction.rows.length === 0) return c.json({ error: 'Unknown transaction' }, 400);
+  const updated = await db.execute({
+    sql: 'UPDATE invoice_cache SET transaction_id = ?, match_confidence = 1.0 WHERE id = ? AND user_id = ?',
+    args: [Number(transaction_id), Number(id), userId]
+  });
+  if (updated.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   return c.json({ ok: true });
 });
 
 // Unmatch invoice
 router.post('/api/invoices/:id/unmatch', async (c) => {
   const id = c.req.param('id');
-  await db.execute({
-    sql: 'UPDATE invoice_cache SET transaction_id = NULL, match_confidence = NULL WHERE id = ?',
-    args: [Number(id)]
+  const updated = await db.execute({
+    sql: 'UPDATE invoice_cache SET transaction_id = NULL, match_confidence = NULL WHERE id = ? AND user_id = ?',
+    args: [Number(id), await getUserId(c)]
   });
+  if (updated.rowsAffected === 0) return c.json({ error: 'Not found' }, 404);
   return c.json({ ok: true });
 });
 

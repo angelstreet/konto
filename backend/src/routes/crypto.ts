@@ -316,7 +316,7 @@ router.post('/api/accounts/blockchain', async (c) => {
 
 router.post('/api/accounts/:id/sync-blockchain', async (c) => {
   const id = c.req.param('id');
-  const result = await db.execute({ sql: "SELECT * FROM bank_accounts WHERE id = ? AND provider = 'blockchain'", args: [id] });
+  const result = await db.execute({ sql: "SELECT * FROM bank_accounts WHERE id = ? AND user_id = ? AND provider = 'blockchain'", args: [id, await getUserId(c)] });
   const account = result.rows[0] as any;
   if (!account) return c.json({ error: 'Not a blockchain account' }, 404);
 
