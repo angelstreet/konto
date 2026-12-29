@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { ClerkProvider } from '@clerk/clerk-react';
 import App from './App';
+import GitHubLink from './components/GitHubLink';
 import './index.css';
 import './i18n/i18n';
 import { enableSandbox, installSandboxInterceptor } from './sandbox';
@@ -28,6 +29,7 @@ const app = (
   <React.StrictMode>
     <BrowserRouter basename={import.meta.env.VITE_BASE_PATH || '/konto'} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <App />
+      <GitHubLink />
     </BrowserRouter>
   </React.StrictMode>
 );
