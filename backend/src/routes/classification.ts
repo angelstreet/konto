@@ -62,9 +62,35 @@ function validPattern(matchType: string, pattern: string): string | null {
   return null;
 }
 
-// GET /api/categories — category picker metadata
-router.get('/api/categories', (c) => {
-  return c.json({ categories: listCategories() });
+// GET /api/categories — category picker metadata, plus any category
+// already used on the user's transactions (custom rules, overrides).
+router.get('/api/categories', async (c) => {
+  const categories = listCategories();
+  try {
+    const userId = await getUserId(c);
+    const result = await db.execute({
+      sql: `SELECT DISTINCT cat FROM (
+              SELECT t.category AS cat FROM transactions t
+              JOIN bank_accounts ba ON ba.id = t.bank_account_id
+              WHERE ba.user_id = ? AND t.category IS NOT NULL
+              UNION
+              SELECT t.category_override AS cat FROM transactions t
+              JOIN bank_accounts ba ON ba.id = t.bank_account_id
+              WHERE ba.user_id = ? AND t.category_override IS NOT NULL
+            )`,
+      args: [userId, userId],
+    });
+    const known = new Set(categories.map(cat => cat.name));
+    for (const row of result.rows as any[]) {
+      const name = String(row.cat || '').trim();
+      if (!name || known.has(name)) continue;
+      known.add(name);
+      categories.push({ name, ...categoryMeta(name) });
+    }
+  } catch {
+    // Metadata must never fail because of an auth or DB hiccup.
+  }
+  return c.json({ categories });
 });
 
 // GET /api/category-rules

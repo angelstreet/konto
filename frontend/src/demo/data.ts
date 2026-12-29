@@ -700,7 +700,6 @@ export function generateDemoData(now = new Date()) {
     position(2, 5, 'LVMH', 'FR0000121014', 4, 668, 612),
     position(3, 5, 'TotalEnergies', 'FR0000120271', 45, 51.3, 57.2),
     position(4, 5, 'Amundi MSCI World ETF', 'LU1681043599', 17, 441, 528),
-    position(14, 5, 'Liquidités', null, 660.55, 1, 1),
     position(5, 6, 'Fonds Horizon Retraite', null, 625, 12.4, 14),
     position(6, 7, 'Fonds en euros', null, 24640, 0.94, 1),
     position(7, 7, 'ETF Euro Stoxx 50', null, 220, 41.5, 48),

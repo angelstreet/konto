@@ -3,7 +3,7 @@
 // the budget, trends, year-end and property pages all tell the same story.
 
 import {
-  CRYPTO_EUR, CRYPTO_PRICES, DEMO_CATEGORIES, frenchIncomeTax, isoDate, loanPayment,
+  CRYPTO_EUR, DEMO_CATEGORIES, frenchIncomeTax, isoDate, loanPayment,
   NIGHT_PRICE, perMonth, round2, type Cadence, type DemoTx,
 } from './data';
 import { demoCalendarRoute } from './calendar';
@@ -279,7 +279,7 @@ function analytics(data: any, params: URLSearchParams, now: Date) {
       .map(g => ({ category: g.category, amount: g.outcome, percentage: Math.round(pct(g.outcome, totalExpenses)) })),
     recurring: data.recurring.filter((r: any) => r.cadence === 'monthly' && !r.missed && accountIds.has(r.bank_account_id)).slice(0, 10)
       .map((r: any) => ({ label: r.display_name, avgAmount: r.expected_amount, months: r.occurrences })),
-    trends: [-5, -4, -3, -2, -1, 0].map(i => shift(lastMonth, i))
+    trends: Array.from({ length: 12 }, (_, i) => shift(lastMonth, i - 11))
       .map(p => ({ period: p, income: income(inPeriod(p)), expenses: expense(inPeriod(p)) })),
     mom: { income: change(totalIncome, income(before)), expenses: change(totalExpenses, expense(before)) },
     yoy: {
@@ -291,7 +291,7 @@ function analytics(data: any, params: URLSearchParams, now: Date) {
 }
 
 function trends(data: any, params: URLSearchParams, now: Date) {
-  const allMonths = monthsBack(now, Number(params.get('months')) || 6);
+  const allMonths = monthsBack(now, Number(params.get('months')) || 12);
   const rows = cashTransactions(data, params).filter(t => t.amount < 0 && monthOf(t) >= allMonths[0]);
   const categories = groupByCategory(rows).sort((a, b) => b.outcome - a.outcome).slice(0, 6).map(g => {
     const amounts = allMonths.map(m => expense(g.list.filter(t => monthOf(t) === m)));
@@ -1103,8 +1103,12 @@ function settingsRoutes(route: string, method: string, input: any, data: any) {
     if (method !== 'GET') { data.integrations.smoobu_api_key = input.smoobu_api_key ? '••••••••' : null; return { ok: true }; }
     return data.integrations;
   }
-  // Not a working key: the demo has no API to call.
-  const fakeKey = () => `demo_${Math.random().toString(36).slice(2, 14)}`;
+  // Not a working key: the demo has no API to call. Deterministic so a reload
+  // shows the same prefix.
+  const fakeKey = () => {
+    data.api_keys_sequence = Number(data.api_keys_sequence || 0) + 1;
+    return `demo_${data.api_keys_sequence.toString(36).padStart(8, '0')}`;
+  };
   if (route === '/settings/api-keys' && method === 'GET') return data.api_keys;
   if (route === '/settings/api-keys' && method === 'POST') {
     const key = fakeKey();
@@ -1270,8 +1274,15 @@ export function routeDemoRequest(route: string, query: string, method: string, i
     const coins = Object.fromEntries(Object.entries(CRYPTO_EUR).map(([symbol, eur]) => [symbol, 1 / eur]));
     return { base: 'EUR', rates: { EUR: 1, USD: 1.08, GBP: 0.86, CHF: 0.94, CAD: 1.47, JPY: 162, ...coins } };
   }
-  if (route === '/crypto/prices') return CRYPTO_PRICES;
-  if (route === '/categories') return { categories: DEMO_CATEGORIES };
+  if (route === '/crypto/prices') return CRYPTO_EUR;
+  if (route === '/categories') {
+    const byName = new Map(DEMO_CATEGORIES.map(c => [c.name, c]));
+    for (const t of data.transactions || []) {
+      const name = t.category_override || t.category;
+      if (name && !byName.has(name)) byName.set(name, { name, color: '#9ca3af', icon: null });
+    }
+    return { categories: [...byName.values()] };
+  }
   if (route === '/salary-benchmarks') return salaryBenchmarks(now);
 
   if (route === '/budget/cashflow') return budgetCashflow(data, params, now);

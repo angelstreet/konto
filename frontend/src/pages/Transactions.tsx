@@ -1,5 +1,5 @@
 import { API } from '../config';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, SlidersHorizontal, X, RefreshCw, AlertTriangle, TrendingUp, TrendingDown, ChevronDown, Bitcoin, ArrowUp, Repeat, Pencil, Check, Link2 } from 'lucide-react';
 import { useFilter } from '../FilterContext';
@@ -11,6 +11,7 @@ import { usePreferences } from '../PreferencesContext';
 import { formatAmount as formatMoneyAmount } from '../lib/money';
 import { useCategoryLabel } from '../categoryI18n';
 import CategoryIcon from '../components/CategoryIcon';
+import { mergeCategoryOptions } from '../lib/categories';
 const clerkEnabledTx = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 interface Transaction {
@@ -77,8 +78,8 @@ const PAGE_SIZE = 100;
 
 interface CategoryOption {
   name: string;
-  icon: string;
-  color: string;
+  icon: string | null;
+  color: string | null;
 }
 
 interface AssetOption {
@@ -125,6 +126,10 @@ export default function Transactions() {
   const [assetFilter, setAssetFilter] = useState('');
   const [assets, setAssets] = useState<AssetOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const categoryOptions = useMemo(
+    () => mergeCategoryOptions(categories, transactions.map(tx => tx.category_override || tx.category)),
+    [categories, transactions],
+  );
   const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
   const [categoryDraft, setCategoryDraft] = useState('');
   const [assetDraft, setAssetDraft] = useState('');
@@ -342,7 +347,7 @@ export default function Transactions() {
       });
       if (!res.ok) throw new Error(`API ${res.status}`);
       const payload = await res.json();
-      const meta = categories.find(c => c.name === categoryDraft);
+      const meta = categoryOptions.find(c => c.name === categoryDraft);
       const nextCategory = payload?.transaction?.category || categoryDraft;
       const nextIcon = meta?.icon || tx.icon;
       const nextColor = meta?.color || tx.color;
@@ -471,7 +476,7 @@ export default function Transactions() {
           >
             <option value="">{t('all_categories', 'All categories')}</option>
             <option value="uncategorized">{t('uncategorized', 'Uncategorized')}</option>
-            {categories.map(cat => (
+            {categoryOptions.map(cat => (
               <option key={cat.name} value={cat.name}>
                 {categoryLabel(cat.name)}
               </option>
@@ -563,7 +568,7 @@ export default function Transactions() {
         >
           <option value="">{t('all_categories', 'All categories')}</option>
           <option value="uncategorized">{t('uncategorized', 'Uncategorized')}</option>
-          {categories.map(cat => (
+          {categoryOptions.map(cat => (
             <option key={cat.name} value={cat.name}>
               {categoryLabel(cat.name)}
             </option>
@@ -901,10 +906,10 @@ export default function Transactions() {
                             onChange={e => setCategoryDraft(e.target.value)}
                             className="w-full bg-background border border-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-accent-500"
                           >
-                            {categories.length === 0 && (
+                            {categoryOptions.length === 0 && (
                               <option value={categoryDraft}>{categoryLabel(categoryDraft)}</option>
                             )}
-                            {categories.map(cat => (
+                            {categoryOptions.map(cat => (
                               <option key={cat.name} value={cat.name}>
                                 {categoryLabel(cat.name)}
                               </option>

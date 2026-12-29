@@ -22,6 +22,8 @@ interface PreferencesContextType {
   /** Same as formatCurrency but without cents — for tables and charts. */
   formatCurrencyRounded: (amount: number, fromCurrency?: string) => string;
   convertToDisplay: (amount: number, fromCurrency?: string) => number;
+  /** Units per EUR, including crypto when the API provides them. */
+  rates: Record<string, number>;
 }
 
 const PreferencesContext = createContext<PreferencesContextType>({
@@ -32,6 +34,7 @@ const PreferencesContext = createContext<PreferencesContextType>({
   formatCurrency: (n) => formatCurrencyAmount(n, 'EUR'),
   formatCurrencyRounded: (n) => formatCurrencyAmount(n, 'EUR', { maximumFractionDigits: 0 }),
   convertToDisplay: (n) => n,
+  rates: { EUR: 1, USD: 1.08, GBP: 0.86, CHF: 0.94, CAD: 1.47, JPY: 162, XOF: 655.957 },
 });
 
 export function usePreferences() {
@@ -60,7 +63,7 @@ function normalizePreferences(input: any): UserPreferences {
  */
 const FALLBACK_RATES: Record<string, number> = { EUR: 1, USD: 1.08, GBP: 0.86, CHF: 0.94, CAD: 1.47, JPY: 162, XOF: 655.957 };
 
-const RATES_CACHE_KEY = 'konto_fx_rates';
+const RATES_CACHE_KEY = 'konto_fx_rates_v2';
 const RATES_MAX_AGE = 12 * 60 * 60 * 1000; // the ECB publishes once per working day
 
 const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
@@ -182,7 +185,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, [prefs?.display_currency, convertToDisplay]);
 
   return (
-    <PreferencesContext.Provider value={{ prefs, loading, refresh: fetchPrefs, update, formatCurrency, formatCurrencyRounded, convertToDisplay }}>
+    <PreferencesContext.Provider value={{ prefs, loading, refresh: fetchPrefs, update, formatCurrency, formatCurrencyRounded, convertToDisplay, rates }}>
       {children}
     </PreferencesContext.Provider>
   );
