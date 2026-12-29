@@ -447,7 +447,7 @@ router.get('/api/coinbase-callback', async (c) => {
         const balance = parseFloat(acc.balance?.amount || '0');
         const currency = acc.balance?.currency || acc.currency?.code || 'USD';
         if (await isExcludedProviderAccount(userId, 'coinbase', String(acc.id), null)) continue;
-    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ?", args: [acc.id] });
+    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ? AND user_id = ?", args: [acc.id, userId] });
         if (existing.rows.length === 0) {
           await db.execute({
             sql: `INSERT INTO bank_accounts (user_id, company_id, provider, provider_account_id, name, bank_name, balance, type, usage, subtype, currency, last_sync) VALUES (?, ?, 'coinbase', ?, ?, 'Coinbase', ?, 'investment', 'personal', 'crypto', ?, ?)`,
@@ -513,7 +513,7 @@ router.post('/api/coinbase/sync', async (c) => {
       const name = rawName.replace(/\s*Wallet$/i, '').replace(/^Portefeuille en\s*/i, '').replace(/\s*staké$/i, '').trim() || currency;
       const now = new Date().toISOString();
       if (await isExcludedProviderAccount(userId, 'coinbase', String(acc.id), null)) continue;
-    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ?", args: [acc.id] });
+    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ? AND user_id = ?", args: [acc.id, userId] });
       let dbId: number;
       if (existing.rows.length === 0) {
         const ins = await db.execute({
@@ -559,7 +559,7 @@ router.post('/api/coinbase/sync', async (c) => {
     const balance = parseFloat(acc.balance?.amount || '0');
     const currency = acc.balance?.currency || acc.currency?.code || 'USD';
     if (await isExcludedProviderAccount(userId, 'coinbase', String(acc.id), null)) continue;
-    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ?", args: [acc.id] });
+    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ? AND user_id = ?", args: [acc.id, userId] });
     if (existing.rows.length > 0) {
       await db.execute({ sql: 'UPDATE bank_accounts SET balance = ?, currency = ?, last_sync = ? WHERE id = ?', args: [balance, currency, new Date().toISOString(), existing.rows[0].id as number] });
     } else if (balance !== 0) {
@@ -871,7 +871,7 @@ router.post('/api/coinbase/connect-apikey', async (c) => {
       const name = rawName.replace(/\s*Wallet$/i, '').replace(/^Portefeuille en\s*/i, '').replace(/\s*staké$/i, '').trim() || currency;
       const now = new Date().toISOString();
       if (await isExcludedProviderAccount(userId, 'coinbase', String(acc.id), null)) continue;
-    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ?", args: [acc.id] });
+    const existing = await db.execute({ sql: "SELECT id FROM bank_accounts WHERE provider = 'coinbase' AND provider_account_id = ? AND user_id = ?", args: [acc.id, userId] });
       let dbId: number;
       if (existing.rows.length === 0) {
         const ins = await db.execute({

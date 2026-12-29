@@ -12,7 +12,7 @@ let mine: Rows;
 let theirs: Rows;
 let me = 0;
 let other = 0;
-let caller: { apiKeyUserId?: number } = {};
+let caller: { apiKeyUserId?: number; apiKeyScope?: string } = {};
 
 const call = (method: string, path: string, body?: unknown) => app.request(path, {
   method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -42,7 +42,7 @@ beforeAll(async () => {
   app = new Hono();
   app.use('*', async (c: any, next) => { Object.assign(c, caller); await next(); });
   app.get('/whoami', async (c) => c.json(await getUserId(c)));
-  for (const name of ['patrimoine', 'crypto', 'drive', 'investments', 'loans']) app.route('', (await import(`../../backend/src/routes/${name}.ts`)).default);
+  for (const name of ['patrimoine', 'crypto', 'drive', 'investments', 'loans', 'users', 'api_v1']) app.route('', (await import(`../../backend/src/routes/${name}.ts`)).default);
   me = await (await app.request('/whoami')).json() as number;
   other = await insert("INSERT INTO users (email, name) VALUES ('other@example.test', 'Other')", []);
   // Theirs come first, so a query that forgets the user finds them first.
@@ -169,6 +169,43 @@ describe('an invoice scan', () => {
     caller = { apiKeyUserId: other };
     expect((await poll()).status).toBe(404);
   }, 20_000);
+});
+
+describe('routes that covered every user', () => {
+  it('list only the caller', async () => {
+    const users = await (await call('GET', '/api/users')).json() as any[];
+    expect(users.map((u) => u.id)).toEqual([me]);
+  });
+
+  it('keep cross-user statistics to admins, old keys included', async () => {
+    const paths = ['demographics', 'categories', 'investments', 'subscriptions'];
+    const statuses = () => Promise.all(paths.map(async (p) => (await call('GET', `/api/v1/analytics/${p}`)).status));
+    const create = async () => (await call('POST', '/api/settings/api-keys', { name: 'Test', scope: 'analytics' })).status;
+    caller = { apiKeyUserId: other, apiKeyScope: 'analytics' };
+    expect(await statuses()).toEqual([403, 403, 403, 403]);
+    expect(await create()).toBe(403);
+    await db.execute({ sql: "UPDATE users SET role = 'admin' WHERE id = ?", args: [other] });
+    expect(await statuses()).toEqual([200, 200, 200, 200]);
+    expect(await create()).toBe(200);
+    await db.execute({ sql: "UPDATE users SET role = 'user' WHERE id = ?", args: [other] });
+  });
+
+  it("estimate only the caller's properties", async () => {
+    vi.stubGlobal('fetch', async () => new Response('', { status: 503 }));
+    await db.execute({ sql: "UPDATE assets SET citycode = '00000', surface = 10 WHERE id IN (?, ?)", args: [mine.asset, theirs.asset] });
+    expect(await (await call('POST', '/api/estimation/refresh-all')).json()).toMatchObject({ scanned: 1 });
+  });
+
+  it('give each user their own row for a shared Coinbase account', async () => {
+    const { encrypt } = await import('../../backend/src/crypto');
+    const shared = await insert("INSERT INTO bank_accounts (user_id, provider, provider_account_id, name, balance) VALUES (?, 'coinbase', 'shared', 'Wallet', 1)", [other]);
+    await insert("INSERT INTO coinbase_connections (user_id, access_token, refresh_token, expires_at, status) VALUES (?, ?, ?, '2099-01-01', 'active')", [me, encrypt('test'), encrypt('test')]);
+    vi.stubGlobal('fetch', async () => Response.json({ data: [{ id: 'shared', name: 'Wallet', balance: { amount: '7', currency: 'BTC' } }] }));
+    expect((await call('POST', '/api/coinbase/sync')).status).toBe(200);
+    expect((await row('bank_accounts', shared)).balance).toBe(1);
+    const own = await db.execute({ sql: "SELECT balance FROM bank_accounts WHERE provider_account_id = 'shared' AND user_id = ?", args: [me] });
+    expect(own.rows.map((r: any) => r.balance)).toEqual([7]);
+  });
 });
 
 describe("the caller's own rows", () => {

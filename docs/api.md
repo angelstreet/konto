@@ -11,7 +11,7 @@ All API endpoints require authentication via **API Key** or **Clerk JWT**.
 Authorization: Bearer konto_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
 Keys managed in **Settings > Clés API**. Format: `konto_` + 32 hex chars.
-Scopes: `personal` (own data, free) | `analytics` (cross-user insights, pro)
+Scopes: `personal` (own data, free) | `analytics` (cross-user insights, admins only)
 
 ---
 
@@ -81,7 +81,7 @@ installments_paid, insurance_monthly, provider.
 
 ---
 
-## Public API — Analytics (scope: analytics, pro only)
+## Public API — Analytics (scope: analytics, admins only)
 
 ### GET /api/v1/analytics/demographics
 total_users, avg_patrimoine, crypto_holders_pct, real_estate_holders_pct, avg_accounts_per_user

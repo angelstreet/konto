@@ -16,3 +16,8 @@ export const ownsAccount = (userId: number, id: unknown) =>
 
 export const ownsTransaction = (userId: number, id: unknown) =>
   exists('SELECT 1 FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id WHERE t.id = ? AND ba.user_id = ?', id, userId);
+
+export async function isAdmin(userId: number): Promise<boolean> {
+  const { rows } = await db.execute({ sql: 'SELECT role FROM users WHERE id = ?', args: [userId] });
+  return (rows[0] as any)?.role === 'admin';
+}

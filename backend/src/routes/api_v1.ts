@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { isAdmin } from '../ownership.js';
 import db from '../db.js';
 import { categorizeTransaction } from '../categorizer.js';
 import { encrypt, decrypt } from '../crypto.js';
@@ -273,15 +274,16 @@ router.get('/api/v1/summary', async (c) => {
 
 // ---- Analytics Endpoints (scope=analytics required) ----
 
-function requireAnalyticsScope(c: any): boolean {
-  return getApiScope(c) === 'analytics';
+// These figures cover every user, so the key's owner must also be an admin.
+async function requireAnalyticsScope(c: any, userId: number): Promise<boolean> {
+  return getApiScope(c) === 'analytics' && isAdmin(userId);
 }
 
 // GET /api/v1/analytics/demographics
 router.get('/api/v1/analytics/demographics', async (c) => {
   const userId = await getApiUserId(c);
   if (!userId) return c.json({ error: 'Unauthorized' }, 401);
-  if (!requireAnalyticsScope(c)) return c.json({ error: 'Analytics scope required' }, 403);
+  if (!(await requireAnalyticsScope(c, userId))) return c.json({ error: 'Analytics scope required' }, 403);
   const [usersRes, accountsRes, investmentsRes, assetsRes] = await Promise.all([
     db.execute({ sql: 'SELECT id FROM users', args: [] }),
     db.execute({ sql: 'SELECT user_id, COUNT(*) as cnt FROM bank_accounts WHERE hidden = 0 GROUP BY user_id', args: [] }),
@@ -314,7 +316,7 @@ router.get('/api/v1/analytics/demographics', async (c) => {
 router.get('/api/v1/analytics/categories', async (c) => {
   const userId = await getApiUserId(c);
   if (!userId) return c.json({ error: 'Unauthorized' }, 401);
-  if (!requireAnalyticsScope(c)) return c.json({ error: 'Analytics scope required' }, 403);
+  if (!(await requireAnalyticsScope(c, userId))) return c.json({ error: 'Analytics scope required' }, 403);
   const from = new Date();
   from.setMonth(from.getMonth() - 3);
   const fromStr = from.toISOString().split('T')[0];
@@ -354,7 +356,7 @@ router.get('/api/v1/analytics/categories', async (c) => {
 router.get('/api/v1/analytics/investments', async (c) => {
   const userId = await getApiUserId(c);
   if (!userId) return c.json({ error: 'Unauthorized' }, 401);
-  if (!requireAnalyticsScope(c)) return c.json({ error: 'Analytics scope required' }, 403);
+  if (!(await requireAnalyticsScope(c, userId))) return c.json({ error: 'Analytics scope required' }, 403);
   const [totalUsersRes, cryptoUsersRes, cryptoRes, portfolioRes, assetClassRes] = await Promise.all([
     db.execute({ sql: 'SELECT COUNT(*) as cnt FROM users', args: [] }),
     db.execute({ sql: `SELECT DISTINCT ba.user_id FROM investments i JOIN bank_accounts ba ON i.bank_account_id = ba.id WHERE LOWER(i.code_type) = 'crypto'`, args: [] }),
@@ -381,7 +383,7 @@ router.get('/api/v1/analytics/investments', async (c) => {
 router.get('/api/v1/analytics/subscriptions', async (c) => {
   const userId = await getApiUserId(c);
   if (!userId) return c.json({ error: 'Unauthorized' }, 401);
-  if (!requireAnalyticsScope(c)) return c.json({ error: 'Analytics scope required' }, 403);
+  if (!(await requireAnalyticsScope(c, userId))) return c.json({ error: 'Analytics scope required' }, 403);
   const from = new Date();
   from.setMonth(from.getMonth() - 3);
   const fromStr = from.toISOString().split('T')[0];

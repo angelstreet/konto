@@ -748,14 +748,17 @@ router.get('/api/estimation/price', async (c) => {
 });
 
 router.post('/api/estimation/refresh-all', async (c) => {
+  const userId = await getUserId(c);
   try {
     const assetsResult = await db.execute({
       sql: `SELECT id, citycode, latitude, longitude, surface, property_type
             FROM assets
-            WHERE type = 'real_estate'
+            WHERE user_id = ?
+              AND type = 'real_estate'
               AND citycode IS NOT NULL
               AND surface IS NOT NULL
-              AND surface > 0`
+              AND surface > 0`,
+      args: [userId],
     });
 
     let updated = 0;
