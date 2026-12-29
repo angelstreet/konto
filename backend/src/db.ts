@@ -1164,8 +1164,14 @@ export async function migrateDatabase() {
     model TEXT,
     api_key TEXT NOT NULL,
     key_hint TEXT NOT NULL,
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    effort TEXT
   )`);
+  try {
+    await db.execute('SELECT effort FROM ai_settings LIMIT 1');
+  } catch {
+    await db.execute('ALTER TABLE ai_settings ADD COLUMN effort TEXT');
+  }
 
   // AI insights: one row per generation the user asked for, and the expenses they marked as normal.
   await db.execute(`CREATE TABLE IF NOT EXISTS ai_insights (

@@ -7,6 +7,7 @@ export interface AssistantSettings {
   demo?: boolean;
   provider?: string;
   model?: string | null;
+  effort?: string | null;
   key_hint?: string;
 }
 

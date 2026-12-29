@@ -4,7 +4,7 @@ import db from '../db.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId } from '../shared.js';
 import { extractPdfText } from '../services/annualAccounts.js';
-import { chat, defaultModel, isProvider, listModels, ProviderError, type ProviderId } from '../assistant/providers.js';
+import { chat, defaultModel, isEffort, isProvider, listModels, ProviderError, type Effort, type ProviderId } from '../assistant/providers.js';
 import { runTool, TOOLS } from '../assistant/tools.js';
 import { createAsset, updateAsset } from '../assistant/actions.js';
 
@@ -32,17 +32,17 @@ router.use('/api/assistant/*', async (c, next) => {
   await next();
 });
 
-interface Settings { provider: ProviderId; model: string | null; api_key: string; key_hint: string }
+interface Settings { provider: ProviderId; model: string | null; effort: Effort | null; api_key: string; key_hint: string }
 
 export async function loadSettings(userId: number): Promise<Settings | null> {
-  const res = await db.execute({ sql: 'SELECT provider, model, api_key, key_hint FROM ai_settings WHERE user_id = ?', args: [userId] });
+  const res = await db.execute({ sql: 'SELECT provider, model, effort, api_key, key_hint FROM ai_settings WHERE user_id = ?', args: [userId] });
   const row = res.rows[0] as any;
-  return row && isProvider(row.provider) ? row : null;
+  return row && isProvider(row.provider) ? { ...row, effort: isEffort(row.effort) ? row.effort : null } : null;
 }
 
 /** What the browser may know: never the key. */
 function publicSettings(s: Settings | null) {
-  return s ? { configured: true, provider: s.provider, model: s.model, key_hint: s.key_hint } : { configured: false };
+  return s ? { configured: true, provider: s.provider, model: s.model, effort: s.effort, key_hint: s.key_hint } : { configured: false };
 }
 
 function providerFailure(c: any, e: unknown) {
@@ -65,18 +65,27 @@ router.put('/api/assistant/settings', async (c) => {
     try { models = await listModels(body.provider, key); } catch (e) { return providerFailure(c, e); }
     let stored: string;
     try { stored = encrypt(key)!; } catch { return c.json({ error: 'encryption_unavailable' }, 503); }
-    const settings: Settings = { provider: body.provider, model: defaultModel(body.provider, models), api_key: stored, key_hint: key.slice(-4) };
+    const settings: Settings = { provider: body.provider, model: defaultModel(body.provider, models), effort: null, api_key: stored, key_hint: key.slice(-4) };
     await db.execute({
       sql: `INSERT INTO ai_settings (user_id, provider, model, api_key, key_hint, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now'))
-            ON CONFLICT(user_id) DO UPDATE SET provider = excluded.provider, model = excluded.model,
+            ON CONFLICT(user_id) DO UPDATE SET provider = excluded.provider, model = excluded.model, effort = NULL,
               api_key = excluded.api_key, key_hint = excluded.key_hint, updated_at = excluded.updated_at`,
       args: [userId, settings.provider, settings.model, stored, settings.key_hint],
     });
     return c.json({ ...publicSettings(settings), models });
   }
 
+  if (body.effort !== undefined) {
+    if (body.effort !== null && !isEffort(body.effort)) return c.json({ error: 'invalid_effort' }, 400);
+    // The levels differ by model: a page that still shows another model must not set one.
+    const saved = await db.execute({ sql: "UPDATE ai_settings SET effort = ?, updated_at = datetime('now') WHERE user_id = ? AND model = ?", args: [body.effort, userId, String(body.model ?? '')] });
+    if (!saved.rowsAffected) return c.json({ error: 'model_changed' }, 409);
+    return c.json(publicSettings(await loadSettings(userId)));
+  }
+
   if (typeof body.model !== 'string' || !/^[\w.:/~-]{1,120}$/.test(body.model)) return c.json({ error: 'invalid_model' }, 400);
-  await db.execute({ sql: "UPDATE ai_settings SET model = ?, updated_at = datetime('now') WHERE user_id = ?", args: [body.model, userId] });
+  // The levels differ by model, so a new model starts at its default.
+  await db.execute({ sql: "UPDATE ai_settings SET model = ?, effort = NULL, updated_at = datetime('now') WHERE user_id = ?", args: [body.model, userId] });
   return c.json(publicSettings(await loadSettings(userId)));
 });
 
@@ -97,6 +106,8 @@ function systemPrompt(): string {
   return `You are the assistant inside Konto, a personal finance app used mainly in France. You help the signed-in user understand their own data and prepare changes to it. Today is ${new Date().toISOString().slice(0, 10)}.
 
 Look figures up with the tools rather than guessing, and say so when the data does not hold the answer. When a tool gives a total, use it instead of adding rows up. Give amounts with their currency.
+
+Answer what was asked and stop there. Do not guess at causes or mistakes from the look of a number. If something in the data matters to the answer, check it with the tools first and state what you found, naming the item; otherwise leave it out. Do not offer a check you could have done yourself.
 
 You cannot save anything. The suggest tools put a pre-filled form in front of the user, who edits it and saves it or not. Use one when the user asks for a change, or when an attached document holds values that belong on an asset. Fill in only what the user said or the document states. If you cannot tell which asset is meant, ask. Deleting, moving money, connecting a bank and editing accounts, loans or transactions are done by the user elsewhere in the app.
 
@@ -162,6 +173,7 @@ router.post('/api/assistant/chat', async (c) => {
         provider: settings.provider,
         apiKey: decrypt(settings.api_key)!,
         model,
+        effort: settings.effort,
         system: systemPrompt(),
         history,
         pdf: pdf && {

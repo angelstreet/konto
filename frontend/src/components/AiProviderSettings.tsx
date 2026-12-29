@@ -24,7 +24,7 @@ export default function AiProviderSettings() {
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [models, setModels] = useState<{ id: string; name: string }[]>([]);
+  const [models, setModels] = useState<{ id: string; name: string; efforts?: string[] }[]>([]);
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => { if (!settings) void reloadSettings(); }, [settings, reloadSettings]);
@@ -96,7 +96,6 @@ export default function AiProviderSettings() {
           <input id="ai-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} className={FIELD} />
         </div>
         {problem}
-        <p className="text-xs text-muted">{t('assistant_privacy_note')}</p>
         <button
           type="submit"
           disabled={!key.trim() || busy}
@@ -108,6 +107,8 @@ export default function AiProviderSettings() {
       </form>
     );
   }
+
+  const efforts = models.find((m) => m.id === settings.model)?.efforts ?? [];
 
   return (
     <div className="space-y-4 text-left">
@@ -131,8 +132,17 @@ export default function AiProviderSettings() {
           {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
       </div>
+      {efforts.length > 0 && (
+        <div>
+          <label htmlFor="ai-effort" className="text-xs text-muted block mb-1.5">{t('assistant_effort')}</label>
+          <select id="ai-effort" value={settings.effort ?? ''} disabled={busy} onChange={(e) => void call('PUT', { model: settings.model, effort: e.target.value || null })} className={FIELD}>
+            <option value="">{t('assistant_effort_default')}</option>
+            {efforts.map((level) => <option key={level} value={level}>{t(`assistant_effort_${level}`)}</option>)}
+          </select>
+          <p className="text-xs text-muted mt-1.5">{t('assistant_effort_hint')}</p>
+        </div>
+      )}
       {problem}
-      <p className="text-xs text-muted">{t('assistant_privacy_note')}</p>
       <ConfirmDialog
         open={confirming}
         title={t('disconnect')}
