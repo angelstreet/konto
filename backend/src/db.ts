@@ -1126,6 +1126,23 @@ export async function migrateDatabase() {
     await syncSystemRules(db, Number(userRow.id));
   }
 
+  // Year-end documents of a company (comptes annuels, PV, reports) and what was
+  // read from them. The PDF itself is not kept: either it stays in the user's
+  // Drive (drive_file_id) or only the figures remain.
+  await db.execute(`CREATE TABLE IF NOT EXISTS fiscal_documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    company_id INTEGER REFERENCES companies(id) ON DELETE CASCADE,
+    fiscal_year INTEGER,
+    doc_type TEXT NOT NULL,
+    source TEXT NOT NULL,
+    drive_file_id TEXT,
+    filename TEXT,
+    extracted TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_fiscal_documents_user ON fiscal_documents(user_id, company_id, fiscal_year)');
+
   // Generic key-value cache table (survives Vercel cold starts)
   await db.execute(`CREATE TABLE IF NOT EXISTS kv_cache (
     key TEXT PRIMARY KEY,
