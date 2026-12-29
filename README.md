@@ -76,7 +76,7 @@ npm run dev
 
 The SQLite database is created on first start in `backend/db/konto.db`. One `no such table: audit_log` error on that very first start is harmless.
 
-> **Use a trusted network.** The local setup has no real login, and both servers listen on all network interfaces: anyone on the same network can open ports 3004 and 5004 and read or change your data. On shared Wi-Fi, block these ports with your firewall.
+> **Only this computer can open the app.** The local setup has no real login, so both servers refuse other devices. To open it from your phone on a network you trust, see the table below.
 
 ### Check that it works
 
@@ -98,6 +98,7 @@ Then open **http://localhost:3004/konto/** (the `/konto/` part is required).
 | `Forbidden: invalid Origin header` when saving | Add the address in your browser bar (without the path) to `ALLOWED_ORIGINS` in `backend/.env`, then restart |
 | `DB_ENCRYPTION_KEY is not set` | `backend/.env` is missing or has no key: redo the `.env` step |
 | Blank page or 404 at `http://localhost:3004/` | Use `http://localhost:3004/konto/` |
+| Open it from another device | `VITE_HOST=0.0.0.0 ALLOWED_ORIGINS=http://<this computer's IP>:3004 npm run dev`. **Anyone on that network can then read and change your data** |
 | Start again from zero | Stop the app and delete `backend/db/` (**this erases all your Konto data**) |
 
 ### Update
@@ -181,7 +182,7 @@ npm run build                 # frontend goes to frontend/dist
 npm start -w backend          # API on port 5004, runs the TypeScript directly
 ```
 
-Serve `frontend/dist` under `/konto/` (unknown paths fall back to `index.html`) and proxy `/konto/api/` to `http://localhost:5004/api/`. For a site at `https://example.com/konto/`, set `APP_URL=https://example.com/konto` and `ALLOWED_ORIGINS=https://example.com`.
+Serve `frontend/dist` under `/konto/` (unknown paths fall back to `index.html`) and proxy `/konto/api/` to `http://localhost:5004/api/`. For a site at `https://example.com/konto/`, set `APP_URL=https://example.com/konto` and `ALLOWED_ORIGINS=https://example.com`. The API only accepts connections from its own machine; set `HOST=0.0.0.0` if the proxy runs elsewhere, such as in another container.
 
 ## Security & Privacy
 

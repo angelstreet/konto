@@ -388,7 +388,7 @@ The backend applies several security layers in order, registered before route ha
 
 Origin header validation on all state-changing requests (POST, PUT, PATCH, DELETE).
 
-- **Allowed origins:** `ALLOWED_ORIGINS` env array (configured from `CORS_ORIGINS`) + `*.vercel.app` preview deployments
+- **Allowed origins:** `ALLOWED_ORIGINS` env array (or `CORS_ORIGINS`), exact addresses only; defaults to the local dev ports. A preview deployment has to be listed
 - **Skipped paths:** `/api/health`, `/api/bank-callback`, `/api/coinbase-callback` (third-party webhooks that send no Origin)
 - **Requests with no Origin:** allowed (same-origin, server-to-server)
 - **Rejected:** returns `403 Forbidden: invalid Origin header`

@@ -40,12 +40,13 @@ export default defineConfig({
   ],
   base: basePath,
   server: {
-    host: true,
+    // This machine only, unless VITE_HOST is set: without Clerk there is no real login.
+    host: process.env.VITE_HOST || '127.0.0.1',
     port: parseInt(process.env.VITE_DEV_PORT || '3004'),
-    allowedHosts: true,
+    allowedHosts: process.env.VITE_HOST ? true : undefined,
     proxy: {
       [`${basePath}api`]: {
-        target: process.env.VITE_API_TARGET || 'http://localhost:5004',
+        target: process.env.VITE_API_TARGET || 'http://127.0.0.1:5004',
         rewrite: (path) => path.replace(new RegExp(`^${basePath.replace(/\/$/, '')}`), ''),
       },
     },

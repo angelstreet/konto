@@ -80,7 +80,7 @@ function normalizeOrigin(value: string): string {
 const allowedOriginsRaw = process.env.ALLOWED_ORIGINS || process.env.CORS_ORIGINS;
 const ALLOWED_ORIGINS = (allowedOriginsRaw
   ? allowedOriginsRaw.split(',')
-  : ['http://localhost:3004', 'http://127.0.0.1:3004', 'http://localhost:5003', 'http://localhost:5173', 'https://65.108.14.251:8080', 'https://konto.angelstreet.io', 'https://konto-dev.angelstreet.io'])
+  : ['http://localhost:3004', 'http://127.0.0.1:3004', 'http://localhost:5003', 'http://localhost:5173'])
   .map(normalizeOrigin)
   .filter(Boolean);
 
@@ -94,8 +94,6 @@ app.use('/*', cors({
     // In production, only allow configured origins
     if (!origin) return origin; // same-origin requests
     if (isAllowedOrigin(origin)) return origin;
-    // Allow Vercel preview URLs
-    if (origin.endsWith('.vercel.app')) return origin;
     return ALLOWED_ORIGINS[0]; // fallback
   },
   credentials: true,
@@ -129,9 +127,6 @@ app.use('/*', async (c, next) => {
 
   // Allow explicitly configured origins
   if (isAllowedOrigin(origin)) return next();
-
-  // Allow Vercel preview deployment origins (*.vercel.app)
-  if (origin.endsWith('.vercel.app')) return next();
 
   return c.json({ error: 'Forbidden: invalid Origin header' }, 403);
 });
@@ -250,7 +245,7 @@ app.use('/api/*', async (c, next) => {
 
   // Public endpoints that don't need auth
   const path = c.req.path;
-  if (path === '/api/health' || path === '/api/bank-callback' || path === '/api/coinbase-callback' || path === '/api/drive-callback' || path === '/api/preferences' || path === '/api/bank/webview') return next();
+  if (path === '/api/health' || path === '/api/bank-callback' || path === '/api/coinbase-callback' || path === '/api/drive-callback' || path === '/api/bank/webview') return next();
 
   // A reconnect link carrying its own single-use token authenticates itself —
   // it has to, because it is opened from a notification in a browser with no
@@ -502,7 +497,8 @@ export async function ensureServerBootstrap(): Promise<void> {
 async function main() {
   await ensureServerBootstrap();
   const { serve } = await import('@hono/node-server');
-  serve({ fetch: app.fetch, port: Number(process.env.PORT) || 5004 }, (info) => {
+  // Without Clerk the API has no login, so only this machine can reach it by default.
+  serve({ fetch: app.fetch, port: Number(process.env.PORT) || 5004, hostname: process.env.HOST || '127.0.0.1' }, (info) => {
     console.log(`🦎 Konto API running on http://localhost:${info.port}`);
     // Sync all accounts in background on startup
     setTimeout(() => backgroundSyncAll(), 3000);
