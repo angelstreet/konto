@@ -32,7 +32,7 @@ All routes are under the `/konto` base path.
 | `/outils` | `Outils` | Tools hub page (2×2 grid) — quick access to simulators and utilities |
 | `/bilan` | `Bilan` | Annual balance sheet (bilan annuel) |
 | `/invoices` | `Invoices` | Invoice management with Google Drive scanning & transaction matching |
-| `/assistant` | `Assistant` | Chat over the user's own data, with their own AI provider key |
+| `/assistant` | `OpenAssistant` | Opens the chat panel (floating button on every page): chat over the user's own data, with their own AI provider key |
 | `/analyses-ia` | `Insights` | A few lines about one month, generated on request with the Assistant's provider |
 | `/onboarding` | `Onboarding` | New user onboarding wizard |
 | `/analysis` | ComingSoon | Placeholder |

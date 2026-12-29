@@ -822,6 +822,7 @@
   "home_drive_title": "Comment Konto utilise Google Drive",
   "home_drive_text": "La connexion à Google Drive est facultative. Si vous l'activez, Konto lit les factures, justificatifs et comptes annuels que vous y conservez, les rapproche de vos transactions bancaires et y enregistre les documents que vous ajoutez. Les données Google Drive servent uniquement à ces fonctions, jamais à la publicité ni à l'entraînement de modèles d'IA.",
   "nav_assistant": "Assistant",
+  "assistant_close": "Fermer l'assistant",
   "assistant_new_chat": "Nouvelle conversation",
   "assistant_settings": "Réglages de l'assistant",
   "assistant_intro": "Posez une question sur vos finances",

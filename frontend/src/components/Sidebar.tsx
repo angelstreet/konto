@@ -43,8 +43,6 @@ const navGroups: NavGroup[] = [
     labelKey: '',
     children: [
       { kind: 'leaf', path: '/', icon: PAGE_ICONS['/'], labelKey: 'nav_dashboard' },
-      { kind: 'leaf', path: '/assistant', icon: PAGE_ICONS['/assistant'], labelKey: 'nav_assistant' },
-      { kind: 'leaf', path: '/analyses-ia', icon: PAGE_ICONS['/analyses-ia'], labelKey: 'nav_insights' },
     ],
   },
   {
@@ -79,6 +77,7 @@ const navGroups: NavGroup[] = [
     labelKey: 'nav_group_analyse',
     icon: BarChart3,
     children: [
+      { kind: 'leaf', path: '/analyses-ia', icon: PAGE_ICONS['/analyses-ia'], labelKey: 'nav_insights' },
       {
         kind: 'subgroup',
         labelKey: 'nav_scope_perso',

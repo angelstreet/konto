@@ -36,7 +36,7 @@ import { LogoutProvider } from './LogoutContext';
 import { HomeIntro, HomeInfo } from './components/HomeInfo';
 import KontoMark from './components/KontoMark';
 import { AssistantProvider } from './AssistantContext';
-import Assistant from './pages/Assistant';
+import AssistantChat, { OpenAssistant } from './components/assistant/AssistantChat';
 import Insights from './pages/Insights';
 import CookieConsent from './components/CookieConsent';
 import Privacy from './pages/Privacy';
@@ -87,7 +87,7 @@ function AppRoutes() {
 
       <Routes>
         <Route path="/" element={<Dashboard />} />
-        <Route path="/assistant" element={<Assistant />} />
+        <Route path="/assistant" element={<OpenAssistant />} />
         <Route path="/analyses-ia" element={<Insights />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/transactions" element={<Transactions />} />
@@ -241,6 +241,7 @@ function ClerkAppInner({ onLogout }: { onLogout: () => void }) {
           <Layout onLogout={onLogout}>
             <AssistantProvider>
               <AppRoutes />
+              <AssistantChat />
             </AssistantProvider>
           </Layout>
           {import.meta.env.PROD && <CookieConsent />}
@@ -311,6 +312,7 @@ function LegacyAppInner({ onLogout }: { onLogout: () => void }) {
           <Layout onLogout={onLogout}>
             <AssistantProvider>
               <AppRoutes />
+              <AssistantChat />
             </AssistantProvider>
           </Layout>
           {import.meta.env.PROD && <CookieConsent />}
