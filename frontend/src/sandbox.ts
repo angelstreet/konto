@@ -113,6 +113,7 @@ export function installSandboxInterceptor() {
       const envelope = response && typeof response === 'object' && response.__sandboxResponse === true
         ? response
         : null;
+      if (envelope?.delayMs) await new Promise((resolve) => setTimeout(resolve, envelope.delayMs));
       if (envelope?.events) {
         return new Response(envelope.events.map((e: unknown) => `${JSON.stringify(e)}\n`).join(''), {
           status: envelope.status, headers: { 'Content-Type': 'application/x-ndjson' },
