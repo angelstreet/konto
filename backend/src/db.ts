@@ -596,6 +596,14 @@ export async function migrateDatabase() {
     await db.execute("ALTER TABLE drive_connections ADD COLUMN folder_path TEXT");
   }
 
+  // Which Google account a Drive connection belongs to, so one sign-in can
+  // renew the other connections of that same account and no others.
+  try {
+    await db.execute("SELECT google_account_id FROM drive_connections LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE drive_connections ADD COLUMN google_account_id TEXT");
+  }
+
   // Add phone and address to users for profile page
   for (const col of ['phone TEXT', 'address TEXT']) {
     const name = col.split(' ')[0];

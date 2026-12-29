@@ -29,7 +29,7 @@ export default function CookieConsent() {
           <p>
             {t('cookie_text', 'Konto utilise uniquement des cookies essentiels au fonctionnement de l\'application (session, préférences). Aucun cookie publicitaire ni de suivi n\'est utilisé.')}
           </p>
-          <a href="/konto/privacy" className="text-accent-400 underline text-xs mt-1 inline-block">
+          <a href={`${import.meta.env.BASE_URL}privacy.html`} className="text-accent-400 underline text-xs mt-1 inline-block">
             {t('privacy_policy', 'Politique de confidentialité')}
           </a>
         </div>

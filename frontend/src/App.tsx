@@ -152,7 +152,9 @@ function ClerkApp() {
       <div className="min-h-dvh bg-background flex items-center justify-center px-4">
         <div className="w-full max-w-sm text-center">
           <h1 className="wordmark text-3xl mb-2">Konto</h1>
-          <p className="text-muted text-sm mb-3">Comptabilité simplifiée</p>
+          <p className="text-muted text-sm mb-3">
+            Vos comptes bancaires, placements, prêts, patrimoine, factures et documents fiscaux réunis dans un seul tableau de bord.
+          </p>
           <SignIn
             routing="hash"
             appearance={{
@@ -195,6 +197,9 @@ function ClerkApp() {
               🎮 Essayer en mode démo
             </button>
           </div>
+          <p className="mt-6 text-xs text-muted">
+            <a href={`${import.meta.env.BASE_URL}privacy.html`} className="underline hover:text-white">Politique de confidentialité · Privacy Policy</a>
+          </p>
         </div>
       </div>
     );

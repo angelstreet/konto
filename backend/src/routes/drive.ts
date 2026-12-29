@@ -308,6 +308,48 @@ router.get('/api/drive-callback', async (c) => {
       });
     }
 
+    // One sign-in renews this user's other expired connections, but only those
+    // known to belong to the same Google account: a row that recorded the same
+    // account id, or an older row (no id recorded) whose folder this account
+    // can open. A row we cannot tie to this account is left for its own
+    // sign-in. Nothing here may turn a successful reconnect into an error.
+    try {
+      const about: any = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(permissionId)', {
+        headers: { Authorization: `Bearer ${access_token}` }, signal: AbortSignal.timeout(4000),
+      }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const accountId: string | null = about?.user?.permissionId ? String(about.user.permissionId) : null;
+      if (accountId) {
+        await db.execute({
+          sql: 'UPDATE drive_connections SET google_account_id = ? WHERE user_id = ? AND company_id IS ?',
+          args: [accountId, userId, companyId],
+        });
+      }
+      if (refresh_token) {
+        const others = await db.execute({
+          sql: `SELECT id, folder_id, google_account_id FROM drive_connections WHERE user_id = ? AND status = 'expired' AND company_id IS NOT ?`,
+          args: [userId, companyId],
+        });
+        for (const row of others.rows as any[]) {
+          let same = !!accountId && row.google_account_id === accountId;
+          if (!same && !row.google_account_id && row.folder_id) {
+            const probe = await fetch(
+              `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(String(row.folder_id))}?fields=id&supportsAllDrives=true`,
+              { headers: { Authorization: `Bearer ${access_token}` }, signal: AbortSignal.timeout(3000) },
+            ).catch(() => null);
+            same = !!probe && probe.ok;
+          }
+          if (!same) continue;
+          await db.execute({
+            sql: `UPDATE drive_connections SET access_token = ?, refresh_token = ?, token_expiry = ?, status = 'active', google_account_id = COALESCE(?, google_account_id)
+                  WHERE id = ? AND user_id = ? AND status = 'expired'`,
+            args: [encrypt(access_token), encrypt(refresh_token), expiry, accountId, row.id, userId],
+          });
+        }
+      }
+    } catch (e: any) {
+      console.error('Drive callback: renewing other connections failed:', e?.message);
+    }
+
     return c.html(`<html><head><meta http-equiv="refresh" content="2;url=${returnTo}"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
       <h1 style="color:#10b981;">✅ Drive connecté !</h1>
       <p>Redirection en cours...</p>

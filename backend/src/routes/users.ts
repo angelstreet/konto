@@ -211,6 +211,13 @@ async function deleteAccountData(userId: number, clerkUserId?: string): Promise<
   await db.execute({ sql: 'DELETE FROM fiscal_data WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM api_keys WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM audit_log WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM category_rules WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM counterparties WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM recurring_series WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM holding_snapshots WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM oauth_access_tokens WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM visual_reports WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM oauth_states WHERE user_id = ?', args: [userId] });
 
   // Delete loan details and milestones
   const loanIds = await db.execute({ sql: 'SELECT id FROM loan_details WHERE user_id = ?', args: [userId] });
