@@ -79,6 +79,35 @@ export function connectionErrorText(error: string): { detail: string; reason: st
   return { detail: 'Relancez la connexion depuis Konto.', reason: error };
 }
 
+/**
+ * Success pages leave by themselves. A bank tab opened by Konto closes if the page
+ * the user came from is still open (it answers, or is still the opener); otherwise, or if the browser
+ * refuses to close it, go back to that page. The keys are written by
+ * frontend/src/bankReturn.ts. Without them, the link's own address is used.
+ */
+function leaveScript(service: ConnectionService, ok: boolean, notifyAccounts = false): string {
+  return `<script>(function(){
+  var link=document.querySelector('.button'),ownTab=false,kontoOpen=false;
+  ${service === 'bank' ? `try{
+    var path=sessionStorage.getItem('konto_bank_return');
+    ownTab=sessionStorage.getItem('konto_bank_tab')==='1';
+    sessionStorage.removeItem('konto_bank_return');sessionStorage.removeItem('konto_bank_tab');
+    if(path&&/^\\/(?![\\/\\\\])/.test(path))link.setAttribute('href',path);
+  }catch(e){}` : ''}
+  ${notifyAccounts ? `try{
+    var channel=new BroadcastChannel('konto-bank');
+    channel.onmessage=function(e){if(e.data==='listening')kontoOpen=true};
+    channel.postMessage('reconnected');
+  }catch(e){}` : ''}
+  function leave(){
+    if(ownTab&&(kontoOpen||(window.opener&&!window.opener.closed)))window.close();
+    setTimeout(function(){location.replace(link.href)},ownTab?300:0);
+  }
+  link.addEventListener('click',function(e){e.preventDefault();leave()});
+  ${ok ? `setTimeout(leave,${REDIRECT_SECONDS * 1000});` : ''}
+})()</script>`;
+}
+
 export function connectionPage(options: ConnectionPageOptions): string {
   const { service, status, title, detail, reason, notifyAccounts } = options;
   const returnTo = escape(options.returnTo || '/konto/accounts');
@@ -92,7 +121,7 @@ export function connectionPage(options: ConnectionPageOptions): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#121214">
 <meta name="robots" content="noindex">
-${ok ? `<meta http-equiv="refresh" content="${REDIRECT_SECONDS};url=${returnTo}">` : ''}
+${ok ? `<noscript><meta http-equiv="refresh" content="${REDIRECT_SECONDS};url=${returnTo}"></noscript>` : ''}
 <title>${escape(title)} · Konto</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -143,7 +172,7 @@ ${ok ? `<meta http-equiv="refresh" content="${REDIRECT_SECONDS};url=${returnTo}"
   <a class="button" href="${returnTo}">${ok ? 'Continuer' : 'Retour à Konto'}</a>
   ${ok ? '<div class="progress"></div>' : ''}
 </main>
-${notifyAccounts ? "<script>try{new BroadcastChannel('konto-bank').postMessage('reconnected')}catch(e){}</script>" : ''}
+${leaveScript(service, ok, notifyAccounts)}
 </body>
 </html>`;
 }

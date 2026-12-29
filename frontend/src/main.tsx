@@ -7,6 +7,13 @@ import GitHubLink from './components/GitHubLink';
 import './index.css';
 import './i18n/i18n';
 import { enableSandbox, installSandboxInterceptor } from './sandbox';
+import { pathForBase } from './bankReturn';
+
+const basePath = import.meta.env.VITE_BASE_PATH || '/konto';
+const knownPath = pathForBase(window.location.pathname, basePath);
+if (knownPath !== window.location.pathname) {
+  window.history.replaceState({}, '', knownPath + window.location.search + window.location.hash);
+}
 
 // Allow direct demo links like /konto/?demo=1 without Clerk sign-in.
 const query = new URLSearchParams(window.location.search);
@@ -27,7 +34,7 @@ const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 const app = (
   <React.StrictMode>
-    <BrowserRouter basename={import.meta.env.VITE_BASE_PATH || '/konto'} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <BrowserRouter basename={basePath} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <App />
       <GitHubLink />
     </BrowserRouter>
