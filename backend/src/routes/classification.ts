@@ -314,6 +314,16 @@ router.patch('/api/transactions/:id/category', async (c) => {
       sql: 'UPDATE transactions SET asset_id = ? WHERE id = ?',
       args: [assetId ?? null, id],
     });
+    // Remember the manual link OR explicit unlink so the booking matcher never
+    // overrides it on a later run.
+    await db.execute({
+      sql: `INSERT INTO transaction_asset_overrides (user_id, transaction_id, asset_id, updated_at)
+            VALUES (?, ?, ?, datetime('now'))
+            ON CONFLICT(user_id, transaction_id) DO UPDATE SET
+              asset_id = excluded.asset_id,
+              updated_at = datetime('now')`,
+      args: [userId, id, assetId ?? null],
+    });
   }
 
   let rule = null;
@@ -347,8 +357,12 @@ router.patch('/api/transactions/:id/category', async (c) => {
 
   const updatedRes = await db.execute({
     sql: `SELECT t.id, t.label, t.counterparty_key, t.category_override, t.asset_id,
+                 o.id as asset_override_present, o.asset_id as asset_override_asset_id,
                  ba.usage as account_usage
-          FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
+          FROM transactions t
+          JOIN bank_accounts ba ON ba.id = t.bank_account_id
+          LEFT JOIN transaction_asset_overrides o
+            ON o.user_id = ba.user_id AND o.transaction_id = t.id
           WHERE t.id = ?`,
     args: [id],
   });

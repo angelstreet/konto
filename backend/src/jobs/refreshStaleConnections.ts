@@ -5,6 +5,7 @@ import { cronMonitor } from './cronMonitor.js';
 import { decrypt } from '../crypto.js';
 import { refreshPowensToken } from '../shared.js';
 import { syncPowensTransactions } from '../powensSync.js';
+import { runBookingMatchingAfterSync } from '../services/bookingMatch.js';
 import { upsertPowensLoanDetails } from '../loanDetails.js';
 
 const JOB_NAME = 'refresh-stale-connections';
@@ -199,6 +200,7 @@ async function refreshStaleConnections() {
       if (accountsUpdated > 0) {
         Y++;
         console.log(`✅ Refreshed ${accountsUpdated} accounts (fetched ${txsFetched} new txs) for user ${userId}`);
+        await runBookingMatchingAfterSync(userId, 'auto-refresh');
       }
     } catch (err: any) {
       console.error(`❌ Auto-refresh failed for user ${userId}:`, err.message);

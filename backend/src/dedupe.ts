@@ -139,10 +139,17 @@ function copyPreservedFields<T extends DedupeRow>(target: T, source: DedupeRow):
   const missingAsset =
     (t.asset_id === null || t.asset_id === undefined) &&
     s.asset_id !== null && s.asset_id !== undefined;
-  if (!missingCategory && !missingAsset) return target;
+  const missingManualOverride =
+    (t.asset_override_present === null || t.asset_override_present === undefined) &&
+    s.asset_override_present !== null && s.asset_override_present !== undefined;
+  if (!missingCategory && !missingAsset && !missingManualOverride) return target;
   const copy: any = { ...target };
   if (missingCategory) copy.category_override = s.category_override;
   if (missingAsset) copy.asset_id = s.asset_id;
+  if (missingManualOverride) {
+    copy.asset_override_present = s.asset_override_present;
+    copy.asset_override_asset_id = s.asset_override_asset_id;
+  }
   return copy as T;
 }
 

@@ -11,6 +11,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';
 import { syncPowensTransactions } from '../powensSync.js';
+import { runBookingMatchingAfterSync } from '../services/bookingMatch.js';
 import { inferAndPersistLoanDetails } from './loans.js';
 import { upsertPowensLoanDetails } from '../loanDetails.js';
 
@@ -1394,6 +1395,7 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
     }
 
     await syncPowensTransactions(db, account.id, transactions);
+    await runBookingMatchingAfterSync(userId, 'bank-sync');
 
     // For investment accounts, also fetch investment positions
     let investmentsSynced = 0;
@@ -1627,6 +1629,7 @@ router.post('/api/bank/sync-all', async (c) => {
   }
 
   await persistPowensAccountConnections(userId, pendingConnectionLinks);
+  await runBookingMatchingAfterSync(userId, 'bank-sync-all');
 
   console.log(`Sync-all complete: ${totalSynced} tx, ${totalInvestments} investments, ${scaConnections.length} SCA, ${errors} errors`);
   return c.json({

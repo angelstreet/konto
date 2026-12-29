@@ -31,7 +31,24 @@ export interface SummaryAsset {
 }
 
 export interface SummaryTransaction {
+  id?: number | string | null;
   asset_id?: number | string | null;
+  amount: number | string;
+  date?: string | null;
+  label?: string | null;
+  category?: string | null;
+  bank_account_id?: number | string | null;
+}
+
+/**
+ * Per-asset share of a booking-matched bank credit (booking_transaction_links).
+ * When a transaction has allocations, the sum of its allocations equals the
+ * credit amount: the summary counts each allocation once instead of the raw
+ * transaction row, so mixed-property payouts are split without double counting.
+ */
+export interface SummaryBookingAllocation {
+  transaction_id: number | string;
+  asset_id: number | string;
   amount: number | string;
   date?: string | null;
   label?: string | null;
@@ -248,6 +265,7 @@ function buildBucket(
 export function buildAssetCashflowSummary(input: {
   assets: SummaryAsset[];
   transactions: SummaryTransaction[];
+  bookingAllocations?: SummaryBookingAllocation[];
   loansByAccount?: Map<number, number> | Record<string, number>;
   period: ResolvedCashflowPeriod;
   now?: Date;
@@ -255,19 +273,39 @@ export function buildAssetCashflowSummary(input: {
   const { assets, transactions, period } = input;
   const now = input.now || new Date();
   const loans = normalizeLoans(input.loansByAccount);
-
-  const assetIds = new Set(assets.map((a) => Number(a.id)));
-  const inPeriod = transactions.filter((tx) => {
-    const day = String(tx.date || '').slice(0, 10);
+  const inPeriodDate = (date: string | null | undefined): boolean => {
+    const day = String(date || '').slice(0, 10);
     if (period.from && day < period.from) return false;
     if (period.to && day > period.to) return false;
     return true;
-  });
-  // Only transactions resolved to an asset in scope; each transaction is
-  // already resolved to at most one asset by fetchClassifiedTransactions.
-  const linked = inPeriod.filter(
-    (tx) => tx.asset_id != null && assetIds.has(Number(tx.asset_id)),
-  );
+  };
+
+  const assetIds = new Set(assets.map((a) => Number(a.id)));
+  const allocations = input.bookingAllocations || [];
+  const allocatedTxIds = new Set(allocations.map((a) => String(a.transaction_id)));
+  const allocationTransactions: SummaryTransaction[] = allocations
+    .filter((a) => assetIds.has(Number(a.asset_id)) && inPeriodDate(a.date))
+    .map((a) => ({
+      id: `alloc:${a.transaction_id}:${a.asset_id}`,
+      asset_id: Number(a.asset_id),
+      amount: Number(a.amount) || 0,
+      date: a.date ?? null,
+      label: a.label ?? null,
+      category: a.category ?? null,
+      bank_account_id: a.bank_account_id ?? null,
+    }));
+
+  // Only transactions resolved to an asset in scope; a transaction carrying
+  // booking allocations is represented by those allocations instead (so a
+  // mixed-property credit is never counted twice).
+  const linked = [
+    ...transactions.filter((tx) => {
+      if (tx.id != null && allocatedTxIds.has(String(tx.id))) return false;
+      if (!inPeriodDate(tx.date)) return false;
+      return tx.asset_id != null && assetIds.has(Number(tx.asset_id));
+    }),
+    ...allocationTransactions,
+  ];
 
   const personalAssets = assets.filter((a) => assetUsageScope(a) === 'personal');
   const professionalAssets = assets.filter((a) => assetUsageScope(a) === 'professional');

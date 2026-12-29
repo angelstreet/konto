@@ -610,6 +610,10 @@
   "no_linked_transactions": "Aucune transaction liée sur cette période",
   "asset_cashflow_loading": "Chargement du cashflow réel...",
   "asset_cashflow_error": "Impossible de charger le cashflow réel",
+  "booking_match_rate": "réservations rapprochées",
+  "match_bookings": "Rapprocher",
+  "booking_match_error": "Échec du rapprochement des réservations",
+  "matched_revenue_used": "revenus locatifs rapprochés",
   "asset_summary_title": "Immobilier global : revenus vs prêts & dépenses",
   "asset_summary_title_all": "Patrimoine global : revenus vs prêts & dépenses",
   "asset_summary_real_estate": "Immobilier",
@@ -724,5 +728,7 @@
   "ld_borrowed_on_prefix": "sur ",
   "ld_borrowed_on_suffix": " empruntés",
   "ld_meta_rent_prefix": "loyer ",
-  "ld_meta_rent_suffix": "/mois"
+  "ld_meta_rent_suffix": "/mois",
+  "booking_match_refreshing": "Rapprochement des réservations…",
+  "booking_match_background_error": "Le rapprochement automatique des réservations a échoué"
 }

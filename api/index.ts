@@ -91,6 +91,41 @@ app.get('/api/cron/refresh-stale-connections', async (c) => {
   return c.json(result);
 });
 
+// ─── Vercel Cron: Smoobu booking matching ────────────────────────────────────
+// Independent of bank sync. Runs daily via vercel.json crons config.
+app.get('/api/cron/booking-match', async (c) => {
+  if (!CRON_SECRET || c.req.header('Authorization') !== `Bearer ${CRON_SECRET}`) {
+    return c.json({ error: 'Unauthorized' }, 401);
+  }
+
+  const start = Date.now();
+  const { ensureServerBootstrap } = await import('../backend/src/index.js');
+  const { listSmoobuUsers, matchBookingsForUser } = await import('../backend/src/services/bookingMatch.js');
+  try {
+    await ensureServerBootstrap();
+  } catch (e) {
+    console.error('[cron] booking-match bootstrap failed:', e);
+    return c.json({ error: 'Bootstrap failed' }, 500);
+  }
+
+  const users = await listSmoobuUsers();
+  let matched = 0;
+  let errors = 0;
+  for (const userId of users) {
+    try {
+      const res = await matchBookingsForUser(userId, { reason: 'cron' });
+      if (!res.dry_run) matched++;
+    } catch (err: any) {
+      if (err?.code !== 'match_in_progress') errors++;
+      console.error(`[cron] booking-match user=${userId} failed: ${err?.message || err}`);
+    }
+  }
+
+  const result = { users: users.length, matched, errors, elapsed_ms: Date.now() - start, ts: new Date().toISOString() };
+  console.log(`[cron] booking match: ${JSON.stringify(result)}`);
+  return c.json(result);
+});
+
 // ─── All other API routes → lazy-loaded backend ────────────────────────────────
 app.all('/api/:path{.*}', async (c) => {
   const { app: backend, ensureServerBootstrap } = await import('../backend/src/index.js');
