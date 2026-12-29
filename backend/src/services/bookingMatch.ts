@@ -9,6 +9,7 @@
  * the requested period and never overrides manual asset links/unlinks.
  */
 import { randomUUID } from 'node:crypto';
+import { waitUntil } from '@vercel/functions';
 import db from '../db.js';
 import { decrypt } from '../crypto.js';
 import { parseSmoobuCredentials, smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
@@ -226,9 +227,26 @@ export async function getBookingMatchStatus(userId: number): Promise<BookingMatc
   const lastRunMs = parseTimestamp(last_run_at);
   const stale = !Number.isFinite(lastRunMs) || Date.now() - lastRunMs >= MATCH_TTL_MS;
   const attemptMs = parseTimestamp(last_attempt_at);
-  const running =
+  const attemptRecent =
     last_status === 'running' && Number.isFinite(attemptMs) && Date.now() - attemptMs < RUNNING_MAX_MS;
+  // A "running" status only counts while its DB lock is still live. If the
+  // process died (e.g. serverless timeout) both the status and the lock expire
+  // on their TTLs and the next trigger can start again.
+  const running = attemptRecent && (await hasActiveDbLock(userId));
   return { last_run_at, last_attempt_at, last_status, last_error, updated_at, stale, running };
+}
+
+async function hasActiveDbLock(userId: number, nowMs = Date.now()): Promise<boolean> {
+  try {
+    const res = await db.execute({
+      sql: 'SELECT locked_until FROM booking_match_locks WHERE user_id = ?',
+      args: [userId],
+    });
+    const untilMs = parseTimestamp((res.rows[0] as any)?.locked_until);
+    return Number.isFinite(untilMs) && untilMs > nowMs;
+  } catch {
+    return false;
+  }
 }
 
 async function writeStatusStart(userId: number, timestamp: string): Promise<void> {
@@ -348,7 +366,22 @@ export function isBookingMatchBackgroundRunning(userId: number): boolean {
   return backgroundRuns.has(userId);
 }
 
-function startBackgroundMatch(userId: number, source: string, creds?: SmoobuCredentials | null): boolean {
+/**
+ * On Vercel serverless the invocation is frozen as soon as the HTTP response
+ * is sent, so unawaited work must be registered with waitUntil to keep the
+ * function alive until it finishes. Outside Vercel (local dev, tests, cron
+ * scripts) this is a no-op and the promise simply runs on the event loop.
+ */
+function registerBackgroundTask(task: Promise<void>): void {
+  if (!process.env.VERCEL) return;
+  try {
+    waitUntil(task);
+  } catch (err: any) {
+    console.error(`[booking-match] waitUntil registration failed: ${err?.message || err}`);
+  }
+}
+
+export function startBackgroundMatch(userId: number, source: string, creds?: SmoobuCredentials | null): boolean {
   if (backgroundRuns.has(userId)) return false;
   const task = (async () => {
     try {
@@ -362,6 +395,7 @@ function startBackgroundMatch(userId: number, source: string, creds?: SmoobuCred
     }
   })();
   backgroundRuns.set(userId, task);
+  registerBackgroundTask(task);
   return true;
 }
 
