@@ -11,6 +11,7 @@ import AlertDialog from '../components/AlertDialog';
 import ScopeSelect from '../components/ScopeSelect';
 import CompanyFiscal from '../components/CompanyFiscal';
 import { useFilter } from '../FilterContext';
+import { ELIGIBILITY_KEYS } from '../lib/fiscalEligibility';
 import CountryMark from '../components/CountryMark';
 
 const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
@@ -169,12 +170,11 @@ function PersonalFiscal() {
           setAlertDialog({ open: true, title: t('warning'), message: t('fiscal_upload_partial') || 'PDF uploaded but some data could not be extracted. You can edit manually.', variant: 'info' });
         }
       } else {
-        const err = await res.json();
-        setAlertDialog({ open: true, title: t('error'), message: err.error || 'Failed to parse PDF', variant: 'error' });
+        setAlertDialog({ open: true, title: t('error'), message: t('fiscal_upload_parse_failed'), variant: 'error' });
       }
     } catch (e) {
       console.error('Upload error:', e);
-      setAlertDialog({ open: true, title: t('error'), message: 'Failed to upload PDF', variant: 'error' });
+      setAlertDialog({ open: true, title: t('error'), message: t('fiscal_upload_failed'), variant: 'error' });
     }
     setUploading(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -214,8 +214,7 @@ function PersonalFiscal() {
         setShowAddForm(false);
         resetForm();
       } else {
-        const err = await res.json();
-        setAlertDialog({ open: true, title: t('error'), message: err.error || 'Failed to save', variant: 'error' });
+        setAlertDialog({ open: true, title: t('error'), message: t('fiscal_save_failed'), variant: 'error' });
       }
     } catch (e) {
       console.error('Save error:', e);
@@ -237,7 +236,7 @@ function PersonalFiscal() {
       setSelectedId(prev => prev === id ? null : prev);
     } catch (e) {
       console.error('Delete error:', e);
-      setAlertDialog({ open: true, title: t('error'), message: 'Failed to delete fiscal data', variant: 'error' });
+      setAlertDialog({ open: true, title: t('error'), message: t('fiscal_delete_failed'), variant: 'error' });
     }
   };
 
@@ -293,7 +292,7 @@ function PersonalFiscal() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
-        <div className="text-muted">{t('loading') || 'Loading...'}</div>
+        <div className="text-muted">{t('loading')}</div>
       </div>
     );
   }
@@ -685,13 +684,15 @@ function PersonalFiscal() {
                 <AlertCircle size={16} className="inline mr-2" />
                 Les aides françaises (Prime d'activité, APL, France Rénov') ne sont disponibles que pour les résidents fiscaux français.
                 <br />
-                <span className="text-xs opacity-70">Résidence fiscale : {eligResidency}</span>
+                <span className="text-xs opacity-70">Résidence fiscale : {eligResidency === 'OTHER' ? t('fiscal_residency_other') : eligResidency}</span>
               </div>
             ) : eligibilities.length === 0 ? (
               <p className="text-muted text-sm">{t('no_eligibilities') || 'Aucune aide disponible pour votre situation'}</p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {eligibilities.map((elig, idx) => (
+                {eligibilities.map((elig, idx) => {
+                  const keys = ELIGIBILITY_KEYS[elig.name];
+                  return (
                   <div
                     key={idx}
                     className={`border rounded-lg p-4 ${
@@ -708,17 +709,18 @@ function PersonalFiscal() {
                       )}
                       <div className="flex-1 min-w-0">
                         <div className="font-medium">{elig.name}</div>
-                        <div className="text-sm text-muted mt-1">{elig.description}</div>
+                        <div className="text-sm text-muted mt-1">{keys ? t(keys.description) : elig.description}</div>
                         {elig.eligible && elig.estimatedAmount ? (
                           <div className="mt-2 text-lg font-bold text-green-400">
-                            ~{fmt(elig.estimatedAmount)}/{elig.frequency === 'monthly' ? 'mo' : 'one-time'}
+                            {t(elig.frequency === 'monthly' ? 'fiscal_amount_monthly' : 'fiscal_amount_one_time', { amount: fmt(elig.estimatedAmount) })}
                           </div>
                         ) : null}
-                        <div className="mt-2 text-xs text-muted">{elig.conditions}</div>
+                        <div className="mt-2 text-xs text-muted">{keys ? t(keys.conditions) : elig.conditions}</div>
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

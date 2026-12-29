@@ -129,7 +129,7 @@ export default function CompanyFiscal() {
         const res = await apiFetch(`${API}/fiscal/documents/upload`, { method: 'POST', body: form });
         const data = await res.json();
         if (res.ok) imported.push(data.document);
-        else failures.push(`${file.name} : ${t(`fiscal_docs_error_${data.code}`, { defaultValue: data.error })}`);
+        else failures.push(`${file.name} : ${t(`fiscal_docs_error_${data.code}`, { defaultValue: t('fiscal_docs_error_generic') })}`);
       } catch {
         failures.push(`${file.name} : ${t('fiscal_docs_error_network')}`);
       }
@@ -155,7 +155,7 @@ export default function CompanyFiscal() {
         await load();
         report([data.document], []);
       } else {
-        report([], [t(`fiscal_docs_error_${data.code}`, { defaultValue: data.error })]);
+        report([], [t(`fiscal_docs_error_${data.code}`, { defaultValue: t('fiscal_docs_error_generic') })]);
       }
     } catch {
       report([], [t('fiscal_docs_error_network')]);
