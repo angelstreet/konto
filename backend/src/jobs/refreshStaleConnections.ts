@@ -92,7 +92,7 @@ async function refreshStaleConnections() {
     try {
       // Get active connection and proactively refresh its token
       const connRes = await db.execute({
-        sql: 'SELECT id, powens_token FROM bank_connections WHERE user_id = ? AND status = "active" LIMIT 1',
+        sql: `SELECT id, powens_token FROM bank_connections WHERE user_id = ? AND status = 'active' LIMIT 1`,
         args: [userId],
       });
       if (!connRes.rows.length) {
@@ -133,7 +133,7 @@ async function refreshStaleConnections() {
         
         const providerId = String(powensAcc.id);
         const accRes = await db.execute({
-          sql: 'SELECT id, company_id FROM bank_accounts WHERE provider = "powens" AND provider_account_id = ? AND user_id = ?',
+          sql: `SELECT id, company_id FROM bank_accounts WHERE provider = 'powens' AND provider_account_id = ? AND user_id = ?`,
           args: [providerId, userId],
         });
         const ba = accRes.rows[0] as any;
