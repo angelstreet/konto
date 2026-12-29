@@ -14,17 +14,17 @@ const mobileItems = [
 const morePaths = ['/more', '/income', '/assets', '/loans', '/budget', '/analysis', '/cashflow', '/bilan', '/bilan-pro', '/reports', '/ledger', '/vat', '/fec-export', '/reconciliation', '/simulators', '/simulateur-immo', '/import', '/outils', '/settings', '/ranking', '/fiscal', '/crypto', '/actions-fonds', '/property-roi', '/property-arbitrage', '/banking-score', '/subscriptions', '/trends', '/rapport-patrimoine', '/privacy'];
 
 const moreLinks = [
-  { path: '/accounts', label: 'Accounts' },
-  { path: '/transactions', label: 'Transactions' },
-  { path: '/loans', label: 'Loans' },
-  { path: '/assets', label: 'Assets' },
-  { path: '/actions-fonds', label: 'Stocks' },
-  { path: '/crypto', label: 'Crypto' },
-  { path: '/settings', label: 'Settings' },
-  { path: '/fiscal', label: 'Fiscal' },
-  { path: '/banking-score', label: 'Banking Score' },
-  { path: '/subscriptions', label: 'Subscriptions' },
-  { path: '/privacy', label: 'Privacy Policy' },
+  { path: '/accounts', labelKey: 'accounts' },
+  { path: '/transactions', labelKey: 'transactions' },
+  { path: '/loans', labelKey: 'nav_loans' },
+  { path: '/assets', labelKey: 'nav_assets' },
+  { path: '/actions-fonds', labelKey: 'nav_actions_funds' },
+  { path: '/crypto', labelKey: 'nav_crypto' },
+  { path: '/settings', labelKey: 'settings' },
+  { path: '/fiscal', labelKey: 'nav_fiscal' },
+  { path: '/banking-score', labelKey: 'nav_banking_score' },
+  { path: '/subscriptions', labelKey: 'nav_subscriptions' },
+  { path: '/privacy', labelKey: 'privacy_policy' },
 ];
 
 export default function BottomNav() {
@@ -83,7 +83,7 @@ export default function BottomNav() {
                 }`}
               >
                 <Icon size={22} strokeWidth={active ? 2.5 : 1.5} />
-                <span className="mt-1">{isHamburger ? 'More' : t(labelKey)}</span>
+                <span className="mt-1">{isHamburger ? t('more') : t(labelKey)}</span>
               </button>
             );
           })}
@@ -100,7 +100,7 @@ export default function BottomNav() {
             className="absolute bottom-20 left-2 right-2 bg-surface border border-border rounded-lg shadow-xl p-2"
             onClick={(e) => e.stopPropagation()}
           >
-            {moreLinks.map(({ path, label }) => (
+            {moreLinks.map(({ path, labelKey }) => (
               <button
                 key={path}
                 onClick={() => {
@@ -111,7 +111,7 @@ export default function BottomNav() {
                   pathname === path ? 'text-accent-400' : 'text-muted'
                 }`}
               >
-                {label}
+                {t(labelKey)}
               </button>
             ))}
           </div>
