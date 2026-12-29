@@ -29,3 +29,24 @@ describe('sectionRows', () => {
     expect(build(false).filter(r => r.side === 'passif').map(r => r.value)).toEqual([200]);
   });
 });
+
+describe('linked loans', () => {
+  const linked = (showNet: boolean, currentValue = 300) => buildPatrimoineRows({
+    accountsByType: { loan: [{ ...account(9, 'Mortgage', -200), type: 'loan' }] },
+    assets: [{ id: 1, type: 'real_estate', name: 'House', currentValue, loanBalance: -200, linkedLoanId: 9 }],
+    showNet,
+    hideCrypto: false,
+  }).map(r => [r.side, r.name, r.value]);
+
+  it('lists the loan once in gross mode', () => {
+    expect(linked(false)).toEqual([['passif', 'Mortgage', 200], ['actif', 'House', 300]]);
+  });
+
+  it('folds the loan into the asset in net mode', () => {
+    expect(linked(true)).toEqual([['actif', 'House', 100]]);
+  });
+
+  it('shows an asset worth less than its loan as a liability', () => {
+    expect(linked(true, 150)).toEqual([['passif', 'House', 50]]);
+  });
+});

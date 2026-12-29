@@ -36,6 +36,7 @@ interface DashboardAsset {
   name: string;
   currentValue: number;
   loanBalance: number;
+  linkedLoanId?: number | null;
   address?: string | null;
   propertyUsage?: string | null;
   acquisitionCost?: number | null;

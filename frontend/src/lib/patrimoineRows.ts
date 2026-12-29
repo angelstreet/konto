@@ -75,6 +75,8 @@ interface DashAsset {
   name: string;
   currentValue: number;
   loanBalance: number;
+  /** The linked loan's account id; that loan is usually listed under accounts too. */
+  linkedLoanId?: number | null;
   address?: string | null;
   propertyUsage?: string | null;
   acquisitionCost?: number | null;
@@ -95,6 +97,9 @@ export function buildPatrimoineRows({
   accountsByType, assets, showNet, hideCrypto,
 }: BuildOptions): PatrimoineRow[] {
   const rows: PatrimoineRow[] = [];
+  // A linked loan must count once: inside its asset in net mode, as its own account in gross mode.
+  const linkedLoanIds = new Set((assets || []).map(a => a.linkedLoanId).filter(id => id != null));
+  const listedLoanIds = new Set((accountsByType?.loan || []).map(a => a.id));
 
   for (const [type, list] of Object.entries(accountsByType || {})) {
     for (const a of list || []) {
@@ -103,6 +108,7 @@ export function buildPatrimoineRows({
 
       // Loans are the passif side; their balances are stored negative.
       const isLoan = type === 'loan';
+      if (isLoan && showNet && linkedLoanIds.has(a.id)) continue;
       const typeKey = isCrypto ? 'crypto' : type;
       // Already in EUR from /api/dashboard; formatCurrency converts once at render.
       const value = a.balance;
@@ -139,7 +145,8 @@ export function buildPatrimoineRows({
     if (value !== 0) {
       rows.push({
         id: `asset-${asset.id}`,
-        kind: 'asset',
+        // Worth less than its loan: what is left is a debt.
+        kind: value < 0 ? 'loan' : 'asset',
         holdingKey: `asset:${asset.id}`,
         name: asset.address || asset.name,
         subtitle: asset.propertyUsage
@@ -148,7 +155,7 @@ export function buildPatrimoineRows({
         typeKey,
         typeLabel: TYPE_LABELS[typeKey] || typeKey,
         institution: null,
-        value,
+        value: Math.abs(value),
         nativeValue: null,
         nativeCurrency: null,
         gain: asset.gain ?? null,
@@ -157,8 +164,8 @@ export function buildPatrimoineRows({
       });
     }
 
-    // In brut mode the linked loan stands on its own as a passif line.
-    if (!showNet && asset.loanBalance) {
+    // In brut mode the linked loan stands on its own as a passif line, unless its account already does.
+    if (!showNet && asset.loanBalance && !(asset.linkedLoanId != null && listedLoanIds.has(asset.linkedLoanId))) {
       rows.push({
         id: `asset-loan-${asset.id}`,
         kind: 'loan',

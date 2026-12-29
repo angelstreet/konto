@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Car, CircleDashed, CreditCard, Gem, Bitcoin, Home, Landmark, PiggyBank, Search, TrendingUp, type LucideIcon } from 'lucide-react';
 import {
@@ -13,6 +13,8 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
 
 const SECTION_LABELS = { asset: 'patrimoine_section_assets', account: 'nav_accounts' } as const;
 
+const NATIVE_FORMAT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 4 });
+
 interface Props extends BuildOptions {
   formatCurrency: (n: number, from?: string) => string;
   hideAmounts: boolean;
@@ -26,6 +28,7 @@ export default function PatrimoineCard({
   const [selectedSide, setSelectedSide] = useState<Side>('actif');
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const searchButton = useRef<HTMLButtonElement>(null);
 
   const allRows = useMemo(
     () => buildPatrimoineRows({ accountsByType, assets, showNet, hideCrypto }).filter(r => r.value > 0),
@@ -56,19 +59,33 @@ export default function PatrimoineCard({
               onClick={() => { setSelectedSide(s); closeSearch(); }}
               disabled={disabled}
               aria-pressed={active}
-              className={`relative h-14 flex items-center gap-2 text-sm sm:text-base font-medium whitespace-nowrap transition-colors ${
+              className={`${searchOpen && !active ? 'max-sm:hidden' : ''} relative h-14 flex items-center gap-2 text-sm sm:text-base font-medium whitespace-nowrap transition-colors ${
                 active ? 'text-accent-400' : disabled ? 'text-muted/40 cursor-not-allowed' : 'text-muted hover:text-white'
               }`}
             >
               {t(s === 'actif' ? 'patrimoine_assets' : 'patrimoine_liabilities')}
-              {active && <span className="num text-white">{fc(total)}</span>}
+              {active && <span className={`num text-white ${searchOpen ? 'max-sm:hidden' : ''}`}>{fc(total)}</span>}
               {active && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-accent-400 rounded-full" />}
             </button>
           );
         })}
 
-        <div className="relative ml-auto" onKeyDown={e => { if (e.key === 'Escape') closeSearch(); }}>
+        <div
+          className="ml-auto flex items-center gap-1 min-w-0"
+          onKeyDown={e => { if (e.key === 'Escape') { closeSearch(); searchButton.current?.focus(); } }}
+        >
+          {searchOpen && (
+            <input
+              autoFocus
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder={t('patrimoine_search')}
+              aria-label={t('patrimoine_search')}
+              className="w-52 min-w-0 h-9 px-3.5 text-sm bg-background border border-border rounded-full text-white placeholder:text-muted focus:outline-none focus:border-accent-500"
+            />
+          )}
           <button
+            ref={searchButton}
             onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
             aria-expanded={searchOpen}
             aria-label={t('patrimoine_search')}
@@ -77,18 +94,6 @@ export default function PatrimoineCard({
           >
             <Search size={16} aria-hidden />
           </button>
-          {searchOpen && (
-            <div className="absolute right-0 top-full z-20 w-52 p-1.5 bg-surface border border-border rounded-xl shadow-xl">
-              <input
-                autoFocus
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder={t('patrimoine_search')}
-                aria-label={t('patrimoine_search')}
-                className="w-full h-9 px-3.5 text-sm bg-background border border-border rounded-full text-white placeholder:text-muted focus:outline-none focus:border-accent-500"
-              />
-            </div>
-          )}
         </div>
       </div>
 
@@ -116,6 +121,11 @@ export default function PatrimoineCard({
                 <span className="truncate font-medium flex-1 min-w-0" title={r.name}>
                   {r.name}
                   {r.subtitle && <span className="max-sm:hidden ml-2 text-[13px] font-normal text-muted">{r.subtitle}</span>}
+                  {r.nativeValue != null && (
+                    <span className="num max-sm:hidden ml-2 text-[13px] font-normal text-muted">
+                      {hideAmounts ? '••••' : NATIVE_FORMAT.format(r.nativeValue)} {r.nativeCurrency}
+                    </span>
+                  )}
                 </span>
                 {showGain && (
                   <span className={`max-sm:hidden text-[13px] whitespace-nowrap ${r.gain! > 0 ? 'text-green-400' : 'text-red-400'}`}>
