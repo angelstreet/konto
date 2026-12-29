@@ -27,6 +27,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        // The app is one bundle, just over the 2 MiB default: keep it available offline.
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api\//, /\/privacy(\.html)?(\?|$)/],
         runtimeCaching: [
           {
