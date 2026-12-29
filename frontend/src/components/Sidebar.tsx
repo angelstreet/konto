@@ -43,6 +43,7 @@ const navGroups: NavGroup[] = [
     labelKey: '',
     children: [
       { kind: 'leaf', path: '/', icon: PAGE_ICONS['/'], labelKey: 'nav_dashboard' },
+      { kind: 'leaf', path: '/assistant', icon: PAGE_ICONS['/assistant'], labelKey: 'nav_assistant' },
     ],
   },
   {

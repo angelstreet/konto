@@ -1,5 +1,6 @@
 import { API, BASE_PATH } from '../config';
 import ApiKeyManager from '../components/ApiKeyManager';
+import AiProviderSettings from '../components/AiProviderSettings';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -508,6 +509,13 @@ export default function Settings() {
         <LogOut size={18} />
         <span className="text-sm">{t('logout')}</span>
       </button>
+
+      <section className="mt-8">
+        <h3 className="text-xs text-muted uppercase tracking-wider mb-3">{t('nav_assistant')}</h3>
+        <div className="bg-surface rounded-xl border border-border p-4">
+          <AiProviderSettings />
+        </div>
+      </section>
 
       <ApiKeyManager />
 

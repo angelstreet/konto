@@ -1156,6 +1156,17 @@ export async function migrateDatabase() {
   )`);
   await db.execute('CREATE INDEX IF NOT EXISTS idx_fiscal_documents_user ON fiscal_documents(user_id, company_id, fiscal_year)');
 
+  // The AI provider a user connected. Kept out of user_preferences, which is
+  // returned whole by the API. api_key is encrypted; key_hint is its last 4 characters.
+  await db.execute(`CREATE TABLE IF NOT EXISTS ai_settings (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    provider TEXT NOT NULL,
+    model TEXT,
+    api_key TEXT NOT NULL,
+    key_hint TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+
   // Generic key-value cache table (survives Vercel cold starts)
   await db.execute(`CREATE TABLE IF NOT EXISTS kv_cache (
     key TEXT PRIMARY KEY,

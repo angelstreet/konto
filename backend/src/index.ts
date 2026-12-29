@@ -36,6 +36,7 @@ import integrationRoutes from './routes/integration.js';
 import classificationRoutes from './routes/classification.js';
 import oauthAuthorizeRoutes from './routes/oauth-authorize.js';
 import oauthTokenRoutes from './routes/oauth-token.js';
+import assistantRoutes from './routes/assistant.js';
 
 // Lazy-load Bitcoin modules (contain WASM that breaks Vercel serverless)
 let bip32: any = null;
@@ -384,6 +385,7 @@ app.get('/api/health/cron', (c) => {
 
 // --- Mount route modules ---
 app.route('', usersRoutes);
+app.route('', assistantRoutes);
 app.route('', companiesRoutes);
 app.route('', accountsRoutes);
 app.route('', transactionsRoutes);

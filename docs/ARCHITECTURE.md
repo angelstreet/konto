@@ -32,6 +32,7 @@ All routes are under the `/konto` base path.
 | `/outils` | `Outils` | Tools hub page (2×2 grid) — quick access to simulators and utilities |
 | `/bilan` | `Bilan` | Annual balance sheet (bilan annuel) |
 | `/invoices` | `Invoices` | Invoice management with Google Drive scanning & transaction matching |
+| `/assistant` | `Assistant` | Chat over the user's own data, with their own AI provider key |
 | `/onboarding` | `Onboarding` | New user onboarding wizard |
 | `/analysis` | ComingSoon | Placeholder |
 | `/cashflow` | ComingSoon | Placeholder |
@@ -197,6 +198,16 @@ All endpoints are prefixed with `/api/`.
 |--------|------|-------------|
 | GET | `/api/estimation/geocode?q=` | Geocode address (api-adresse.data.gouv.fr) |
 | GET | `/api/estimation/price` | Estimate property price from DVF sales data |
+
+#### AI Assistant
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/assistant/settings` | Provider, model and last 4 characters of the key (never the key) |
+| PUT | `/api/assistant/settings` | Check and save a key, or change the model |
+| DELETE | `/api/assistant/settings` | Delete the key |
+| GET | `/api/assistant/models` | Models the key can use |
+| POST | `/api/assistant/chat` | One answer, streamed as one JSON object per line |
+| POST | `/api/assistant/actions` | Save a change the user confirmed in the form |
 
 #### Export / Import
 | Method | Path | Description |
@@ -373,6 +384,16 @@ neither has `ON DELETE CASCADE` — and unlink any asset referencing it through
 | value | TEXT | JSON-serialized analytics data |
 | computed_at | TEXT | ISO datetime of last computation |
 
+### `ai_settings`
+| Column | Type | Description |
+|--------|------|-------------|
+| user_id | INTEGER PK | Owner |
+| provider | TEXT | `anthropic`, `openai`, `mistral` or `openrouter` |
+| model | TEXT | Model id |
+| api_key | TEXT | Key, encrypted with `DB_ENCRYPTION_KEY` |
+| key_hint | TEXT | Last 4 characters |
+| updated_at | TEXT | ISO datetime |
+
 ### `market_rates`
 | Column | Type | Description |
 |--------|------|-------------|
@@ -405,6 +426,15 @@ In-memory sliding-window rate limiter (resets on cold start — fine for serverl
 On limit exceeded: `429 Too Many Requests` with `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` headers.
 
 Memory leak prevention: a 60-second cleanup interval purges expired entries when running outside Vercel.
+
+### AI Assistant limits
+
+- The model only has `get_*`, `list_*`, `search_*` and `suggest_*` tools (`backend/src/assistant/tools.ts`). None writes. A suggestion fills a form, and `POST /api/assistant/actions` saves it after the user confirms.
+- Only the asset fields in `assetFields.ts` can change. There is no delete, no payment and no bank sync. An update is refused if the asset changed since the form was prepared.
+- Keys go only to the fixed provider addresses in `providers.ts`. Personal API keys cannot call these routes; a signed-in browser session is required.
+- Documents that came from Google Drive are never sent to a provider: `frontend/public/privacy.html` promises it. Keep that filter when adding a tool.
+- Account numbers and saved tenant names are hidden from every tool result (`backend/src/assistant/privacy.ts`). The rest of a label or note is sent as written, and an attached PDF is sent whole.
+- Conversations are not stored on the server. Answers are shown without links or images, so a hostile document cannot make the browser send data out.
 
 ### Middleware Order
 
