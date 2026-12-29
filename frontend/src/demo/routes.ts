@@ -6,6 +6,7 @@ import {
   CRYPTO_EUR, DEMO_CATEGORIES, frenchIncomeTax, isoDate, loanPayment,
   NIGHT_PRICE, perMonth, round2, type Cadence, type DemoTx,
 } from './data';
+import { demoCalendarRoute } from './calendar';
 
 const NOT_HANDLED = undefined;
 const CATEGORY = new Map(DEMO_CATEGORIES.map(c => [c.name, c]));
@@ -1246,6 +1247,7 @@ export function routeDemoRequest(route: string, query: string, method: string, i
   if (route.startsWith('/drive/')) return driveRoutes(route, method, params, input, data);
   if (route.startsWith('/income') || route.startsWith('/payslips')) return incomeRoutes(route, method, params, input, body, data, now);
   if (route.startsWith('/companies')) return companyRoutes(route, method, input, data);
+  if (route.startsWith('/calendar')) return demoCalendarRoute(route, params, method, input, data, now);
   if (route.startsWith('/settings/')) return settingsRoutes(route, method, input, data);
 
   if (route === '/tax/estimate') return estimateTax(input);

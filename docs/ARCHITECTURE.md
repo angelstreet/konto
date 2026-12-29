@@ -226,6 +226,17 @@ Konto computes every figure (`backend/src/insights/`). The provider gets topics,
 | GET | `/api/export` | Export all data as JSON |
 | POST | `/api/import` | Import data from JSON export |
 
+### Financial calendar (`routes/calendar.ts`, engine in `backend/src/calendar/`)
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/calendar?from&to` | Events built from loans, recurring debits, property rents and costs, Smoobu stays and payouts, dividends, deadlines and custom events |
+| PUT | `/api/calendar/marks` | Done-mark; date and amount of a tax deadline |
+| POST / PUT / DELETE | `/api/calendar/events[/:id]` | Custom events |
+| GET / PUT | `/api/calendar/templates` | Deadline templates |
+
+The engine is pure and also runs in the browser for demo mode. Each source claims the bank movements it explains, in the order of `aggregate.ts`, so nothing is counted twice.
+
 ## Database Schema
 
 ### `users`
@@ -411,6 +422,9 @@ neither has `ON DELETE CASCADE` — and unlink any asset referencing it through
 | duration | INTEGER UNIQUE | Loan duration in years |
 | best_rate | REAL | Best market rate |
 | avg_rate | REAL | Average market rate |
+
+### `calendar_templates` / `calendar_events` / `calendar_marks`
+Per user: edits of the built-in deadline templates (`company_id` 0 = personal), custom events, and done-marks or date / amount overrides keyed by event.
 
 ## Security Middleware
 

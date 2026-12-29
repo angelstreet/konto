@@ -1192,6 +1192,39 @@ export async function migrateDatabase() {
     PRIMARY KEY (user_id, transaction_id)
   )`);
 
+  // Financial calendar (issue #71): the user's edits of the built-in deadline
+  // templates, their own events and their done-marks. company_id 0 = personal.
+  await db.execute(`CREATE TABLE IF NOT EXISTS calendar_templates (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    template_key TEXT NOT NULL,
+    company_id INTEGER NOT NULL DEFAULT 0,
+    label TEXT NOT NULL DEFAULT '',
+    months TEXT NOT NULL,
+    day INTEGER NOT NULL,
+    amount REAL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (user_id, template_key, company_id)
+  )`);
+  // company_id is not a foreign key, so deleting a company is never blocked.
+  await db.execute(`CREATE TABLE IF NOT EXISTS calendar_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    company_id INTEGER,
+    title TEXT NOT NULL,
+    date TEXT NOT NULL,
+    amount REAL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_calendar_events_user ON calendar_events(user_id, date)');
+  await db.execute(`CREATE TABLE IF NOT EXISTS calendar_marks (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    event_key TEXT NOT NULL,
+    done INTEGER,
+    date TEXT,
+    amount REAL,
+    PRIMARY KEY (user_id, event_key)
+  )`);
+
   // Generic key-value cache table (survives Vercel cold starts)
   await db.execute(`CREATE TABLE IF NOT EXISTS kv_cache (
     key TEXT PRIMARY KEY,

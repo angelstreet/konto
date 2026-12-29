@@ -71,6 +71,12 @@ const menuGroups: MenuGroup[] = [
     ],
   },
   {
+    labelKey: 'nav_group_transactions',
+    items: [
+      { path: '/calendar', icon: PAGE_ICONS['/calendar'], labelKey: 'nav_calendar' },
+    ],
+  },
+  {
     labelKey: 'nav_group_outils',
     items: [
       { path: '/import', icon: PAGE_ICONS['/import'], labelKey: 'nav_import', disabled: true },

@@ -12,7 +12,7 @@ const mobileItems = [
   { path: 'more', icon: Menu, labelKey: 'more', isHamburger: true },
 ];
 
-const morePaths = ['/more', '/assistant', '/analyses-ia', '/income', '/assets', '/loans', '/budget', '/analysis', '/cashflow', '/bilan', '/bilan-pro', '/reports', '/ledger', '/vat', '/fec-export', '/reconciliation', '/simulators', '/simulateur-immo', '/import', '/outils', '/settings', '/ranking', '/fiscal', '/crypto', '/actions-fonds', '/property-roi', '/property-arbitrage', '/banking-score', '/subscriptions', '/trends', '/rapport-patrimoine', '/privacy'];
+const morePaths = ['/more', '/calendar', '/assistant', '/analyses-ia', '/income', '/assets', '/loans', '/budget', '/analysis', '/cashflow', '/bilan', '/bilan-pro', '/reports', '/ledger', '/vat', '/fec-export', '/reconciliation', '/simulators', '/simulateur-immo', '/import', '/outils', '/settings', '/ranking', '/fiscal', '/crypto', '/actions-fonds', '/property-roi', '/property-arbitrage', '/banking-score', '/subscriptions', '/trends', '/rapport-patrimoine', '/privacy'];
 
 const moreLinks = [
   { path: '/assistant', labelKey: 'nav_assistant' },

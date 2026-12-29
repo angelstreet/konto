@@ -65,6 +65,7 @@ const navGroups: NavGroup[] = [
     icon: ArrowLeftRight,
     children: [
       { kind: 'leaf', path: '/transactions', icon: PAGE_ICONS['/transactions'], labelKey: 'nav_transactions' },
+      { kind: 'leaf', path: '/calendar', icon: PAGE_ICONS['/calendar'], labelKey: 'nav_calendar' },
     ],
   },
   {

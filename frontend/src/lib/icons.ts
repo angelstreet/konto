@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Banknote, Bitcoin, BookOpen, Briefcase, Building2, Calculator, CalendarRange, Car, CircleHelp,
+  ArrowLeftRight, Banknote, Bitcoin, BookOpen, Briefcase, Building2, Calculator, CalendarDays, CalendarRange, Car, CircleHelp,
   Clapperboard, ClipboardList, CloudUpload, CreditCard, Droplet, FileBarChart, FileSpreadsheet, FileText, Flame, Gauge,
   Gem, GitCompareArrows, HandCoins, Home, HousePlus, KeyRound, Landmark, Laptop, LayoutDashboard, LayoutGrid, LineChart,
   MessageCircle, Package, Palmtree, Percent, PieChart, PiggyBank, Receipt, Repeat, Scale, ScanLine, Server, Settings, ShieldCheck,
@@ -25,6 +25,7 @@ export const PAGE_ICONS = {
   '/actions-fonds': TrendingUp,
   '/property-roi': Percent,
   '/transactions': ArrowLeftRight,
+  '/calendar': CalendarDays,
   '/fiscal': FileText,
   '/analyse': LayoutGrid,
   '/income': Banknote,

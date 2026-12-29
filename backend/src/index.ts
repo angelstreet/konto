@@ -38,6 +38,7 @@ import classificationRoutes from './routes/classification.js';
 import oauthAuthorizeRoutes from './routes/oauth-authorize.js';
 import oauthTokenRoutes from './routes/oauth-token.js';
 import assistantRoutes from './routes/assistant.js';
+import calendarRoutes from './routes/calendar.js';
 
 // Lazy-load Bitcoin modules (contain WASM that breaks Vercel serverless)
 let bip32: any = null;
@@ -403,6 +404,7 @@ app.route('', integrationRoutes);
 app.route('', classificationRoutes);
 app.route('', apiV1Routes);
 app.route('', loansRoutes);
+app.route('', calendarRoutes);
 app.route('', fiscalRoutes);
 app.route('/api/income', incomeRoutes);
 

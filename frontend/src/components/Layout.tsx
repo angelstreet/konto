@@ -45,7 +45,7 @@ export default function Layout({ children, onLogout }: Props) {
       </div>
 
       <main
-        className={`min-w-0 overflow-x-clip pb-24 md:pb-0 px-4 md:px-8 pt-3 transition-all duration-200 ${
+        className={`min-w-0 overflow-x-clip pb-32 md:pb-16 px-4 md:px-8 pt-3 transition-all duration-200 ${
           collapsed ? 'md:ml-16' : 'md:ml-60'
         }`}
       >
