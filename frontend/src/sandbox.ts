@@ -449,7 +449,7 @@ export function routeSandboxRequest(path: string, method: string, body: any, dat
   if (route.startsWith('/estimation/price')) {
     const params = new URLSearchParams(query);
     const surface = parseFloat(params.get('surface') || '60');
-    const priceM2 = 3800 + Math.floor(Math.random() * 1200);
+    const priceM2 = 3800 + (Math.abs(Math.round(surface * 10)) * 97) % 1200;
     return {
       estimation: { pricePerM2: priceM2, estimatedValue: Math.round(priceM2 * surface), range: { low: Math.round((priceM2 - 500) * surface), high: Math.round((priceM2 + 500) * surface) }, pricePerM2Range: { low: priceM2 - 500, median: priceM2, high: priceM2 + 500, mean: priceM2 + 50 } },
       comparables: [{ price: 245000, surface: 62, pricePerM2: 3952, date: '2024-06-15', type: 'Appartement', distance: 120 }],
@@ -539,7 +539,7 @@ function buildDashboardHistory(data: any, query: string) {
     const progress = i / Math.max(1, days);
     const trend = startValue + (targetValue - startValue) * progress;
     const wave = Math.sin(i / 9) * targetValue * 0.006;
-    const noise = (Math.random() - 0.5) * targetValue * 0.0025;
+    const noise = Math.sin(i * 1.7) * targetValue * 0.00125;
     const value = Math.max(0, trend + wave + noise);
     const date = new Date(startTs + i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     history.push({ date, value: Math.round(value) });

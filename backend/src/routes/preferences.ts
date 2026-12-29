@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import db from '../db.js';
-import { getUserId, getFiatEurRates } from '../shared.js';
+import { getUserId, getFiatEurRates, getCryptoEurPrices } from '../shared.js';
 
 
 const router = new Hono();
@@ -60,7 +60,15 @@ router.get('/api/preferences', async (c) => {
  */
 router.get('/api/fx-rates', async (c) => {
   try {
-    const rates = await getFiatEurRates();
+    const [fiatRates, cryptoPrices] = await Promise.all([
+      getFiatEurRates(),
+      getCryptoEurPrices().catch(() => ({} as Record<string, number>)),
+    ]);
+    const rates: Record<string, number> = { ...fiatRates };
+    // Units of coin per euro, so wallets convert with the same prices as the dashboard.
+    for (const [symbol, eur] of Object.entries(cryptoPrices)) {
+      if (eur > 0 && rates[symbol] === undefined) rates[symbol] = 1 / eur;
+    }
     return c.json({ base: 'EUR', rates });
   } catch (e: any) {
     console.error('/api/fx-rates GET failed:', e?.message || e);

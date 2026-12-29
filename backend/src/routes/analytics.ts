@@ -346,9 +346,9 @@ async function computeAnalytics(period: string, userId: number = 1, scope?: { us
     months: Number(r.months),
   }));
 
-  // Spending trends (last 6 months)
+  // Spending trends (last 12 months)
   const trends = [];
-  for (let i = 5; i >= 0; i--) {
+  for (let i = 11; i >= 0; i--) {
     let m = month - i;
     let y = year;
     while (m <= 0) { m += 12; y--; }
@@ -410,7 +410,7 @@ function classifyTransaction(label: string): string {
 }
 
 router.get('/api/trends', async (c) => {
-  const months = parseInt(c.req.query('months') || '6');
+  const months = parseInt(c.req.query('months') || '12');
   const scope = c.req.query('usage') || c.req.query('scope') || 'personal'; // personal or professional
   const companyId = c.req.query('company_id') ? parseInt(c.req.query('company_id')!) : null;
   const userId = await getUserId(c);

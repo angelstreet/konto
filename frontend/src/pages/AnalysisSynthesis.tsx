@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import AnalysisCard from '../components/AnalysisCard';
 import EyeToggle from '../components/EyeToggle';
 import { useAuthFetch } from '../useApi';
 import { useAmountVisibility } from '../AmountVisibilityContext';
+import { usePreferences } from '../PreferencesContext';
 import { API } from '../config';
 import { PAGE_ICONS } from '../lib/icons';
 
@@ -14,27 +16,6 @@ function getTier(pct: number): string {
   if (pct >= 25) return 'Tier C';
   return 'Tier D';
 }
-
-const mockData = {
-  personal: {
-    budget: { metric: '2,340 €/mois', subtitle: 'Dépenses ce mois' },
-    subscriptions: { metric: '12 abos · 187 €/mois', subtitle: 'Top: Spotify, Netflix, SFR' },
-    cashflow: { metric: '+620 €', subtitle: 'Net du mois en cours' },
-    bilan: { metric: '148,200 €', subtitle: 'Patrimoine net' },
-    trends: { metric: '+4.2%', subtitle: 'vs mois précédent' },
-    income: { metric: '340 €/mois', subtitle: 'Revenus passifs estimés' },
-    simulators: { metric: '+89,400 €', subtitle: 'Projection à 10 ans' },
-  },
-  professional: {
-    budget: { metric: '8,120 €/mois', subtitle: 'Charges professionnelles' },
-    subscriptions: { metric: '6 abos · 540 €/mois', subtitle: 'Top: AWS, Notion, Figma' },
-    cashflow: { metric: '+3,200 €', subtitle: 'Trésorerie nette du mois' },
-    bilan: { metric: '62,500 €', subtitle: 'Capitaux propres' },
-    trends: { metric: '+11.8%', subtitle: 'CA vs mois précédent' },
-    income: { metric: '1,200 €/mois', subtitle: 'Revenus récurrents' },
-    simulators: { metric: '+215,000 €', subtitle: 'Projection à 10 ans' },
-  },
-};
 
 function PercentileBar({ value = 77 }: { value?: number }) {
   return (
@@ -47,21 +28,77 @@ function PercentileBar({ value = 77 }: { value?: number }) {
   );
 }
 
+interface AnalyticsSummary {
+  totalExpenses?: number;
+  mom?: { expenses?: number };
+}
+
+interface RecurringSummary {
+  count?: number;
+  total_monthly?: number;
+  series?: Array<{ display_name: string; monthly_amount: number; status: string }>;
+}
+
+interface BilanSummary {
+  bilan?: { capitaux_propres?: number };
+  total?: { resultat?: number };
+}
+
+interface PassiveSummary {
+  monthly?: number;
+}
+
 export default function AnalysisSynthesis() {
   const location = useLocation();
   const authFetch = useAuthFetch();
+  const { t } = useTranslation();
+  const { formatCurrencyRounded } = usePreferences();
   const isProScope = location.pathname.includes('/pro');
   const scope = isProScope ? 'professional' : 'personal';
-  const data = mockData[scope];
-  const scopeLabel = isProScope ? 'Pro' : 'Perso';
+  const scopeLabel = t(isProScope ? 'synthesis_scope_pro' : 'synthesis_scope_perso');
+  const now = new Date();
+  const year = now.getFullYear();
+  const period = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
 
+  const [loading, setLoading] = useState(true);
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
+  const [recurring, setRecurring] = useState<RecurringSummary | null>(null);
+  const [bilan, setBilan] = useState<BilanSummary | null>(null);
+  const [passive, setPassive] = useState<PassiveSummary | null>(null);
+
   const [rankingMetric, setRankingMetric] = useState<string>('—');
-  const [rankingSubtitle, setRankingSubtitle] = useState<string>('Classement mondial');
+  const [rankingSubtitle, setRankingSubtitle] = useState<string>(() => t('synthesis_ranking_sub'));
   const [rankingPct, setRankingPct] = useState<number>(50);
 
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const get = (url: string) => authFetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const yearUrl = scope === 'professional'
+      ? `${API}/bilan-pro/${year}`
+      : `${API}/bilan/${year}?usage=personal`;
+
+    Promise.all([
+      get(`${API}/analytics?period=${period}&usage=${scope}`),
+      get(`${API}/recurring?scope=${scope}`),
+      get(yearUrl),
+      get(`${API}/analysis/passive-income?usage=${scope}&year=${year}`),
+    ]).then(([a, r, b, p]) => {
+      if (cancelled) return;
+      setAnalytics(a);
+      setRecurring(r);
+      setBilan(b);
+      setPassive(p);
+      setLoading(false);
+    });
+
+    return () => { cancelled = true; };
+  }, [authFetch, scope, period, year]);
+
+  useEffect(() => {
+    setRankingSubtitle(t('synthesis_ranking_sub'));
     authFetch(`${API}/ranking?scope=world`)
       .then(r => r.json())
       .then((d: any) => {
@@ -71,38 +108,66 @@ export default function AnalysisSynthesis() {
         const top = 100 - avg;
         setRankingPct(avg);
         setRankingMetric(`${getTier(avg)} · Top ${top}%`);
-        setRankingSubtitle(`Patrimoine · Revenus · Épargne`);
+        setRankingSubtitle(t('synthesis_ranking_subtitle_cats'));
       })
       .catch(() => {});
-  }, [authFetch]);
+  }, [authFetch, t]);
+
+  const perMonth = t('synthesis_per_month');
+  const dash = '—';
+
+  const budgetMetric = !loading && analytics?.totalExpenses != null
+    ? `${formatCurrencyRounded(analytics.totalExpenses)}${perMonth}`
+    : dash;
+
+  const activeSeries = (recurring?.series || [])
+    .filter(s => s.status === 'active')
+    .sort((a, b) => b.monthly_amount - a.monthly_amount);
+  const topNames = activeSeries.slice(0, 3).map(s => s.display_name);
+  const subscriptionsMetric = !loading && recurring?.count != null
+    ? `${recurring.count} ${t('synthesis_abos')} · ${formatCurrencyRounded(recurring.total_monthly || 0)}${perMonth}`
+    : dash;
+  const subscriptionsSubtitle = topNames.length > 0
+    ? t('synthesis_subscriptions_top', { names: topNames.join(', ') })
+    : '';
+
+  const bilanValue = isProScope ? bilan?.total?.resultat : bilan?.bilan?.capitaux_propres;
+  const bilanMetric = !loading && bilanValue != null ? formatCurrencyRounded(bilanValue) : dash;
+
+  const momExpenses = analytics?.mom?.expenses;
+  const trendsMetric = !loading && momExpenses != null
+    ? `${momExpenses > 0 ? '+' : ''}${momExpenses}%`
+    : dash;
+
+  const passiveMetric = !loading && passive?.monthly != null
+    ? `${formatCurrencyRounded(passive.monthly)}${perMonth}`
+    : dash;
+
+  const budgetTo = isProScope ? '/analysis' : '/budget';
+  const subscriptionsTo = isProScope ? '/subscriptions?scope=pro' : '/subscriptions';
+  const bilanTo = isProScope ? '/bilan-pro' : '/bilan';
+  const trendsTo = isProScope ? '/trends-pro' : '/trends';
 
   return (
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 mb-2 h-10">
         <div className="flex items-center gap-1 min-w-0">
-          <h1 className="text-xl font-semibold whitespace-nowrap">Synthèse {scopeLabel}</h1>
+          <h1 className="text-xl font-semibold whitespace-nowrap">{t('synthesis_title', { scope: scopeLabel })}</h1>
         </div>
         <EyeToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
       </div>
 
       {/* Grid 3-col desktop, 2-col tablet, 1-col mobile */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {/* Row 1 */}
-        <AnalysisCard icon={PAGE_ICONS['/budget']} title="Budget" metric={data.budget.metric} subtitle={data.budget.subtitle} to="/budget" hideAmount={hideAmounts} />
-        <AnalysisCard icon={PAGE_ICONS['/subscriptions']} title="Abonnements" metric={data.subscriptions.metric} subtitle={data.subscriptions.subtitle} to="/subscriptions" hideAmount={hideAmounts} />
-        <AnalysisCard icon={PAGE_ICONS['/cashflow']} title="Cashflow" metric={data.cashflow.metric} subtitle={data.cashflow.subtitle} to="/cashflow" hideAmount={hideAmounts} />
-
-        {/* Row 2 */}
-        <AnalysisCard icon={PAGE_ICONS['/bilan']} title="Bilan" metric={data.bilan.metric} subtitle={data.bilan.subtitle} to="/bilan" hideAmount={hideAmounts} />
-        <AnalysisCard icon={PAGE_ICONS['/trends']} title="Tendances" metric={data.trends.metric} subtitle={data.trends.subtitle} to="/trends" hideAmount={hideAmounts} />
-        <AnalysisCard icon={PAGE_ICONS['/ranking']} title="Classement" metric={rankingMetric} subtitle={rankingSubtitle} to="/ranking" hideAmount={hideAmounts}>
+        <AnalysisCard icon={PAGE_ICONS['/budget']} title={t('nav_budget')} metric={budgetMetric} subtitle={t('synthesis_budget_sub')} to={budgetTo} hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/subscriptions']} title={t('nav_subscriptions')} metric={subscriptionsMetric} subtitle={subscriptionsSubtitle} to={subscriptionsTo} hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/bilan']} title={t('synthesis_bilan')} metric={bilanMetric} subtitle={t(isProScope ? 'synthesis_bilan_profit' : 'synthesis_bilan_equity')} to={bilanTo} hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/trends']} title={t('nav_trends')} metric={trendsMetric} subtitle={t('synthesis_trends_sub')} to={trendsTo} hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/ranking']} title={t('nav_ranking')} metric={rankingMetric} subtitle={rankingSubtitle} to="/ranking" hideAmount={hideAmounts}>
           <PercentileBar value={rankingPct} />
         </AnalysisCard>
-
-        {/* Row 3 */}
-        <AnalysisCard icon={PAGE_ICONS['/income']} title="Revenus passifs" metric={data.income.metric} subtitle={data.income.subtitle} to="/income" hideAmount={hideAmounts} />
-        <AnalysisCard icon={PAGE_ICONS['/simulators']} title="Simulateur" metric={data.simulators.metric} subtitle={data.simulators.subtitle} to="/simulators" hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/income']} title={t('synthesis_income')} metric={passiveMetric} subtitle={t('synthesis_income_sub')} to="/income" hideAmount={hideAmounts} />
       </div>
     </div>
   );

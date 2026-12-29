@@ -369,3 +369,30 @@ describe('demo property arbitrage', () => {
     expect(mutated(c => { c.assets[0].estimated_value = 200000; }).warnings).toContain('value_far_from_estimate');
   });
 });
+
+describe('analysis synthesis scoped data', () => {
+  test('personal and professional synthesis pages get real scoped figures', () => {
+    const { call } = makeApi();
+    for (const scope of ['personal', 'professional']) {
+      const analytics = call(`/analytics?period=2026-12&usage=${scope}`);
+      expect(analytics.totalExpenses).toBeGreaterThan(0);
+      expect(analytics.mom).toBeTruthy();
+      const recurring = call(`/recurring?scope=${scope}`);
+      expect(recurring.count).toBeGreaterThan(0);
+      expect(recurring.total_monthly).toBeGreaterThan(0);
+      const passive = call(`/analysis/passive-income?usage=${scope}&year=2026`);
+      expect(passive.monthly).toBeGreaterThan(0);
+    }
+    const perso = call('/bilan/2026?usage=personal');
+    expect(perso.bilan.capitaux_propres).toBeGreaterThan(0);
+    const pro = call('/bilan-pro/2026');
+    expect(pro.total.resultat).not.toBe(0);
+    expect(pro.companies.length).toBeGreaterThan(0);
+    const ranking = call('/ranking?scope=world');
+    expect(ranking.available).toBe(true);
+    expect(ranking.percentiles.net_worth).toBeGreaterThan(0);
+    // Pro synthesis must not show personal recurring bills.
+    const proRec = call('/recurring?scope=professional');
+    expect(proRec.series.map((s: any) => s.display_name)).not.toContain('Netflix');
+  });
+});

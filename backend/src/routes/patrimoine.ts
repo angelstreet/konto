@@ -1565,8 +1565,10 @@ router.get('/api/properties/roi', async (c) => {
   const smoobuCreds = storedKey ? parseSmoobuCredentials(storedKey) : null;
 
   const yearParam = c.req.query('year');
-  const monthsParam = parseInt(c.req.query('months') || '6');
   const now = new Date();
+  const monthsParam = yearParam
+    ? (parseInt(yearParam) === now.getFullYear() ? now.getMonth() + 1 : 12)
+    : Math.max(1, parseInt(c.req.query('months') || '12'));
   let fromDate: Date, fromStr: string, toStr: string;
   if (yearParam) {
     const y = parseInt(yearParam);
@@ -1578,6 +1580,12 @@ router.get('/api/properties/roi', async (c) => {
     fromStr = fromDate.toISOString().split('T')[0];
     toStr = now.toISOString().split('T')[0];
   }
+  const periodMonths = Array.from({ length: monthsParam }, (_, i) => {
+    const d = new Date(fromDate.getFullYear(), fromDate.getMonth() + i, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const fillMonths = (source: Record<string, number> = {}) =>
+    Object.fromEntries(periodMonths.map(m => [m, Math.round((source[m] || 0) * 100) / 100]));
 
   // Fetch Smoobu apartments (skip if no API key)
   let apartments: any[] = [];
@@ -1770,8 +1778,8 @@ router.get('/api/properties/roi', async (c) => {
       occupancyRate,
       nights: rev.nights,
       bookings: rev.bookingCount,
-      revenueByMonth: rev.byMonth,
-      costsByMonth: bankCosts.byMonth,
+      revenueByMonth: fillMonths(rev.byMonth),
+      costsByMonth: fillMonths(bankCosts.byMonth),
       matchedCosts: bankCosts.matched,
       costsBreakdown,
     };

@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { ChevronDown } from 'lucide-react';
 import { usePreferences } from '../../PreferencesContext';
-import { formatAmount } from '../../lib/money';
+import { useTranslation } from 'react-i18next';
+import { formatQuantity } from '../../lib/money';
 
 type AccountRow = {
   id: number;
@@ -64,6 +65,38 @@ function shortDate(d: string) {
   return dt.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
 }
 
+// Accept both the backend shape ({ BTC: 61200 }) and the older demo shape
+// ({ bitcoin: { eur: 61200 } }) so prices always resolve.
+function normalizePriceMap(raw: any): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      out[key.toUpperCase()] = value;
+    } else if (value && typeof value === 'object' && typeof (value as any).eur === 'number' && (value as any).eur > 0) {
+      out[key.toUpperCase()] = (value as any).eur;
+    }
+  }
+  return out;
+}
+
+/** EUR value of one account: live crypto price, then ECB rate, then cached EUR value. */
+function accountValueEur(
+  a: AccountRow,
+  cryptoPrices: Record<string, number>,
+  fxRates: Record<string, number>,
+): number {
+  const bal = Number(a.balance || 0);
+  const cur = (a.currency || 'EUR').toUpperCase();
+  if (cur === 'EUR') return bal;
+  const cryptoPrice = cryptoPrices[cur];
+  if (cryptoPrice) return bal * cryptoPrice;
+  const fx = fxRates[cur];
+  if (fx) return bal / fx;
+  if (a.balance_native != null && Number.isFinite(Number(a.balance_native))) return Number(a.balance_native);
+  return bal;
+}
+
 
 type Props = {
   title: string;
@@ -91,7 +124,8 @@ function setShellCache(key: string, data: any) {
 
 export default function AssetClassShell({ title, accountFilter, emptyHint }: Props) {
   // Values are stored in EUR; render them in the user's display currency.
-  const { formatCurrencyRounded: fmtCurrency } = usePreferences();
+  const { formatCurrencyRounded: fmtCurrency, formatCurrency } = usePreferences();
+  const { t } = useTranslation();
   const authFetch = useAuthFetch();
   const { scope, appendScope } = useFilter();
   const authFetchRef = useRef(authFetch);
@@ -109,6 +143,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
   const [investments, setInvestments] = useState<InvestmentRow[]>([]);
   const [txs, setTxs] = useState<TxRow[]>([]);
   const [cryptoPrices, setCryptoPrices] = useState<Record<string, number>>({});
+  const [fxRates, setFxRates] = useState<Record<string, number>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -126,8 +161,8 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
     // Serve cached data instantly (SWR pattern)
     const cached = getShellCache(cacheKey);
     if (cached) {
-      const { accounts: ca, investments: ci, txs: ct, cryptoPrices: cp } = cached.data;
-      setAccounts(ca); setInvestments(ci); setTxs(ct); setCryptoPrices(cp);
+      const { accounts: ca, investments: ci, txs: ct, cryptoPrices: cp, fxRates: cf } = cached.data;
+      setAccounts(ca); setInvestments(ci); setTxs(ct); setCryptoPrices(cp || {}); setFxRates(cf || {});
       setSelectedTx(ct[0] || null);
       setLoading(false);
       // Skip refetch if cache is fresh
@@ -139,11 +174,12 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
       const af = authFetchRef.current;
       const as = appendScopeRef.current;
       try {
-        const [accRes, invRes, txRes, pricesRes] = await Promise.all([
+        const [accRes, invRes, txRes, pricesRes, fxRes] = await Promise.all([
           af(as(`${API}/bank/accounts`)),
           af(as(`${API}/investments`)),
           af(as(`${API}/transactions?limit=2000&offset=0`)),
           af(`${API}/crypto/prices`).catch(() => null),
+          af(`${API}/fx-rates`).catch(() => null),
         ]);
 
         const accJson = await accRes.json();
@@ -157,8 +193,8 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
         // Response shape: { BTC: 84000, ETH: 3200, ... }
         let priceMap: Record<string, number> = {};
         if (pricesRes?.ok) {
-          const fetched = await pricesRes.json();
-          if (fetched && !fetched.error && Object.keys(fetched).length > 0) {
+          const fetched = normalizePriceMap(await pricesRes.json());
+          if (Object.keys(fetched).length > 0) {
             priceMap = fetched;
             // Persist last good prices
             try { localStorage.setItem('konto_crypto_prices', JSON.stringify(priceMap)); } catch {}
@@ -168,8 +204,19 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
         if (Object.keys(priceMap).length === 0) {
           try {
             const stored = localStorage.getItem('konto_crypto_prices');
-            if (stored) priceMap = JSON.parse(stored);
+            if (stored) priceMap = normalizePriceMap(JSON.parse(stored));
           } catch {}
+        }
+
+        // Units per euro, including crypto, so accounts convert like the dashboard.
+        let rates: Record<string, number> = {};
+        if (fxRes?.ok) {
+          const fxJson = await fxRes.json().catch(() => null);
+          if (fxJson?.rates && typeof fxJson.rates === 'object') {
+            for (const [k, v] of Object.entries(fxJson.rates)) {
+              if (typeof v === 'number' && Number.isFinite(v) && v > 0) rates[k.toUpperCase()] = v;
+            }
+          }
         }
 
         const allAccounts = (accJson as AccountRow[]).filter(a => !a.hidden);
@@ -187,8 +234,9 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
         setInvestments(filteredInv);
         setTxs(filteredTx);
         setCryptoPrices(priceMap);
+        setFxRates(rates);
         setSelectedTx(filteredTx[0] || null);
-        setShellCache(cacheKey, { accounts: filteredAccounts, investments: filteredInv, txs: filteredTx, cryptoPrices: priceMap });
+        setShellCache(cacheKey, { accounts: filteredAccounts, investments: filteredInv, txs: filteredTx, cryptoPrices: priceMap, fxRates: rates });
       } catch (e: any) {
         if (mounted && !cached) setError(e?.message || 'Failed loading asset class');
       } finally {
@@ -210,7 +258,21 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
   const PROVIDER_GROUP = new Set(['coinbase', 'binance']);
   const providerLabels: Record<string, string> = { coinbase: 'Coinbase', binance: 'Binance' };
 
-  type GroupRow = { key: string; label: string; isProvider: boolean; accounts: AccountRow[]; positions: InvestmentRow[]; total: number; perf: number };
+  type GroupRow = {
+    key: string;
+    label: string;
+    isProvider: boolean;
+    accounts: AccountRow[];
+    positions: InvestmentRow[];
+    total: number;
+    perf: number;
+    /** Sum of securities holdings (EUR). */
+    securities: number;
+    /** Account value not invested in securities, e.g. PEA cash (EUR). */
+    cash: number;
+    /** Total account value from balances (EUR). */
+    accountValue: number;
+  };
 
   const grouped = useMemo(() => {
     const providerGroups = new Map<string, GroupRow>();
@@ -221,11 +283,11 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
       const prov = a.provider || '';
       if (PROVIDER_GROUP.has(prov)) {
         if (!providerGroups.has(prov)) {
-          providerGroups.set(prov, { key: `prov-${prov}`, label: providerLabels[prov] || prov, isProvider: true, accounts: [], positions: [], total: 0, perf: 0 });
+          providerGroups.set(prov, { key: `prov-${prov}`, label: providerLabels[prov] || prov, isProvider: true, accounts: [], positions: [], total: 0, perf: 0, securities: 0, cash: 0, accountValue: 0 });
         }
         providerGroups.get(prov)!.accounts.push(a);
       } else {
-        individualGroups.push({ key: `acc-${a.id}`, label: a.custom_name || a.name, isProvider: false, accounts: [a], positions: [], total: 0, perf: 0 });
+        individualGroups.push({ key: `acc-${a.id}`, label: a.custom_name || a.name, isProvider: false, accounts: [a], positions: [], total: 0, perf: 0, securities: 0, cash: 0, accountValue: 0 });
       }
     }
 
@@ -244,40 +306,25 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
       }
     }
 
-    // Calculate totals
+    // Calculate totals. An investment account's balance can include cash that
+    // is not invested yet (a PEA waiting for a trade): keep securities and cash
+    // separate so the page reconciles with the accounts page.
     for (const g of allGroups) {
+      g.accountValue = g.accounts.reduce((s, a) => s + accountValueEur(a, cryptoPrices, fxRates), 0);
       if (g.isProvider) {
-        // Use balance_native (EUR from Coinbase portfolio) when available
-        g.total = g.accounts.reduce((s, a) => {
-          if (a.balance_native) return s + a.balance_native;
-          const bal = Math.max(0, Number(a.balance || 0));
-          const cur = a.currency || 'EUR';
-          const eurPrice = cryptoPrices[cur];
-          return s + (eurPrice ? bal * eurPrice : 0);
-        }, 0);
+        g.total = g.accountValue;
+        g.securities = g.total;
+        g.cash = 0;
       } else {
         const invTotal = g.positions.reduce((s, p) => s + Number(p.valuation || 0), 0);
-        if (g.positions.length > 0) {
-          g.total = invTotal;
-        } else {
-          const a = g.accounts[0];
-          if (a.balance_native && a.balance_native > 0) {
-            // Use pre-computed EUR value from DB (always up to date)
-            const cur = a.currency || 'EUR';
-            const eurPrice = cryptoPrices[cur];
-            g.total = eurPrice ? Math.max(0, Number(a.balance || 0)) * eurPrice : a.balance_native;
-          } else {
-            const bal = Math.max(0, Number(a.balance || 0));
-            const cur = a.currency || 'EUR';
-            const eurPrice = cryptoPrices[cur];
-            g.total = eurPrice ? bal * eurPrice : bal;
-          }
-        }
+        g.securities = invTotal;
+        g.total = Math.max(invTotal, g.accountValue);
+        g.cash = Math.max(0, g.accountValue - invTotal);
       }
     }
 
     return allGroups.sort((a, b) => b.total - a.total);
-  }, [accounts, investments, cryptoPrices]);
+  }, [accounts, investments, cryptoPrices, fxRates]);
 
   const totalValue = useMemo(() => grouped.reduce((s, g) => s + g.total, 0), [grouped]);
   const filteredTxByRange = useMemo(() => {
@@ -437,7 +484,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                               <div className="font-medium text-left">{g.label}</div>
                               <span className="text-xs text-muted">{wallets.length} token{wallets.length > 1 ? 's' : ''}</span>
                             </div>
-                            <div className="font-semibold">{fmtCurrency(g.total)}</div>
+                            <div className="font-semibold">{formatCurrency(g.total)}</div>
                           </button>
                           {!isCollapsed && (
                             <div className="border-t border-border divide-y divide-border/30">
@@ -451,7 +498,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                                     </div>
                                     <div className="text-right flex-shrink-0">
                                       {(a.balance_native ?? 0) > 0 && <span className="text-sm font-medium">{fmtCurrency(a.balance_native!)}</span>}
-                                      <span className="text-[10px] text-muted ml-1">{formatAmount(Number(a.balance || 0))} {a.currency}</span>
+                                      <span className="text-[10px] text-muted ml-1">{formatQuantity(Number(a.balance || 0))} {a.currency}</span>
                                     </div>
                                   </div>
                                 );
@@ -471,10 +518,40 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                           <div className="font-medium text-left truncate">{g.label}</div>
                         </div>
                         <div className="text-right flex-shrink-0">
-                          <div className="font-semibold">{fmtCurrency(g.total)}</div>
+                          <div className="font-semibold">{formatCurrency(g.total)}</div>
                           {g.perf !== 0 && <div className={`text-xs ${g.perf >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{g.perf >= 0 ? '+' : ''}{fmtCurrency(g.perf)}</div>}
                         </div>
                       </button>
+                      {!isCollapsed && (
+                        <div className="border-t border-border px-4 py-2.5 text-sm space-y-1">
+                          {g.positions.length > 0 && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-muted">{t('asset_securities_value')}</span>
+                              <span>{formatCurrency(g.securities)}</span>
+                            </div>
+                          )}
+                          {g.cash > 0.005 && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-muted">{t('asset_uninvested_cash')}</span>
+                              <span>{formatCurrency(g.cash)}</span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between gap-2 font-medium">
+                            <span>{t('asset_total_account_value')}</span>
+                            <span>{formatCurrency(g.total)}</span>
+                          </div>
+                          {g.accounts.map(a => {
+                            const cur = (a.currency || 'EUR').toUpperCase();
+                            if (cur === 'EUR') return null;
+                            return (
+                              <div key={a.id} className="flex items-center justify-between gap-2 text-xs">
+                                <span className="text-muted">{t('asset_native_quantity')}</span>
+                                <span>{formatQuantity(Number(a.balance || 0))} {cur}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {!isCollapsed && g.positions.length > 0 && (
                         <>
                           <div className="overflow-x-auto hidden md:block">
@@ -493,7 +570,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                                 {g.positions.map((p) => (
                                   <tr key={p.id} className="border-b border-border/30">
                                     <td className="px-4 py-2">{p.label}</td>
-                                    <td className="px-4 py-2 text-right">{formatAmount(p.quantity || 0)}</td>
+                                    <td className="px-4 py-2 text-right">{formatQuantity(Number(p.quantity || 0))}</td>
                                     <td className="px-4 py-2 text-right">{fmtCurrency(Number(p.unit_price || 0))}</td>
                                     <td className="px-4 py-2 text-right">{fmtCurrency(Number(p.unit_value || 0))}</td>
                                     <td className="px-4 py-2 text-right">{fmtCurrency(Number(p.valuation || 0))}</td>
@@ -515,7 +592,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                                 </div>
                                 <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-2 text-xs">
                                   <div className="text-muted">Qté</div>
-                                  <div className="text-right">{formatAmount(p.quantity || 0)}</div>
+                                  <div className="text-right">{formatQuantity(Number(p.quantity || 0))}</div>
                                   <div className="text-muted">Valeur</div>
                                   <div className="text-right">{fmtCurrency(Number(p.valuation || 0))}</div>
                                   <div className="text-muted">PRU / Actuel</div>

@@ -110,7 +110,7 @@ export default function Budget() {
   }, [range]);
 
   useEffect(() => {
-    authFetch(appendScope(`${API}/analysis/categories?months=6`))
+    authFetch(appendScope(`${API}/analysis/categories?months=12`))
       .then(r => r.json())
       .then(d => setCatData(d))
       .catch(() => {});
