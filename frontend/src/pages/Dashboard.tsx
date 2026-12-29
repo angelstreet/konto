@@ -72,7 +72,7 @@ const sizeClasses: Record<string, string> = { sm: 'text-sm', base: 'text-base', 
 
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
-  const { appendScope } = useFilter();
+  const { scope, setScope, companies, appendScope } = useFilter();
   const { prefs, formatCurrencyRounded } = usePreferences();
   const hideCrypto = !!prefs?.hide_crypto;
   const authFetch = useAuthFetch();
@@ -163,9 +163,9 @@ export default function Dashboard() {
     );
   }
 
-  // Only show welcome screen if not loading and no accounts exist
-  // This prevents the flash when changing filters
-  if (!loading && (!data || data.accountCount === 0)) {
+  // The welcome screen is for a user with no account at all. An empty filter keeps the
+  // normal page, with its filter menu, so the user can get back to their accounts.
+  if (!loading && scope === 'all' && (!data || data.accountCount === 0)) {
     const connectBank = async () => {
       const res = await authFetch(appendScope(`${API}/bank/connect`), { credentials: "include" });
       const responseData = await res.json();
@@ -206,6 +206,11 @@ export default function Dashboard() {
     );
   }
 
+  const emptyScope = !!data && data.accountCount === 0 && data.patrimoine.assets.length === 0;
+  const scopeName = scope === 'personal' ? t('scope_personal')
+    : scope === 'pro' ? t('scope_pro')
+    : companies.find(c => c.id === scope)?.name;
+
   return (
     <div>
       {/* Period pills: centred in the title row on wide screens, a row of their own below that. */}
@@ -243,6 +248,16 @@ export default function Dashboard() {
 
       {loading ? (
         <div className="text-center text-muted py-8">Loading...</div>
+      ) : data && emptyScope ? (
+        <div className="card px-4 py-12 text-center">
+          <p className="text-muted mb-6">{scopeName ? t('scope_empty', { name: scopeName }) : t('no_accounts')}</p>
+          <button
+            onClick={() => setScope('all')}
+            className="h-11 px-6 rounded-full bg-accent-500 hover:bg-accent-600 text-white font-semibold transition-colors"
+          >
+            {t('scope_show_all')}
+          </button>
+        </div>
       ) : data ? (
         <>
           <div className="card px-4 py-4 sm:py-5 mb-4 text-center">
