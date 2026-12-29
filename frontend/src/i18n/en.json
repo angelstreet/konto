@@ -293,6 +293,8 @@
   "scope_all": "All",
   "scope_personal": "Personal",
   "scope_pro": "Pro",
+  "scope_empty": "No account linked to {{name}}",
+  "scope_show_all": "Show all accounts",
   "details": "Details",
   "nav_scope_perso": "Personal",
   "nav_scope_pro": "Professional",
