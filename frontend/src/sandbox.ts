@@ -1,6 +1,7 @@
 // Sandbox mode — intercepts API calls and returns mock data
 // All edits stored in localStorage, never hits real backend
 
+import { answerDemoQuestion } from './demo/assistant';
 import { CRYPTO_EUR, generateDemoData, isoDate } from './demo/data';
 import { accountsIn, demoTotals, euroBalance, routeDemoRequest } from './demo/routes';
 
@@ -111,6 +112,11 @@ export function installSandboxInterceptor() {
       const envelope = response && typeof response === 'object' && response.__sandboxResponse === true
         ? response
         : null;
+      if (envelope?.events) {
+        return new Response(envelope.events.map((e: unknown) => `${JSON.stringify(e)}\n`).join(''), {
+          status: envelope.status, headers: { 'Content-Type': 'application/x-ndjson' },
+        });
+      }
       if (envelope?.html) {
         return new Response(envelope.html, { status: envelope.status, headers: { 'Content-Type': 'text/html' } });
       }
@@ -135,9 +141,18 @@ export function routeSandboxRequest(path: string, method: string, body: any, dat
   // Health
   if (route === '/health') return { status: 'ok', mode: 'sandbox' };
 
-  // Assistant: needs a real provider, and a demo is no place to type a key
+  // Assistant: prepared answers, because a demo is no place to type a provider key
   if (route.startsWith('/assistant/')) {
     if (route === '/assistant/settings' && method === 'GET') return { configured: false, demo: true };
+    if (route === '/assistant/chat' && method === 'POST') {
+      const question = String(parsed.messages?.[parsed.messages.length - 1]?.text ?? '');
+      // The app puts a note about earlier suggestions before the question.
+      return { __sandboxResponse: true, status: 200, events: answerDemoQuestion(question.replace(/^\(App note,[^\n]*\)\n\n/, ''), data) };
+    }
+    if (route === '/assistant/actions' && method === 'POST' && parsed.kind === 'asset_update') {
+      if (!(data.assets || []).some((a: any) => a.id === parsed.asset_id)) return { __sandboxResponse: true, status: 404, body: { error: 'not_found' } };
+      return { ok: true, asset: routeSandboxRequest(`/assets/${parsed.asset_id}`, 'PATCH', JSON.stringify(parsed.changes || {}), data) };
+    }
     return { __sandboxResponse: true, status: 409, body: { error: 'demo' } };
   }
 
