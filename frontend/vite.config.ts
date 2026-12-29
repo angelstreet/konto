@@ -39,6 +39,20 @@ export default defineConfig({
     })
   ],
   base: basePath,
+  build: {
+    rollupOptions: {
+      output: {
+        // The offline cache refuses any file over 2 MiB and fails the build, so the big
+        // libraries get their own files instead of growing the main one.
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom'],
+          clerk: ['@clerk/clerk-react', '@clerk/themes'],
+          charts: ['recharts'],
+          pdf: ['pdf-lib', 'html-to-image'],
+        },
+      },
+    },
+  },
   server: {
     // This machine only, unless VITE_HOST is set: without Clerk there is no real login.
     host: process.env.VITE_HOST || '127.0.0.1',
