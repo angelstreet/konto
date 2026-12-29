@@ -508,6 +508,12 @@ export async function getDriveAccessToken(driveConn: any): Promise<string> {
     const tokenData = await tokenRes.json();
     if (!tokenRes.ok) {
       console.error(`Drive token refresh failed for connection ${driveConn.id}:`, tokenData);
+      // Google has revoked or expired the grant: only the user signing in again
+      // repairs it, so record that instead of failing silently on every call.
+      if (tokenData?.error === 'invalid_grant') {
+        await db.execute({ sql: "UPDATE drive_connections SET status = 'expired' WHERE id = ?", args: [driveConn.id] });
+        driveConn.status = 'expired';
+      }
       return driveConn.access_token;
     }
 

@@ -344,8 +344,11 @@ router.post('/api/fiscal/documents/link', async (c) => {
   if (conns.rows.length === 0) return c.json({ error: 'Connect Google Drive first, or import the PDF directly.', code: 'no_drive' }, 400);
 
   let lastStatus = 0;
+  let refused = 0;
   for (const raw of conns.rows) {
-    const token = await getDriveAccessToken(decryptDriveConn(raw));
+    const conn = decryptDriveConn(raw);
+    const token = await getDriveAccessToken(conn);
+    if (conn.status === 'expired') { refused++; continue; }
     const headers = { Authorization: `Bearer ${token}` };
     const meta = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=name,mimeType,size&supportsAllDrives=true`, { headers });
     if (!meta.ok) { lastStatus = meta.status; continue; }
@@ -358,6 +361,9 @@ router.post('/api/fiscal/documents/link', async (c) => {
     const result = await storeDocument(userId, requested, info.name || `${fileId}.pdf`, 'drive', fileId, new Uint8Array(await dl.arrayBuffer()));
     if ('error' in result) return importFailure(c, result as any);
     return c.json(result);
+  }
+  if (refused === conns.rows.length || lastStatus === 401) {
+    return c.json({ error: 'Google Drive needs to be connected again.', code: 'drive_expired' }, 409);
   }
   return c.json({ error: 'This file was not found in the connected Drive.', code: 'drive_not_found', status: lastStatus }, 404);
 });

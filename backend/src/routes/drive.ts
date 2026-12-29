@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
 
+import { randomBytes } from 'crypto';
 import { Hono } from 'hono';
 import db from '../db.js';
 import { encrypt, decrypt } from '../crypto.js';
@@ -19,39 +20,63 @@ const router = new Hono();
 // ========== INVOICE MATCHING (Google Drive) ==========
 
 // Get drive connection status
+// Where Google sends the user back after sign-in.
+function driveRedirectUri(): string {
+  if (process.env.GOOGLE_DRIVE_REDIRECT_URI) return process.env.GOOGLE_DRIVE_REDIRECT_URI;
+  if (process.env.APP_URL) return `${process.env.APP_URL}/api/drive-callback`;
+  return 'http://localhost:3003/api/drive-callback';
+}
+
+// A connection whose access token has run out is refreshed here, so one that
+// Google no longer accepts is found (and marked expired) before the user hits it.
+async function stillUsable(row: any): Promise<boolean> {
+  const expiry = row.token_expiry ? new Date(row.token_expiry).getTime() : 0;
+  if (expiry - 5 * 60 * 1000 > Date.now()) return true;
+  const conn = decryptDriveConn(row);
+  await getDriveAccessToken(conn);
+  return conn.status !== 'expired';
+}
+
+function publicConn(row: any) {
+  return { id: row.id, company_id: row.company_id, folder_id: row.folder_id, folder_path: row.folder_path, status: row.status, created_at: row.created_at };
+}
+
 router.get('/api/drive/status', async (c) => {
   const userId = await getUserId(c);
-  const companyId = c.req.query('company_id');
+  const companyId = c.req.query('company_id') ? parseInt(c.req.query('company_id')!) : null;
 
-  if (companyId) {
-    // Try company-specific first, fall back to global
-    const specific = await db.execute({
-      sql: 'SELECT id, company_id, folder_id, folder_path, status, created_at FROM drive_connections WHERE user_id = ? AND company_id = ? AND status = ? LIMIT 1',
-      args: [userId, parseInt(companyId), 'active'],
-    });
-    if (specific.rows.length > 0) {
-      const conn: any = specific.rows[0];
-      return c.json({ connected: true, ...conn });
-    }
-    // Fall back to global connection
-    const global = await db.execute({
-      sql: 'SELECT id, company_id, folder_id, folder_path, status, created_at FROM drive_connections WHERE user_id = ? AND company_id IS NULL AND status = ? LIMIT 1',
-      args: [userId, 'active'],
-    });
-    if (global.rows.length > 0) {
-      const conn: any = global.rows[0];
-      return c.json({ connected: true, ...conn });
-    }
-    return c.json({ connected: false });
-  }
-
+  // The company's own connection first, then the user's general one.
   const result = await db.execute({
-    sql: 'SELECT id, company_id, folder_id, folder_path, status, created_at FROM drive_connections WHERE user_id = ? AND company_id IS NULL AND status = ? LIMIT 1',
-    args: [userId, 'active'],
+    sql: `SELECT * FROM drive_connections
+          WHERE user_id = ? AND status IN ('active', 'expired') AND (company_id IS NULL OR company_id = ?)
+          ORDER BY CASE WHEN company_id IS NULL THEN 1 ELSE 0 END, id`,
+    args: [userId, companyId],
   });
-  if (result.rows.length === 0) return c.json({ connected: false });
-  const conn: any = result.rows[0];
-  return c.json({ connected: conn.status === 'active', ...conn });
+  let expired = false;
+  for (const row of result.rows as any[]) {
+    if (row.status === 'active' && await stillUsable(row)) return c.json({ connected: true, ...publicConn(row) });
+    expired = true;
+  }
+  return c.json(expired ? { connected: false, needs_reconnect: true } : { connected: false });
+});
+
+// Every Drive connection of the user that needs signing in again.
+router.get('/api/drive/health', async (c) => {
+  const userId = await getUserId(c);
+  const result = await db.execute({
+    sql: `SELECT dc.*, co.name AS company_name FROM drive_connections dc
+          LEFT JOIN companies co ON co.id = dc.company_id
+          WHERE dc.user_id = ? AND dc.status IN ('active', 'expired') ORDER BY dc.id`,
+    args: [userId],
+  });
+  const expired: { company_id: number | null; company_name: string | null }[] = [];
+  const working = new Set<string>();
+  for (const row of result.rows as any[]) {
+    const key = String(row.company_id ?? '');
+    if (row.status === 'active' && await stillUsable(row)) { working.add(key); continue; }
+    if (!expired.some(e => String(e.company_id ?? '') === key)) expired.push({ company_id: row.company_id ?? null, company_name: row.company_name ?? null });
+  }
+  return c.json({ expired: expired.filter(e => !working.has(String(e.company_id ?? ''))) });
 });
 
 // POST /api/drive/connect → generate Google OAuth URL
@@ -62,17 +87,23 @@ router.post('/api/drive/connect', async (c) => {
   const withUpload = body.with_upload || false;
 
   const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
-  const DRIVE_REDIRECT_URI = process.env.GOOGLE_DRIVE_REDIRECT_URI || process.env.APP_URL ? `${process.env.APP_URL}/api/drive-callback` : 'http://localhost:3003/api/drive-callback';
+  const DRIVE_REDIRECT_URI = driveRedirectUri();
 
   if (!GOOGLE_CLIENT_ID) {
     return c.json({ error: 'Google Drive not configured' }, 500);
   }
 
-  // Encode company_id and return_to in state parameter for OAuth callback
-  const stateData: any = {};
+  // Google returns the user in a plain browser navigation with no session
+  // header, so the callback learns who it is from this single-use token.
+  const userId = await getUserId(c);
+  const token = randomBytes(16).toString('hex');
+  await db.execute({ sql: 'INSERT INTO oauth_states (state, user_id) VALUES (?, ?)', args: [token, userId] });
+  await db.execute({ sql: "DELETE FROM oauth_states WHERE created_at < datetime('now', '-10 minutes')", args: [] });
+
+  const stateData: any = { s: token };
   if (companyId) stateData.company_id = companyId;
   if (returnTo) stateData.return_to = returnTo;
-  const state = Object.keys(stateData).length > 0 ? Buffer.from(JSON.stringify(stateData)).toString('base64') : '';
+  const state = Buffer.from(JSON.stringify(stateData)).toString('base64');
 
   // Use drive scope: read + copy (for OCR) + upload
   const scope = 'https://www.googleapis.com/auth/drive';
@@ -182,37 +213,41 @@ router.get('/api/drive-callback', async (c) => {
   const state = c.req.query('state');
   const error = c.req.query('error');
 
-  // Extract company_id and return_to from state parameter
-  let companyId = null;
+  // company, return page and the single-use token minted by /api/drive/connect
+  let companyId: number | null = null;
   let returnTo = '/konto/invoices';
+  let stateToken = '';
   if (state) {
     try {
       const decoded = JSON.parse(Buffer.from(state, 'base64').toString());
-      companyId = decoded.company_id || null;
-      returnTo = decoded.return_to || '/konto/invoices';
+      companyId = Number(decoded.company_id) || null;
+      // Only a page of this site: the value comes back from the browser.
+      if (typeof decoded.return_to === 'string' && /^\/[A-Za-z0-9_\-\/]*$/.test(decoded.return_to) && !decoded.return_to.startsWith('//')) returnTo = decoded.return_to;
+      if (typeof decoded.s === 'string') stateToken = decoded.s;
     } catch (e) {
       console.error('Failed to decode state:', e);
     }
   }
-
-  if (error) {
-    return c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Drive connection failed</h1><p>${error}</p>
+  const page = (title: string, detail: string, status: 400 | 403 = 400) => c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
+      <h1 style="color:#ef4444;">${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p>
       <a href="${returnTo}" style="color:#d4a812;">← Retour</a>
-    </body></html>`);
-  }
-  if (!code) {
-    return c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">No code received</h1>
-      <a href="${returnTo}" style="color:#d4a812;">← Retour</a>
-    </body></html>`);
-  }
+    </body></html>`, status);
 
-  const userId = await getUserId(c);
+  // This route is reachable without a session, so the token is the only proof
+  // of who started the connection. It is consumed on first use.
+  const stateRes = stateToken
+    ? await db.execute({ sql: "SELECT user_id FROM oauth_states WHERE state = ? AND created_at >= datetime('now', '-10 minutes')", args: [stateToken] })
+    : { rows: [] as any[] };
+  if (stateRes.rows.length === 0) return page('Invalid or expired session', 'Please start the Google Drive connection again from Konto.', 403);
+  await db.execute({ sql: 'DELETE FROM oauth_states WHERE state = ?', args: [stateToken] });
+  const userId = Number((stateRes.rows[0] as any).user_id);
+
+  if (error) return page('Drive connection failed', String(error));
+  if (!code) return page('No code received', '');
 
   const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
   const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
-  const DRIVE_REDIRECT_URI = process.env.GOOGLE_DRIVE_REDIRECT_URI || process.env.APP_URL ? `${process.env.APP_URL}/api/drive-callback` : 'http://localhost:3003/api/drive-callback';
+  const DRIVE_REDIRECT_URI = driveRedirectUri();
 
   try {
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
@@ -233,16 +268,28 @@ router.get('/api/drive-callback', async (c) => {
     const { access_token, refresh_token, expires_in } = tokenData;
     const expiry = expires_in ? new Date(Date.now() + expires_in * 1000).toISOString() : null;
 
-    await db.execute({
-      sql: `INSERT INTO drive_connections (user_id, company_id, access_token, refresh_token, token_expiry, status)
-            VALUES (?, ?, ?, ?, ?, 'active')
-            ON CONFLICT(id) DO UPDATE SET
-              access_token = excluded.access_token,
-              refresh_token = excluded.refresh_token,
-              token_expiry = excluded.token_expiry,
-              status = 'active'`,
-      args: [userId, companyId, encrypt(access_token), encrypt(refresh_token), expiry]
+    if (companyId) {
+      const owned = await db.execute({ sql: 'SELECT id FROM companies WHERE id = ? AND user_id = ?', args: [companyId, userId] });
+      if (owned.rows.length === 0) companyId = null;
+    }
+    // Signing in again repairs the existing connection (its folder choice is
+    // kept) rather than adding a second one beside the dead one.
+    const existing = await db.execute({
+      sql: `SELECT id FROM drive_connections WHERE user_id = ? AND company_id IS ? ORDER BY id LIMIT 1`,
+      args: [userId, companyId],
     });
+    if (existing.rows.length > 0) {
+      await db.execute({
+        sql: `UPDATE drive_connections SET access_token = ?, refresh_token = COALESCE(?, refresh_token), token_expiry = ?, status = 'active'
+              WHERE user_id = ? AND company_id IS ?`,
+        args: [encrypt(access_token), refresh_token ? encrypt(refresh_token) : null, expiry, userId, companyId],
+      });
+    } else {
+      await db.execute({
+        sql: `INSERT INTO drive_connections (user_id, company_id, access_token, refresh_token, token_expiry, status) VALUES (?, ?, ?, ?, ?, 'active')`,
+        args: [userId, companyId, encrypt(access_token), encrypt(refresh_token), expiry],
+      });
+    }
 
     return c.html(`<html><head><meta http-equiv="refresh" content="2;url=${returnTo}"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
       <h1 style="color:#10b981;">✅ Drive connecté !</h1>
@@ -252,7 +299,7 @@ router.get('/api/drive-callback', async (c) => {
   } catch (err: any) {
     console.error('Drive callback error:', err);
     return c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Error</h1><p>${err.message}</p>
+      <h1 style="color:#ef4444;">Error</h1><p>${escapeHtml(String(err.message))}</p>
       <a href="${returnTo}" style="color:#d4a812;">← Retour</a>
     </body></html>`);
   }
