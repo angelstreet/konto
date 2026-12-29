@@ -8,7 +8,7 @@ const CHOICES: Record<string, string[]> = {
   property_type: ['Appartement', 'Maison'],
   property_usage: ['principal', 'rented_long', 'rented_short', 'vacant'],
 };
-const INPUT = 'w-full min-h-[44px] bg-surface-hover border border-border rounded-lg px-3 py-2 text-base md:text-sm focus:outline-none focus:border-accent-400';
+const INPUT = 'w-full [color-scheme:dark] min-h-[44px] bg-surface-hover border border-border rounded-lg px-3 py-2 text-base md:text-sm focus:outline-none focus:border-accent-400';
 
 /** A change the assistant prepared. Nothing is saved until the user presses the button. */
 export default function SuggestionCard({ messageId, suggestion: s }: { messageId: number; suggestion: Suggestion }) {
@@ -23,6 +23,7 @@ export default function SuggestionCard({ messageId, suggestion: s }: { messageId
   const show = (field: string, v: FieldValue | null | undefined) => {
     if (v === null || v === undefined || v === '') return t('assistant_empty_value');
     if (typeof v === 'number') return new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }).format(v);
+    if (DATES.includes(field) && /^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(`${v}T00:00`).toLocaleDateString(i18n.language);
     if (CHOICES[field]?.includes(v)) return t(`assistant_choice_${v}`);
     return v;
   };
