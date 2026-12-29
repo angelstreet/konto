@@ -1,9 +1,9 @@
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { usePreferences } from '../PreferencesContext';
+import CategoryIcon from './CategoryIcon';
 
 interface Category {
   name: string;
-  icon: string;
   color: string;
   total: number;
   count: number;
@@ -31,7 +31,7 @@ export default function CategoryBreakdown({ categories }: Props) {
             <div key={i}>
               <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center gap-2 text-sm">
-                  <span>{cat.icon}</span>
+                  <CategoryIcon category={cat.name} size={16} color={cat.color} />
                   <span className="capitalize">{cat.name}</span>
                   <span className="text-xs text-muted">({cat.count})</span>
                 </div>

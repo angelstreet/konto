@@ -1,3 +1,4 @@
+import { PlayCircle } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { enableSandbox } from '../sandbox';
@@ -73,9 +74,9 @@ export default function Login({ onLogin }: Props) {
           </div>
           <button
             onClick={handleDemo}
-            className="w-full border border-accent-500/30 text-accent-400 hover:bg-accent-500/10 font-medium rounded-lg py-3 transition-colors text-sm"
+            className="w-full flex items-center justify-center gap-2 border border-accent-500/30 text-accent-400 hover:bg-accent-500/10 font-medium rounded-lg py-3 transition-colors text-sm"
           >
-            🎮 Essayer en mode démo
+            <PlayCircle size={18} aria-hidden /> Essayer en mode démo
           </button>
           <p className="text-xs text-muted mt-2">Données fictives, rien n'est sauvegardé</p>
         </div>

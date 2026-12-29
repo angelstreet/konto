@@ -156,7 +156,7 @@ export default function PropertyROI() {
                   {/* Property header */}
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <Home className="w-5 h-5 text-primary shrink-0" />
+                      <Home className="w-5 h-5 text-accent-400 shrink-0" />
                       <div>
                         <h3 className="font-semibold text-sm leading-tight">{prop.name}</h3>
                         <p className="text-xs text-muted-foreground">

@@ -1,7 +1,7 @@
 import { API } from '../config';
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, Download, Volume2, VolumeX, Landmark, TrendingUp, Home, CreditCard, PlusCircle } from 'lucide-react';
+import { ChevronRight, Download, Volume2, VolumeX, Landmark, PlusCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import EyeToggle from '../components/EyeToggle';
 import { useApi, useAuthFetch } from '../useApi';
@@ -14,6 +14,8 @@ import { TYPE_COLORS } from '../lib/patrimoineRows';
 import DistributionDonut from '../components/DistributionDonut';
 import PatrimoineCard from '../components/PatrimoineCard';
 import ExportPdfButton from '../components/ExportPdfButton';
+import KontoMark from '../components/KontoMark';
+import { HOLDING_ICONS } from '../lib/icons';
 
 
 interface DashboardAccount {
@@ -129,10 +131,10 @@ export default function Dashboard() {
 
   // Summary blocks
   const summaryBlocks = data ? [
-    { icon: Landmark, label: t('summary_cash'), value: cashTotal, color: TYPE_COLORS.checking, to: '/accounts' },
-    { icon: TrendingUp, label: t('summary_stocks'), value: investments, color: TYPE_COLORS.investment, to: '/actions-fonds' },
-    { icon: Home, label: t('immobilier'), value: showNet ? immoNetValue : immoValue, color: TYPE_COLORS.real_estate, to: '/assets' },
-    { icon: CreditCard, label: t('total_loans'), value: loans, color: TYPE_COLORS.loan, to: '/loans' },
+    { icon: HOLDING_ICONS.checking, label: t('summary_cash'), value: cashTotal, color: TYPE_COLORS.checking, to: '/accounts' },
+    { icon: HOLDING_ICONS.investment, label: t('summary_stocks'), value: investments, color: TYPE_COLORS.investment, to: '/actions-fonds' },
+    { icon: HOLDING_ICONS.real_estate, label: t('immobilier'), value: showNet ? immoNetValue : immoValue, color: TYPE_COLORS.real_estate, to: '/assets' },
+    { icon: HOLDING_ICONS.loan, label: t('total_loans'), value: loans, color: TYPE_COLORS.loan, to: '/loans' },
   ] : [];
 
   // Donut data
@@ -174,7 +176,7 @@ export default function Dashboard() {
 
     return (
       <div className="text-center py-20 px-4">
-        <div className="text-6xl mb-8 mx-auto">🦎</div>
+        <KontoMark className="w-16 h-16 mb-8 mx-auto" />
         <h2 className="text-3xl font-bold mb-6 text-accent-400">{t("welcome_konto")}</h2>
         <p className="text-muted mb-12 text-lg max-w-md mx-auto">{t("no_accounts", "Aucun compte lié. Ajoutez-en un pour commencer.")}</p>
         <div className="max-w-md mx-auto space-y-4">
@@ -252,7 +254,7 @@ export default function Dashboard() {
             {summaryBlocks.map(({ icon: Icon, label, value, color, to }) => (
               <Link key={label} to={to} className="card group p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3 min-w-0 transition-colors hover:border-white/20">
                 <span className="icon-tile w-8 h-8 sm:w-10 sm:h-10" style={{ color }}>
-                  <Icon size={19} strokeWidth={1.6} aria-hidden />
+                  <Icon size={20} aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs sm:text-sm text-muted truncate">{label}</span>

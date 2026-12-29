@@ -45,6 +45,7 @@ API tests create and delete rows in the backend they target. Only point them at 
 - Read `docs/MONEY.md` before changing anything that sums or converts an amount.
 - Never commit secrets, real balances, IBANs or other personal data, including in tests and screenshots.
 - New interface text goes in both `fr.json` and `en.json`.
+- Icons are Lucide outlines, picked in `frontend/src/lib/icons.ts`. No emoji in the interface: a unit test checks it.
 - If an API response changes shape, update `frontend/src/sandbox.ts` too, or demo mode breaks.
 - `npm run build` and the unit tests must pass before a pull request. One pull request per change.
 - A push to `main` deploys the hosted app. Work on a branch.

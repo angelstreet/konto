@@ -3,7 +3,10 @@ import ApiKeyManager from '../components/ApiKeyManager';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Globe, Palette, Bell, Building2, LogOut, Shield, Check, Download, Upload, Type, EyeOff, Coins, Bitcoin, Home, ArrowLeft, CloudOff, Cloud, User, RefreshCw } from 'lucide-react';
+import {
+  Globe, Palette, Bell, Building2, LogOut, Shield, Check, Download, Upload, Type, EyeOff, Coins, Bitcoin, Home,
+  ArrowLeft, CloudOff, Cloud, User, RefreshCw,
+} from 'lucide-react';
 import { usePreferences } from '../PreferencesContext';
 import { useAuthFetch, invalidateAllApi } from '../useApi';
 import { useLogout } from '../LogoutContext';
@@ -388,7 +391,7 @@ export default function Settings() {
           <Shield size={18} className="text-muted" />
           <span className="text-sm">Intégrations</span>
           <span className={`ml-auto text-xs ${smoobuHasKey ? 'text-green-500' : 'text-muted-foreground'}`}>
-            {smoobuHasKey ? 'Smoobu ✓' : ''}
+            {smoobuHasKey && <span className="inline-flex items-center gap-1">Smoobu <Check size={14} aria-hidden /></span>}
           </span>
         </button>
         {showIntegrations && (
@@ -414,7 +417,7 @@ export default function Settings() {
                   onClick={saveSmoobu}
                   className="px-3 py-1.5 bg-accent-500 text-white rounded text-sm hover:opacity-90"
                 >
-                  {smoobuSaved ? '✓' : 'Enregistrer'}
+                  {smoobuSaved ? <Check size={16} aria-label="Enregistré" /> : 'Enregistrer'}
                 </button>
               </div>
               {smoobuHasKey && (

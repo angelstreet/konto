@@ -10,6 +10,7 @@ import { useAuth } from '@clerk/clerk-react';
 import { usePreferences } from '../PreferencesContext';
 import { formatAmount as formatMoneyAmount } from '../lib/money';
 import { useCategoryLabel } from '../categoryI18n';
+import CategoryIcon from '../components/CategoryIcon';
 const clerkEnabledTx = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 interface Transaction {
@@ -415,7 +416,7 @@ export default function Transactions() {
           <span className="text-sm text-muted whitespace-nowrap">{isInvestmentView ? investments.length : total}</span>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          {/* Mobile: single Filtrer ▾ button */}
+          {/* Mobile: single Filtrer button */}
           <div className="md:hidden">
             <button
               onClick={() => setShowFilters(!showFilters)}
@@ -428,7 +429,7 @@ export default function Transactions() {
               {hasActiveFilters && (
                 <span className="w-2 h-2 rounded-full bg-accent-500" />
               )}
-              <span className="text-[10px]">▾</span>
+              <ChevronDown size={14} aria-hidden />
             </button>
           </div>
           {/* Desktop: scope select */}
@@ -472,7 +473,7 @@ export default function Transactions() {
             <option value="uncategorized">{t('uncategorized', 'Uncategorized')}</option>
             {categories.map(cat => (
               <option key={cat.name} value={cat.name}>
-                {cat.icon} {categoryLabel(cat.name)}
+                {categoryLabel(cat.name)}
               </option>
             ))}
           </select>
@@ -564,7 +565,7 @@ export default function Transactions() {
           <option value="uncategorized">{t('uncategorized', 'Uncategorized')}</option>
           {categories.map(cat => (
             <option key={cat.name} value={cat.name}>
-              {cat.icon} {categoryLabel(cat.name)}
+              {categoryLabel(cat.name)}
             </option>
           ))}
         </select>
@@ -845,7 +846,7 @@ export default function Transactions() {
                       <span className="truncate">{tx.account_custom_name || tx.account_name}</span>
                       {tx.category && (
                         <span className="inline-flex items-center gap-1 text-accent-400 truncate hidden sm:inline-flex">
-                          {tx.icon && <span>{tx.icon}</span>}
+                          {tx.category && <CategoryIcon category={tx.category} />}
                           {categoryLabel(tx.category)}
                         </span>
                       )}
@@ -870,9 +871,9 @@ export default function Transactions() {
                     tx.amount >= 0 ? 'text-green-400' : 'text-white'
                   }`}>
                     <span>{tx.amount >= 0 ? '+' : ''}{formatAmount(tx.amount, tx.account_currency)}</span>
-                    {tx.category && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px]">{tx.icon} {categoryLabel(tx.category)}</p>}
-                    {tx.is_recurring && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Repeat size={9} />{t('recurring_badge', 'Recurring')}</p>}
-                    {tx.asset_id != null && tx.asset_name && <p className="text-[10px] text-blue-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Link2 size={9} />{tx.asset_name}</p>}
+                    {tx.category && <p className="text-[10px] text-accent-400 font-normal sm:hidden flex items-center justify-end gap-1 ml-auto max-w-[96px]"><CategoryIcon category={tx.category} size={12} /><span className="truncate">{categoryLabel(tx.category)}</span></p>}
+                    {tx.is_recurring && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Repeat size={10} />{t('recurring_badge', 'Recurring')}</p>}
+                    {tx.asset_id != null && tx.asset_name && <p className="text-[10px] text-blue-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Link2 size={10} />{tx.asset_name}</p>}
                   </div>
                 </div>
                 {expandedId === tx.id && (
@@ -905,7 +906,7 @@ export default function Transactions() {
                             )}
                             {categories.map(cat => (
                               <option key={cat.name} value={cat.name}>
-                                {cat.icon} {categoryLabel(cat.name)}
+                                {categoryLabel(cat.name)}
                               </option>
                             ))}
                           </select>
@@ -953,7 +954,7 @@ export default function Transactions() {
                       ) : (
                         <div className="flex items-center gap-2 mt-0.5">
                           <p className="text-accent-400 flex items-center gap-1">
-                            {tx.icon && <span>{tx.icon}</span>}
+                            {tx.category && <CategoryIcon category={tx.category} />}
                             {tx.category ? categoryLabel(tx.category) : '—'}
                           </p>
                           <button
@@ -995,7 +996,7 @@ export default function Transactions() {
               className="flex items-center gap-1 text-xs text-muted hover:text-white transition-colors px-2 py-1 rounded-lg hover:bg-surface-hover"
               title="Haut de page"
             >
-              <ArrowUp size={13} />
+              <ArrowUp size={14} />
               <span className="hidden sm:inline">Haut</span>
             </button>
           </div>

@@ -2,30 +2,8 @@ import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '../PreferencesContext';
-import {
-  Banknote,
-  Home,
-  FileBarChart,
-  BarChart3,
-  BookOpen,
-  Receipt,
-  Calculator,
-  Landmark,
-  Bitcoin,
-  FileSpreadsheet,
-  Upload,
-  GitCompareArrows,
-  Settings,
-  TrendingUp,
-  Trophy,
-  LucideIcon,
-  ChevronDown,
-  User,
-  Briefcase,
-  Lock,
-  Building2,
-  Scale,
-} from 'lucide-react';
+import { LucideIcon, ChevronDown, Lock } from 'lucide-react';
+import { PAGE_ICONS, SCOPE_ICONS } from '../lib/icons';
 
 interface MenuItem {
   path: string;
@@ -52,25 +30,25 @@ const menuGroups: MenuGroup[] = [
     subGroups: [
       {
         labelKey: 'nav_scope_perso',
-        icon: User,
+        icon: SCOPE_ICONS.personal,
         items: [
-          { path: '/income', icon: Banknote, labelKey: 'nav_income' },
-          { path: '/budget', icon: BarChart3, labelKey: 'nav_budget' },
-          { path: '/trends', icon: TrendingUp, labelKey: 'nav_trends' },
-          { path: '/ranking', icon: Trophy, labelKey: 'nav_ranking' },
-          { path: '/bilan', icon: FileBarChart, labelKey: 'nav_bilan' },
+          { path: '/income', icon: PAGE_ICONS['/income'], labelKey: 'nav_income' },
+          { path: '/budget', icon: PAGE_ICONS['/budget'], labelKey: 'nav_budget' },
+          { path: '/trends', icon: PAGE_ICONS['/trends'], labelKey: 'nav_trends' },
+          { path: '/ranking', icon: PAGE_ICONS['/ranking'], labelKey: 'nav_ranking' },
+          { path: '/bilan', icon: PAGE_ICONS['/bilan'], labelKey: 'nav_bilan' },
         ],
       },
       {
         labelKey: 'nav_scope_pro',
-        icon: Briefcase,
+        icon: SCOPE_ICONS.pro,
         items: [
-          { path: '/reports', icon: FileSpreadsheet, labelKey: 'nav_reports' },
-          { path: '/analysis', icon: BarChart3, labelKey: 'nav_budget' },
-          { path: '/bilan-pro', icon: FileBarChart, labelKey: 'nav_bilan_pro' },
-          { path: '/trends-pro', icon: TrendingUp, labelKey: 'nav_trends' },
-          { path: '/ledger', icon: BookOpen, labelKey: 'nav_ledger', disabled: true },
-          { path: '/vat', icon: Receipt, labelKey: 'nav_vat', disabled: true },
+          { path: '/reports', icon: PAGE_ICONS['/rapport-patrimoine'], labelKey: 'nav_reports' },
+          { path: '/analysis', icon: PAGE_ICONS['/budget'], labelKey: 'nav_budget' },
+          { path: '/bilan-pro', icon: PAGE_ICONS['/bilan'], labelKey: 'nav_bilan_pro' },
+          { path: '/trends-pro', icon: PAGE_ICONS['/trends'], labelKey: 'nav_trends' },
+          { path: '/ledger', icon: PAGE_ICONS['/ledger'], labelKey: 'nav_ledger', disabled: true },
+          { path: '/vat', icon: PAGE_ICONS['/vat'], labelKey: 'nav_vat', disabled: true },
         ],
       },
     ],
@@ -78,28 +56,28 @@ const menuGroups: MenuGroup[] = [
   {
     labelKey: 'nav_group_patrimoine',
     items: [
-      { path: '/assets', icon: Home, labelKey: 'nav_assets' },
-      { path: '/loans', icon: Banknote, labelKey: 'nav_loans' },
-      { path: '/crypto', icon: Bitcoin, labelKey: 'nav_crypto' },
-      { path: '/actions-fonds', icon: TrendingUp, labelKey: 'nav_actions_funds' },
-      { path: '/property-roi', icon: TrendingUp, labelKey: 'nav_property_roi' },
+      { path: '/assets', icon: PAGE_ICONS['/assets'], labelKey: 'nav_assets' },
+      { path: '/loans', icon: PAGE_ICONS['/loans'], labelKey: 'nav_loans' },
+      { path: '/crypto', icon: PAGE_ICONS['/crypto'], labelKey: 'nav_crypto' },
+      { path: '/actions-fonds', icon: PAGE_ICONS['/actions-fonds'], labelKey: 'nav_actions_funds' },
+      { path: '/property-roi', icon: PAGE_ICONS['/property-roi'], labelKey: 'nav_property_roi' },
     ],
   },
   {
     labelKey: 'nav_group_outils',
     items: [
-      { path: '/import', icon: Upload, labelKey: 'nav_import', disabled: true },
-      { path: '/reconciliation', icon: GitCompareArrows, labelKey: 'nav_reconciliation' },
-      { path: '/simulators', icon: Calculator, labelKey: 'nav_simulators' },
-      { path: '/simulateur-immo', icon: Building2, labelKey: 'nav_simulateur_immo' },
-      { path: '/property-arbitrage', icon: Scale, labelKey: 'nav_property_arbitrage' },
-      { path: '/banking-score', icon: Landmark, labelKey: 'nav_banking_score' },
+      { path: '/import', icon: PAGE_ICONS['/import'], labelKey: 'nav_import', disabled: true },
+      { path: '/reconciliation', icon: PAGE_ICONS['/reconciliation'], labelKey: 'nav_reconciliation' },
+      { path: '/simulators', icon: PAGE_ICONS['/simulators'], labelKey: 'nav_simulators' },
+      { path: '/simulateur-immo', icon: PAGE_ICONS['/simulateur-immo'], labelKey: 'nav_simulateur_immo' },
+      { path: '/property-arbitrage', icon: PAGE_ICONS['/property-arbitrage'], labelKey: 'nav_property_arbitrage' },
+      { path: '/banking-score', icon: PAGE_ICONS['/banking-score'], labelKey: 'nav_banking_score' },
     ],
   },
   {
     labelKey: '',
     items: [
-      { path: '/settings', icon: Settings, labelKey: 'settings' },
+      { path: '/settings', icon: PAGE_ICONS['/settings'], labelKey: 'settings' },
     ],
   },
 ];
@@ -147,7 +125,7 @@ export default function More() {
             : 'text-white hover:bg-surface-hover'
         }`}
       >
-        <Icon size={20} strokeWidth={1.5} className={disabled ? 'text-muted/30' : active ? 'text-accent-400' : 'text-muted'} />
+        <Icon size={20} className={disabled ? 'text-muted/30' : active ? 'text-accent-400' : 'text-muted'} />
         <span className="text-sm font-medium flex-1">{t(labelKey)}</span>
         {disabled && <Lock size={12} className="text-muted/30" />}
       </button>
@@ -190,7 +168,7 @@ export default function More() {
                           hasActive ? 'text-accent-400' : 'text-white hover:bg-surface-hover'
                         }`}
                       >
-                        <sg.icon size={20} strokeWidth={1.5} className={hasActive ? 'text-accent-400' : 'text-muted'} />
+                        <sg.icon size={20} className={hasActive ? 'text-accent-400' : 'text-muted'} />
                         <span className="text-sm font-medium flex-1">{t(sg.labelKey)}</span>
                         <ChevronDown
                           size={14}
@@ -212,7 +190,7 @@ export default function More() {
                                   : 'text-white hover:bg-surface-hover'
                               }`}
                             >
-                              <item.icon size={18} strokeWidth={1.5} className={item.disabled ? 'text-muted/30' : pathname === item.path ? 'text-accent-400' : 'text-muted'} />
+                              <item.icon size={18} className={item.disabled ? 'text-muted/30' : pathname === item.path ? 'text-accent-400' : 'text-muted'} />
                               <span className="text-sm font-medium flex-1">{t(item.labelKey)}</span>
                               {item.disabled && <Lock size={12} className="text-muted/30" />}
                             </button>

@@ -2,6 +2,7 @@ import { API } from '../config';
 import { useTranslation } from 'react-i18next';
 import { Landmark, PlusCircle } from 'lucide-react';
 import { useAuthFetch } from '../useApi';
+import KontoMark from '../components/KontoMark';
 
 interface Props {
   onComplete: () => void;
@@ -31,7 +32,7 @@ export default function Onboarding({ onComplete }: Props) {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center px-4">
       <div className="w-full max-w-md text-center">
-        <div className="text-5xl mb-4">🦎</div>
+        <KontoMark className="w-14 h-14 mb-4 mx-auto" />
         <h1 className="text-3xl font-bold mb-2 text-accent-400">{t('welcome_konto')}</h1>
         <p className="text-muted text-sm mb-10">{t('onboarding_subtitle')}</p>
 

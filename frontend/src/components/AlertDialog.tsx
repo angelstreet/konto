@@ -1,3 +1,4 @@
+import { CircleCheck, CircleX, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 interface AlertDialogProps {
@@ -25,10 +26,10 @@ export default function AlertDialog({
     info: 'border-accent-500',
   }[variant];
 
-  const icon = {
-    success: '✓',
-    error: '✕',
-    info: 'ℹ',
+  const Icon = {
+    success: CircleCheck,
+    error: CircleX,
+    info: Info,
   }[variant];
 
   return (
@@ -39,11 +40,11 @@ export default function AlertDialog({
       {/* Dialog */}
       <div className={`relative bg-surface border-2 ${bgColor} rounded-xl shadow-2xl p-6 max-w-sm w-full mx-4`}>
         <div className="flex items-start gap-4">
-          <span className={`text-2xl ${
+          <span className={`flex-shrink-0 ${
             variant === 'success' ? 'text-green-500' : 
             variant === 'error' ? 'text-red-500' : 'text-accent-500'
           }`}>
-            {icon}
+            <Icon size={24} aria-hidden />
           </span>
           <div className="flex-1">
             <h3 className="text-base font-semibold mb-2">{title}</h3>

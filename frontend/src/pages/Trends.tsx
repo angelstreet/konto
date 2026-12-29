@@ -2,7 +2,7 @@ import { API } from '../config';
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { ArrowLeft, AlertTriangle, TrendingUp } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, LineChart } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useApi } from '../useApi';
 import { useAmountVisibility } from '../AmountVisibilityContext';
@@ -121,7 +121,7 @@ export default function Trends() {
       <div className="flex items-center justify-between gap-2 mb-2 h-10">
         <div className="flex items-center gap-1 min-w-0">
           <button onClick={() => navigate('/more')} className="md:hidden p-1"><ArrowLeft className="w-5 h-5" /></button>
-          <TrendingUp className="w-5 h-5 text-primary flex-shrink-0" />
+          <LineChart className="w-5 h-5 text-accent-400 flex-shrink-0" />
           <h1 className="text-xl font-semibold whitespace-nowrap">{t('nav_trends', 'Tendances')}</h1>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">

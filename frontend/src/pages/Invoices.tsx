@@ -1,7 +1,9 @@
 import { API } from '../config';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, RefreshCw, CloudOff, ArrowLeft, FolderOpen, Check, Paperclip, Upload, Link2, Unlink, ExternalLink } from 'lucide-react';
+import {
+  Search, RefreshCw, CloudOff, ArrowLeft, FolderOpen, Check, Paperclip, Upload, Link2, Unlink, ExternalLink, X,
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthFetch, useApi } from '../useApi';
 import DriveFolderPickerModal from '../components/DriveFolderPickerModal';
@@ -386,7 +388,7 @@ export default function Invoices() {
 
           {/* Per-year folder row */}
           <div className={`flex items-center gap-3 px-3 py-2.5 rounded-lg mb-3 text-sm ${yearFolderMapping ? 'bg-surface border border-border' : 'bg-surface-hover border border-dashed border-border'}`}>
-            <FolderOpen size={15} className={yearFolderMapping ? 'text-accent-400 shrink-0' : 'text-muted shrink-0'} />
+            <FolderOpen size={16} className={yearFolderMapping ? 'text-accent-400 shrink-0' : 'text-muted shrink-0'} />
             {yearFolderMapping ? (
               <>
                 <span className="flex-1 truncate text-xs text-white/80">{yearFolderMapping.folder_path || yearFolderMapping.folder_id}</span>
@@ -396,7 +398,7 @@ export default function Invoices() {
             ) : (
               <>
                 <span className="flex-1 text-xs text-muted">Aucun dossier pour {year}</span>
-                <button onClick={() => setShowYearFolderPicker(true)} className="text-xs text-accent-400 hover:text-accent-300 transition-colors shrink-0">Sélectionner →</button>
+                <button onClick={() => setShowYearFolderPicker(true)} className="text-xs text-accent-400 hover:text-accent-300 transition-colors shrink-0">Sélectionner</button>
               </>
             )}
           </div>
@@ -480,7 +482,7 @@ export default function Invoices() {
                     className="p-1.5 rounded-lg text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors shrink-0"
                     title="Retirer le justificatif"
                   >
-                    <Unlink size={13} />
+                    <Unlink size={14} />
                   </button>
                 ) : (
                   <div className="flex items-center gap-1 shrink-0">
@@ -490,13 +492,13 @@ export default function Invoices() {
                       className="p-1.5 rounded-lg text-muted hover:text-accent-400 hover:bg-accent-500/10 transition-colors"
                       title="Lier depuis Drive"
                     >
-                      <Link2 size={13} />
+                      <Link2 size={14} />
                     </button>
                     {/* Upload from device */}
                     <label className="cursor-pointer p-1.5 rounded-lg text-muted hover:text-accent-400 hover:bg-accent-500/10 transition-colors" title="Envoyer depuis l'appareil">
                       {uploadingTxId === tx.id
-                        ? <RefreshCw size={13} className="animate-spin" />
-                        : <Upload size={13} />
+                        ? <RefreshCw size={14} className="animate-spin" />
+                        : <Upload size={14} />
                       }
                       <input
                         type="file"
@@ -523,7 +525,7 @@ export default function Invoices() {
                 <div className="text-xs font-medium text-white">Choisir un justificatif</div>
                 <div className="text-[10px] text-muted truncate mt-0.5">{linkingTx.label}</div>
               </div>
-              <button onClick={() => setLinkingTx(null)} className="text-muted hover:text-white p-1 ml-2 shrink-0 text-sm leading-none">✕</button>
+              <button onClick={() => setLinkingTx(null)} className="text-muted hover:text-white p-1 ml-2 shrink-0 text-sm leading-none" aria-label="Fermer"><X size={16} /></button>
             </div>
             <div className="overflow-auto flex-1 -mx-1">
               {loadingDriveFiles && <div className="text-center text-muted py-6 text-xs">Chargement...</div>}

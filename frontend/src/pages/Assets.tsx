@@ -1,14 +1,19 @@
 import { API } from '../config';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Home, Car, Watch, Package, Plus, Pencil, Trash2, ChevronDown, X, ArrowLeft, Scale, Link2
-} from 'lucide-react';
+import { Home, Package, Plus, Pencil, Trash2, ChevronDown, X, ArrowLeft, Scale, Link2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import EyeToggle from '../components/EyeToggle';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { lazy, Suspense } from 'react';
+import CategoryIcon from '../components/CategoryIcon';
+import { HOLDING_ICONS, PROPERTY_USAGE_ICONS } from '../lib/icons';
+
+function UsageIcon({ usage, size = 14 }: { usage: string; size?: number }) {
+  const Icon = PROPERTY_USAGE_ICONS[usage as keyof typeof PROPERTY_USAGE_ICONS] ?? PROPERTY_USAGE_ICONS.vacant;
+  return <Icon size={size} className="flex-shrink-0" aria-hidden />;
+}
 const AssetMap = lazy(() => import('../components/AssetMap'));
 import ScopeSelect from '../components/ScopeSelect';
 import { usePreferences } from '../PreferencesContext';
@@ -19,10 +24,10 @@ import { useApi, useAuthFetch, invalidateApi } from '../useApi';
 import { companyOptionLabel } from '../lib/company';
 
 const TYPES = [
-  { id: 'real_estate', icon: Home, labelKey: 'asset_real_estate' },
-  { id: 'vehicle', icon: Car, labelKey: 'asset_vehicle' },
-  { id: 'valuable', icon: Watch, labelKey: 'asset_valuable' },
-  { id: 'other', icon: Package, labelKey: 'asset_other' },
+  { id: 'real_estate', icon: HOLDING_ICONS.real_estate, labelKey: 'asset_real_estate' },
+  { id: 'vehicle', icon: HOLDING_ICONS.vehicle, labelKey: 'asset_vehicle' },
+  { id: 'valuable', icon: HOLDING_ICONS.valuable, labelKey: 'asset_valuable' },
+  { id: 'other', icon: HOLDING_ICONS.other, labelKey: 'asset_other' },
 ] as const;
 
 interface Cost { id?: number; label: string; amount: number; frequency: string; category?: string; }
@@ -380,7 +385,7 @@ export default function Assets() {
               filter ? 'bg-accent-500/20 text-accent-400' : 'bg-surface text-muted hover:text-white'
             }`}
           >
-            {t('filters')} <span className="text-[10px]">▾</span>
+            {t('filters')} <ChevronDown size={14} aria-hidden />
           </button>
           <button onClick={() => startCreate()} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-accent-500 text-black">
             <Plus size={16} /> <span className="hidden sm:inline">{t('add_asset')}</span>
@@ -661,15 +666,15 @@ export default function Assets() {
                   <label className="text-xs text-muted mb-1 block">Usage du bien</label>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[
-                      { id: 'principal', label: '🏠 Résidence', desc: 'J\'y habite' },
-                      { id: 'rented_long', label: '🔑 Location', desc: 'Longue durée' },
-                      { id: 'rented_short', label: '🏖️ Saisonnier', desc: 'Kozy / Airbnb' },
-                      { id: 'vacant', label: '📦 Vacant', desc: 'Inoccupé' },
+                      { id: 'principal', label: 'Résidence', desc: 'J\'y habite' },
+                      { id: 'rented_long', label: 'Location', desc: 'Longue durée' },
+                      { id: 'rented_short', label: 'Saisonnier', desc: 'Kozy / Airbnb' },
+                      { id: 'vacant', label: 'Vacant', desc: 'Inoccupé' },
                     ].map(u => (
                       <button key={u.id} type="button"
                         onClick={() => setForm(f => ({ ...f, property_usage: u.id }))}
                         className={`text-left px-3 py-2 rounded-lg border text-sm transition-all ${form.property_usage === u.id ? 'border-accent-500 bg-accent-500/10 text-white' : 'border-border bg-black/20 text-muted hover:text-white'}`}>
-                        <p className="font-medium text-xs">{u.label}</p>
+                        <p className="font-medium text-xs flex items-center gap-1.5"><UsageIcon usage={u.id} /> {u.label}</p>
                         <p className="text-[10px] opacity-60">{u.desc}</p>
                       </button>
                     ))}
@@ -695,9 +700,9 @@ export default function Assets() {
                 {/* Short-term rental — Kozy link */}
                 {form.property_usage === 'rented_short' && (
                   <div className="col-span-full bg-blue-500/10 border border-blue-500/20 rounded-lg p-3">
-                    <p className="text-xs text-blue-400 font-medium">🏖️ Location courte durée</p>
+                    <p className="text-xs text-blue-400 font-medium flex items-center gap-1.5"><UsageIcon usage="rented_short" /> Location courte durée</p>
                     <p className="text-xs text-muted mt-1">Connectez Kozy pour synchroniser automatiquement les revenus, le taux d'occupation et le prix moyen/nuit.</p>
-                    <p className="text-xs text-muted mt-1">→ Paramètres &gt; Connecter Kozy</p>
+                    <p className="text-xs text-muted mt-1">Paramètres &gt; Connecter Kozy</p>
                   </div>
                 )}
               </>
@@ -865,17 +870,18 @@ export default function Assets() {
                     )}
                     {/* Desktop: usage badge + loan + cashflow */}
                     {a.type === 'real_estate' && a.property_usage && (
-                      <span className={`hidden md:inline px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                      <span className={`hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
                         a.property_usage === 'principal' ? 'bg-blue-500/20 text-blue-400' :
                         a.property_usage === 'rented_long' ? 'bg-green-500/20 text-green-400' :
                         a.property_usage === 'rented_short' ? 'bg-amber-500/20 text-amber-400' :
                         'bg-white/5 text-muted'
                       }`}>
-                        {a.property_usage === 'principal' ? '🏠 Résidence' : a.property_usage === 'rented_long' ? '🔑' : a.property_usage === 'rented_short' ? '🏖️ Saisonnier' : '📦 Vacant'}
+                        <UsageIcon usage={a.property_usage} size={12} />
+                        {a.property_usage === 'principal' ? 'Résidence' : a.property_usage === 'rented_long' ? '' : a.property_usage === 'rented_short' ? 'Saisonnier' : 'Vacant'}
                         {a.property_usage === 'rented_long' && a.monthly_rent ? ` ${fmtCompact(a.monthly_rent)}/m` : ''}
                       </span>
                     )}
-                    {a.loan_name && <span className="hidden md:inline truncate">🔗 {a.loan_name}</span>}
+                    {a.loan_name && <span className="hidden md:inline-flex items-center gap-1 min-w-0"><Link2 size={12} className="flex-shrink-0" aria-hidden /><span className="truncate">{a.loan_name}</span></span>}
                     {netCashflow !== 0 && (
                       <span className={`hidden md:inline font-medium ${netCashflow >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                         {netCashflow >= 0 ? '+' : ''}{fmtCompact(netCashflow)}/m
@@ -1185,7 +1191,7 @@ export default function Assets() {
                               <div className="space-y-1">
                                 {cashflow.breakdown.by_category.map((c: any) => (
                                   <div key={c.category} className="flex justify-between gap-2 text-xs">
-                                    <span className="text-muted truncate">{c.icon} {c.category}</span>
+                                    <span className="text-muted min-w-0 inline-flex items-center gap-1.5"><CategoryIcon category={c.category} /><span className="truncate">{c.category}</span></span>
                                     <span className="flex-shrink-0">
                                       {c.income > 0 && <span className="text-green-400">+{f(c.income)}</span>}
                                       {c.income > 0 && c.outcome > 0 && <span className="text-muted"> / </span>}
@@ -1205,7 +1211,7 @@ export default function Assets() {
                                 {cashflow.recurring.map((r: any) => (
                                   <div key={r.id} className="flex justify-between gap-2 text-xs">
                                     <span className="text-muted truncate inline-flex items-center gap-1">
-                                      <Link2 size={10} className="text-blue-400" /> {r.icon} {r.display_name}
+                                      <Link2 size={10} className="text-blue-400" /> {r.display_name}
                                     </span>
                                     <span className={r.period_net >= 0 ? 'text-green-400' : 'text-red-400'}>
                                       {r.period_net >= 0 ? '+' : ''}{f(r.period_net)}

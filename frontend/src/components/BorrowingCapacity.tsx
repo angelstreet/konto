@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CreditCard, ChevronDown } from 'lucide-react';
+import { HandCoins, ChevronDown } from 'lucide-react';
 import { API } from '../config';
 import { useAuthFetch } from '../useApi';
 
@@ -40,7 +40,7 @@ export default function BorrowingCapacity({ defaultOpen = false }: { defaultOpen
   return (
     <section className="bg-surface rounded-xl border border-border p-4 space-y-2.5">
       <h2 className="text-lg font-semibold flex items-center gap-2 cursor-pointer select-none" onClick={() => setBorrowOpen(!borrowOpen)}>
-        <CreditCard size={20} /> {t('borrowing_capacity')}
+        <HandCoins size={20} /> {t('borrowing_capacity')}
         <ChevronDown size={16} className={`text-muted transition-transform ${borrowOpen ? '' : '-rotate-90'}`} />
       </h2>
 

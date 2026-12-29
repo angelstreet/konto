@@ -2,7 +2,10 @@ import { API } from '../config';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { Plus, Trash2, Edit3, X, Check, TrendingUp, ChevronDown, ArrowLeft, FolderOpen, RefreshCw, Upload, FileText } from 'lucide-react';
+import {
+  Plus, Trash2, Pencil, X, Check, Banknote, ChevronDown, ArrowLeft, FolderOpen, RefreshCw, Upload, FileText,
+  type LucideIcon,
+} from 'lucide-react';
 import DriveFolderPickerModal from '../components/DriveFolderPickerModal';
 import EyeToggle from '../components/EyeToggle';
 import { useNavigate } from 'react-router-dom';
@@ -10,6 +13,9 @@ import { useApi, useAuthFetch } from '../useApi';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { usePreferences } from '../PreferencesContext';
 import { formatAmount } from '../lib/money';
+import CountryMark from '../components/CountryMark';
+import IconTile from '../components/IconTile';
+import { HOLDING_ICONS, PAGE_ICONS } from '../lib/icons';
 
 interface IncomeEntry {
   id: number;
@@ -32,11 +38,11 @@ function fmt(v: number, currency = 'EUR') {
 function fmtCHF(v: number) { return fmt(v, 'CHF'); }
 
 const BENCHMARK_COUNTRIES = [
-  { value: 'FR', label: 'France', flag: '🇫🇷', currency: 'EUR' },
-  { value: 'CH', label: 'Suisse', flag: '🇨🇭', currency: 'CHF' },
-  { value: 'US', label: 'USA', flag: '🇺🇸', currency: 'USD' },
-  { value: 'UK', label: 'UK', flag: '🇬🇧', currency: 'GBP' },
-  { value: 'DE', label: 'Allemagne', flag: '🇩🇪', currency: 'EUR' },
+  { value: 'FR', label: 'France', currency: 'EUR' },
+  { value: 'CH', label: 'Suisse', currency: 'CHF' },
+  { value: 'US', label: 'USA', currency: 'USD' },
+  { value: 'UK', label: 'UK', currency: 'GBP' },
+  { value: 'DE', label: 'Allemagne', currency: 'EUR' },
 ];
 
 // "Wealth app users" distribution — finance tracking app users skew higher (EUR equiv.)
@@ -155,7 +161,6 @@ export default function Income() {
       return {
         key: c.value,
         label: c.label,
-        flag: c.flag,
         top,
         gross,
         net,
@@ -164,14 +169,13 @@ export default function Income() {
         population,
         rankLabel: `~${compact(Math.max(1, Math.round(population * (top / 100))))} / ${compact(population)}`,
       };
-    }).filter(Boolean) as { key: string; label: string; flag: string; top: number; gross: number; net: number; currency: string; median: number; population: number; rankLabel: string }[];
+    }).filter(Boolean) as { key: string; label: string; top: number; gross: number; net: number; currency: string; median: number; population: number; rankLabel: string }[];
 
     rows.sort((a, b) => a.top - b.top);
 
     return {
       world: {
         label: 'World',
-        flag: '🌍',
         top: Math.max(1, 100 - worldPercentile),
         gross: worldGross,
         net: worldNet,
@@ -414,9 +418,9 @@ export default function Income() {
   }, [payslips]);
 
   const countries = [
-    { value: 'FR', label: '🇫🇷 France' },
-    { value: 'CH', label: '🇨🇭 Suisse' },
-    { value: 'OTHER', label: '🌍 Autre' },
+    { value: 'FR', label: 'France' },
+    { value: 'CH', label: 'Suisse' },
+    { value: 'OTHER', label: 'Autre' },
   ];
 
   return (
@@ -450,7 +454,7 @@ export default function Income() {
       <section className="bg-surface rounded-xl border border-border p-4 space-y-2.5">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold flex items-center gap-2 cursor-pointer select-none" onClick={() => setIncomeOpen(!incomeOpen)}>
-            <TrendingUp size={20} /> {t('income_tracking')}
+            <Banknote size={20} /> {t('income_tracking')}
             <ChevronDown size={16} className={`text-muted transition-transform ${incomeOpen ? '' : '-rotate-90'}`} />
           </h2>
           {incomeOpen && (
@@ -563,7 +567,7 @@ export default function Income() {
                               </div>
                               <div className="flex items-center gap-1 flex-shrink-0">
                                 <span className="text-sm font-mono text-green-400">{mask(fmtE(e.gross_annual))}</span>
-                                <button onClick={(ev) => { ev.stopPropagation(); startEdit(e); }} className="p-1.5 text-muted hover:text-white"><Edit3 size={12} /></button>
+                                <button onClick={(ev) => { ev.stopPropagation(); startEdit(e); }} className="p-1.5 text-muted hover:text-white"><Pencil size={12} /></button>
                                 <button onClick={(ev) => { ev.stopPropagation(); handleDeleteIncome(e.id); }} className="p-1.5 text-muted hover:text-red-400"><Trash2 size={12} /></button>
                               </div>
                             </div>
@@ -623,7 +627,7 @@ export default function Income() {
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
                                   <span className="text-sm font-mono text-green-400">{mask(fmtE(e.gross_annual))}</span>
-                                  <button onClick={(ev) => { ev.stopPropagation(); startEdit(e); }} className="p-1.5 text-muted hover:text-white"><Edit3 size={12} /></button>
+                                  <button onClick={(ev) => { ev.stopPropagation(); startEdit(e); }} className="p-1.5 text-muted hover:text-white"><Pencil size={12} /></button>
                                   <button onClick={(ev) => { ev.stopPropagation(); handleDeleteIncome(e.id); }} className="p-1.5 text-muted hover:text-red-400"><Trash2 size={12} /></button>
                                 </div>
                               </div>
@@ -679,7 +683,7 @@ export default function Income() {
                                   <td className="py-2 px-2 text-right font-mono font-medium text-green-400">{mask(fmtE(e.gross_annual))}</td>
                                   <td className="py-2 px-2 text-right font-mono text-emerald-300">{e.net_annual ? mask(fmtE(e.net_annual)) : '—'}</td>
                                   <td className="py-2 px-2 text-right">
-                                    <button onClick={() => startEdit(e)} className="p-1 text-muted hover:text-white"><Edit3 size={14} /></button>
+                                    <button onClick={() => startEdit(e)} className="p-1 text-muted hover:text-white"><Pencil size={14} /></button>
                                     <button onClick={() => handleDeleteIncome(e.id)} className="p-1 text-muted hover:text-red-400 ml-1"><Trash2 size={14} /></button>
                                   </td>
                                 </tr>
@@ -753,7 +757,7 @@ export default function Income() {
                                     <td className="py-2 px-2 text-right font-mono font-medium text-green-400">{mask(fmtE(e.gross_annual))}</td>
                                     <td className="py-2 px-2 text-right font-mono text-emerald-300">{e.net_annual ? mask(fmtE(e.net_annual)) : '—'}</td>
                                     <td className="py-2 px-2 text-right">
-                                      <button onClick={() => startEdit(e)} className="p-1 text-muted hover:text-white"><Edit3 size={14} /></button>
+                                      <button onClick={() => startEdit(e)} className="p-1 text-muted hover:text-white"><Pencil size={14} /></button>
                                       <button onClick={() => handleDeleteIncome(e.id)} className="p-1 text-muted hover:text-red-400 ml-1"><Trash2 size={14} /></button>
                                     </td>
                                   </tr>
@@ -811,7 +815,7 @@ export default function Income() {
                   <div className="col-span-2 text-right">Médiane</div>
                 </div>
                 <div className="grid grid-cols-12 gap-2 px-3 py-2 items-center text-sm">
-                  <div className="col-span-4 flex items-center gap-2 font-semibold"><span>🌍</span><span>World</span></div>
+                  <div className="col-span-4 flex items-center gap-2 font-semibold"><CountryMark code="WORLD" /><span>World</span></div>
                   <div className="col-span-3 font-semibold text-accent-300">{positionRows.world.top}%</div>
                   <div className="col-span-3 text-xs md:text-sm text-muted">{positionRows.world.rankLabel}</div>
                   <div className="col-span-2 text-xs md:text-sm text-right">
@@ -820,7 +824,7 @@ export default function Income() {
                 </div>
                 {positionRows.rows.map(r => (
                   <div key={r.key} className="grid grid-cols-12 gap-2 px-3 py-2 items-center text-sm">
-                    <div className="col-span-4 flex items-center gap-2 font-semibold"><span>{r.flag}</span><span>{r.label}</span></div>
+                    <div className="col-span-4 flex items-center gap-2 font-semibold"><CountryMark code={r.key} /><span>{r.label}</span></div>
                     <div className="col-span-3 font-semibold text-accent-300">{r.top}%</div>
                     <div className="col-span-3 text-xs md:text-sm text-muted">{r.rankLabel}</div>
                     <div className="col-span-2 text-xs md:text-sm text-right">
@@ -872,7 +876,7 @@ export default function Income() {
                 <>
                   {/* Toolbar */}
                   <div className="flex items-center gap-2 pt-3 text-xs text-muted">
-                    <FolderOpen size={13} className="text-accent-400/60" />
+                    <FolderOpen size={14} className="text-accent-400/60" />
                     <span className="truncate flex-1">{folderMapping.folder_path || folderMapping.folder_id}</span>
                     <button onClick={() => setShowFolderPicker(true)} className="text-accent-400/70 hover:text-accent-300">{t('change')}</button>
                     <button
@@ -935,13 +939,13 @@ export default function Income() {
                           </span>
                           <div className="flex items-center flex-shrink-0">
                             {payslip.status !== 'confirmed' && (
-                              <button onClick={() => handleConfirm(payslip)} className="p-0.5 text-green-400/70 hover:text-green-300"><Check size={13} /></button>
+                              <button onClick={() => handleConfirm(payslip)} className="p-0.5 text-green-400/70 hover:text-green-300"><Check size={14} /></button>
                             )}
                             <button
                               onClick={() => { setEditingPayslip(payslip.id); setEditForm({ gross: String(payslip.gross || ''), net: String(payslip.net || ''), employer: payslip.employer || '' }); }}
                               className="p-0.5 text-muted hover:text-white"
-                            ><Edit3 size={13} /></button>
-                            <button onClick={() => handleDeletePayslip(payslip.id)} className="p-0.5 text-muted hover:text-red-400"><Trash2 size={13} /></button>
+                            ><Pencil size={14} /></button>
+                            <button onClick={() => handleDeletePayslip(payslip.id)} className="p-0.5 text-muted hover:text-red-400"><Trash2 size={14} /></button>
                           </div>
                         </div>
                       );
@@ -955,7 +959,7 @@ export default function Income() {
                             onClick={() => { if (uploadRef.current) { setUploadingMonth(month); uploadRef.current.click(); } }}
                             className="flex items-center gap-1 text-[11px] text-muted/50 hover:text-accent-400 transition-colors"
                           >
-                            <Upload size={11} /> {t('add')}
+                            <Upload size={12} /> {t('add')}
                           </button>
                         </div>
                       );
@@ -1048,7 +1052,7 @@ function CategoryGroupedList({
   fmt: (v: number) => string;
   fmtDay: (d: string) => string;
   fmtMonthLabel: (ym: string) => string;
-  typeIcon: (t: string) => string;
+  typeIcon: (t: string) => LucideIcon;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
@@ -1094,8 +1098,8 @@ function CategoryGroupedList({
               className="w-full flex items-center justify-between px-4 py-3 bg-surface-2 hover:bg-surface-hover transition-colors"
             >
               <div className="flex items-center gap-2">
-                <ChevronDown size={15} className={`text-muted transition-transform ${isOpen ? '' : '-rotate-90'}`} />
-                <span className="text-base">{typeIcon(type)}</span>
+                <ChevronDown size={16} className={`text-muted transition-transform ${isOpen ? '' : '-rotate-90'}`} />
+                <IconTile icon={typeIcon(type)} small />
                 <span className="font-semibold text-sm">{label}</span>
                 <span className="text-xs text-muted bg-surface rounded-full px-2 py-0.5">{typeItems.length}</span>
               </div>
@@ -1144,7 +1148,7 @@ function PassiveIncomeSection({ year }: { year: number }) {
   // Amounts are stored in EUR; show them in the user's display currency.
   const { formatCurrencyRounded: fmt } = usePreferences();
 
-  const typeIcon = (type: string) => type === 'rental' ? '🏠' : type === 'dividend' ? '📈' : '💰';
+  const typeIcon = (type: string) => type === 'rental' ? HOLDING_ICONS.real_estate : type === 'dividend' ? HOLDING_ICONS.investment : PAGE_ICONS['/income'];
 
   const fmtMonthLabel = (ym: string) => {
     const [y, m] = ym.split('-').map(Number);

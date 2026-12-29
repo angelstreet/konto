@@ -96,7 +96,7 @@ export default function ExportPdfButton() {
           title="Ouvrir le dernier rapport"
           aria-label="Ouvrir le dernier rapport"
         >
-          <FileClock size={20} strokeWidth={1.6} className="sm:hidden" aria-hidden />
+          <FileClock size={20} className="sm:hidden" aria-hidden />
           <span className="hidden sm:inline">{new Date(lastReportDate).toLocaleDateString('fr-FR')}</span>
         </button>
       )}
@@ -108,7 +108,7 @@ export default function ExportPdfButton() {
         title="Exporter un rapport PDF"
         aria-label="Exporter un rapport PDF"
       >
-        <FileDown size={20} strokeWidth={1.6} />
+        <FileDown size={20} />
       </button>
     </>
   );

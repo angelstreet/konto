@@ -1,10 +1,10 @@
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { usePreferences } from '../PreferencesContext';
+import CategoryIcon from './CategoryIcon';
 
 interface Category {
   name: string;
-  icon: string;
   color: string;
   total: number;
   count: number;
@@ -24,7 +24,6 @@ export default function CategoryDonut({ categories, totalExpense }: Props) {
 
   const data = categories.map(c => ({
     name: c.name,
-    icon: c.icon,
     color: c.color,
     value: Math.abs(c.total),
     pct: c.pct,
@@ -58,7 +57,7 @@ export default function CategoryDonut({ categories, totalExpense }: Props) {
         <div className="flex-1 w-full space-y-2">
           {top5.map((cat, i) => (
             <div key={i} className="flex items-center gap-2 text-xs">
-              <span className="text-base leading-none">{cat.icon}</span>
+              <CategoryIcon category={cat.name} size={16} color={cat.color} />
               <span className="text-muted capitalize flex-1 truncate">{cat.name}</span>
               <div className="w-16 h-1.5 rounded-full bg-surface-hover overflow-hidden flex-shrink-0">
                 <div className="h-full rounded-full" style={{ width: `${cat.pct}%`, backgroundColor: cat.color }} />
