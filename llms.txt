@@ -8,6 +8,8 @@ Konto brings bank accounts, wallets, investments, budgets, cash flow, net worth,
 
 - Live app: https://konto.angelstreet.io/
 - Source: https://github.com/angelstreet/konto
+- Install locally: https://github.com/angelstreet/konto#quick-start
+- Guide for AI coding agents: https://github.com/angelstreet/konto/blob/main/AGENTS.md
 - Documentation: https://github.com/angelstreet/konto/tree/main/docs
 
 ## Features

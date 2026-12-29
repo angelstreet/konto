@@ -1,5 +1,10 @@
 import { createClient, Client } from '@libsql/client';
+import { mkdirSync } from 'node:fs';
 import { syncSystemRules } from './systemRules.js';
+
+// SQLite does not create missing folders, and backend/db is not in git: without
+// this a fresh clone cannot start.
+if (!process.env.TURSO_DATABASE_URL) mkdirSync('./db', { recursive: true });
 
 // Mutable reference — enables hot-swap on token rotation
 let _client: Client = createClient({

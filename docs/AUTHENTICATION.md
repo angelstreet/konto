@@ -1,5 +1,8 @@
 # Authentication Strategy - All Apps
 
+> **Konto today:** without `CLERK_SECRET_KEY` the API has no authentication. Without `VITE_CLERK_PUBLISHABLE_KEY` the login
+> screen accepts `user` / `user` (on `localhost` it is skipped). Set both or neither. The rest of this page is a plan shared by several apps, not a description of Konto.
+
 ## Overview
 
 All applications use a **hybrid authentication approach**:
@@ -142,6 +145,6 @@ Alternatively, each app can have its own Clerk app:
 2. `npm install`
 3. **Don't set** `CLERK_SECRET_KEY` in `.env`
 4. `npm run dev`
-5. Login with `user@user.com` / `user`
+5. Open http://localhost:3004/konto/ (username `user`, password `user` if asked)
 
 Done! 🎯

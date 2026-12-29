@@ -45,7 +45,7 @@ export default defineConfig({
     allowedHosts: true,
     proxy: {
       [`${basePath}api`]: {
-        target: 'http://localhost:5004',
+        target: process.env.VITE_API_TARGET || 'http://localhost:5004',
         rewrite: (path) => path.replace(new RegExp(`^${basePath.replace(/\/$/, '')}`), ''),
       },
     },

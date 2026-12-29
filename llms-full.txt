@@ -8,6 +8,8 @@ Bank connections use Powens open banking. Konto does not receive bank passwords 
 
 - Live app: https://konto.angelstreet.io/
 - Repository: https://github.com/angelstreet/konto
+- Install locally: https://github.com/angelstreet/konto#quick-start
+- Guide for AI coding agents: https://github.com/angelstreet/konto/blob/main/AGENTS.md
 - Documentation: https://github.com/angelstreet/konto/tree/main/docs
 - API documentation: https://github.com/angelstreet/konto/blob/main/docs/api.md
 - License: AGPL-3.0-only
