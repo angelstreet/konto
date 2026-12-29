@@ -437,6 +437,15 @@ function ensureDomMatrix() {
 
 export async function extractPdfText(buffer: Uint8Array): Promise<string> {
   ensureDomMatrix();
+  // The PDF engine loads its worker from a path computed at run time, which the
+  // serverless bundle cannot follow, so the file is missing there. Importing it
+  // by a fixed path puts it in the bundle; the engine uses it when preloaded.
+  // It must be the copy the PDF library itself runs on (the root one).
+  const g = globalThis as any;
+  if (!g.pdfjsWorker) {
+    // @ts-ignore the worker build ships no types
+    g.pdfjsWorker = await import('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs');
+  }
   const { PDFParse } = await import('pdf-parse');
   const parser = new PDFParse(new Uint8Array(buffer));
   const result = await parser.getText();
