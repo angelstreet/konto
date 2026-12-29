@@ -11,7 +11,7 @@ export default function Privacy() {
       </button>
 
       <h1 className="text-2xl font-bold mb-6">Politique de Confidentialité</h1>
-      <p className="text-muted text-sm mb-6">Dernière mise à jour : Février 2026</p>
+      <p className="text-muted text-sm mb-6">Dernière mise à jour : Décembre 2026</p>
 
       <div className="space-y-6 text-sm text-[#ccc] leading-relaxed">
         <section>

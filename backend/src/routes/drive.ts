@@ -308,6 +308,33 @@ router.get('/api/drive-callback', async (c) => {
       });
     }
 
+    // One sign-in renews every other expired connection of this user that the
+    // same Google account can serve: one with no folder chosen yet, or one
+    // whose folder this account can open. Otherwise the warning would stay up
+    // after a successful reconnect and ask for the same sign-in again.
+    if (refresh_token) {
+      const others = await db.execute({
+        sql: `SELECT id, folder_id FROM drive_connections WHERE user_id = ? AND status = 'expired' AND company_id IS NOT ?`,
+        args: [userId, companyId],
+      });
+      for (const row of others.rows as any[]) {
+        let reachable = !row.folder_id;
+        if (row.folder_id) {
+          const probe = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(String(row.folder_id))}?fields=id&supportsAllDrives=true`,
+            { headers: { Authorization: `Bearer ${access_token}` } },
+          ).catch(() => null);
+          reachable = !!probe && probe.ok;
+        }
+        if (!reachable) continue;
+        await db.execute({
+          sql: `UPDATE drive_connections SET access_token = ?, refresh_token = ?, token_expiry = ?, status = 'active'
+                WHERE id = ? AND user_id = ? AND status = 'expired'`,
+          args: [encrypt(access_token), encrypt(refresh_token), expiry, row.id, userId],
+        });
+      }
+    }
+
     return c.html(`<html><head><meta http-equiv="refresh" content="2;url=${returnTo}"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
       <h1 style="color:#10b981;">✅ Drive connecté !</h1>
       <p>Redirection en cours...</p>

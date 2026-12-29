@@ -23,6 +23,7 @@
     { "source": "/konto/sw.js", "destination": "/sw.js" },
     { "source": "/konto/registerSW.js", "destination": "/registerSW.js" },
     { "source": "/konto/workbox-:path*", "destination": "/workbox-:path*" },
+    { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
