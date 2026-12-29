@@ -19,12 +19,15 @@
   </head>
   <body class="bg-background text-white antialiased">
     <div id="root">
-      <main style="max-width:640px;margin:0 auto;padding:48px 20px;font-family:system-ui,sans-serif;line-height:1.6">
+      <style>@keyframes konto-intro{to{opacity:1}}</style>
+      <!-- Shown only if the app has not started after a moment, and to readers without scripts. -->
+      <main style="max-width:640px;margin:0 auto;padding:48px 20px;font-family:system-ui,sans-serif;line-height:1.6;opacity:0;animation:konto-intro 0s 1.5s forwards">
         <h1 style="font-size:28px;margin:0 0 8px">Konto</h1>
         <p>Konto is a personal and small-business finance dashboard. It brings your bank accounts, investments, crypto, loans and assets together to show your net worth, and helps with company accounting and French tax paperwork.</p>
         <p>You can connect your Google Drive so Konto reads the invoices, receipts and annual accounts you keep there, matches them with your bank transactions and files the documents you add. Google Drive data is used only for these features.</p>
         <p><a href="%BASE_URL%privacy.html" style="color:#e0b830">Privacy Policy</a> · <a href="mailto:support@angelstreet.io" style="color:#e0b830">Contact</a></p>
       </main>
+      <noscript><style>#root main{opacity:1!important;animation:none!important}</style></noscript>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
