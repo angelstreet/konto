@@ -76,6 +76,10 @@ export type PowensConnectionInfo = PowensBankMeta & {
    *  - 'credentials' the webview collects credentials; worst case.
    */
   authMechanism: string | null;
+  /** The bank's own message explaining the error state, when it sends one. */
+  errorMessage: string | null;
+  /** Per-source health. Powens reports any source's error as the connection's. */
+  sources: PowensSourceInfo[];
 };
 
 type PowensSource = { name?: string; state?: string | null; disabled?: string | null; last_update?: string | null };
@@ -120,6 +124,57 @@ export function powensReconnectParams(conn: any): string {
   return names ? `&reset_credentials=true&connection_sources=${encodeURIComponent(names)}` : '';
 }
 
+export type PowensSourceInfo = {
+  id: string | null;
+  name: string | null;
+  state: string | null;
+  last_update: string | null;
+  access_expire: string | null;
+};
+
+/** The health fields of a Powens connection object. */
+export function parsePowensConnectionHealth(conn: any): Pick<PowensConnectionInfo, 'errorMessage' | 'sources'> {
+  const text = (v: any) => (v == null ? null : String(v).trim() || null);
+  return {
+    errorMessage: text(conn?.error_message),
+    sources: (Array.isArray(conn?.sources) ? conn.sources : [])
+      .filter((s: any) => s && !s.disabled)
+      .map((s: any) => ({
+        id: text(s.id), name: text(s.name), state: text(s.state),
+        last_update: text(s.last_update), access_expire: text(s.access_expire),
+      })),
+  };
+}
+
+/**
+ * Health of one account. A connection can be blocked for loans and securities
+ * while its current accounts still update, so the account's own source decides
+ * when it is known. A healthy source is only believed when another source
+ * explains the block: a connection-level error with no failing source (a wrong
+ * password, say) stops every account.
+ */
+export function powensAccountHealth(
+  conn: { provider_state?: string | null; provider_sources?: string | null } | undefined,
+  sourceId: string | null | undefined,
+  storedFlag = false,
+): { state: string | null; blocked: boolean; dataAsOf: string | null } {
+  let sources: PowensSourceInfo[] = [];
+  try { sources = JSON.parse(conn?.provider_sources || '[]') || []; } catch { /* unreadable: use the connection */ }
+  const needsAction = (s: string | null | undefined) => POWENS_ACTION_STATES.has((s || '').toLowerCase());
+  const source = sourceId ? sources.find(s => s.id === String(sourceId)) : undefined;
+  const connState = conn?.provider_state ?? null;
+  const sourceDecides = !!source
+    && (needsAction(source.state) || !needsAction(connState) || sources.some(s => needsAction(s.state)));
+  const state = sourceDecides ? source!.state : connState;
+  const blocked = needsAction(state) || (!source && storedFlag);
+  return { state, blocked, dataAsOf: source?.last_update ?? null };
+}
+
+/** Same, from a connection just fetched from Powens rather than a stored row. */
+export function powensFreshAccountHealth(info: PowensConnectionInfo, sourceId: string | null | undefined) {
+  return powensAccountHealth({ provider_state: info.state, provider_sources: JSON.stringify(info.sources) }, sourceId);
+}
+
 /**
  * Institution per connection id, from `GET /users/me/connections?expand=connector`.
  *
@@ -152,6 +207,7 @@ export async function fetchPowensConnectorMap(token: string): Promise<Map<string
         expire: conn.expire ? String(conn.expire) : null,
         state: powensConnectionState(conn),
         authMechanism: rawMech == null ? null : String(rawMech).trim() || null,
+        ...parsePowensConnectionHealth(conn),
       });
     }
   } catch {
@@ -288,6 +344,13 @@ export async function persistPowensAccountConnections(userId: number, accounts: 
               WHERE user_id = ? AND provider = 'powens' AND provider_account_id = ?`,
         args: [String(acc.id_connection), userId, String(acc.id)],
       });
+      if (acc.id_source != null) {
+        await db.execute({
+          sql: `UPDATE bank_accounts SET provider_source_id = ?
+                WHERE user_id = ? AND provider = 'powens' AND provider_account_id = ?`,
+          args: [String(acc.id_source), userId, String(acc.id)],
+        });
+      }
     } catch {
       // column missing on an unmigrated database
     }
@@ -312,6 +375,12 @@ export async function persistPowensConnectionInfo(
                   provider_name = COALESCE(?, provider_name)
               WHERE user_id = ? AND powens_connection_id = ?`,
         args: [info.expire, info.state, info.authMechanism, info.bankName, userId, connectionId],
+      });
+      // Separate statement: on an unmigrated database it must not undo the one above.
+      await db.execute({
+        sql: `UPDATE bank_connections SET provider_error_message = ?, provider_sources = ?
+              WHERE user_id = ? AND powens_connection_id = ?`,
+        args: [info.errorMessage, JSON.stringify(info.sources), userId, connectionId],
       });
     } catch {
       // column may be missing on a database that has not migrated yet

@@ -14,6 +14,7 @@ import {
   classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
   decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
   refreshPowensToken, calcInvestmentDiff, calcInvDiff,
+  fetchPowensConnectorMap, persistPowensConnectionInfo, persistPowensAccountConnections,
 } from './shared.js';
 
 // Route modules
@@ -438,6 +439,10 @@ async function backgroundSyncAll() {
           const accountsRes = await fetch(`${POWENS_API}/users/me/accounts`, { headers: { 'Authorization': `Bearer ${token}` } });
           if (!accountsRes.ok) continue;
           const accountsData = await accountsRes.json() as any;
+
+          // The account flags are derived from these, so they must not lag behind.
+          await persistPowensConnectionInfo(userId, await fetchPowensConnectorMap(token));
+          await persistPowensAccountConnections(userId, accountsData.accounts || []);
 
           // Check connection SCA state
           let isSCA = false;

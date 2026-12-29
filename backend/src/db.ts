@@ -503,6 +503,24 @@ export async function migrateDatabase() {
   } catch {
     await db.execute("ALTER TABLE bank_connections ADD COLUMN provider_auth_mechanism TEXT");
   }
+  // The bank's own explanation of a blocked connection, and the state of each
+  // source behind it (JSON): one blocked source flags the whole connection.
+  try {
+    await db.execute("SELECT provider_error_message FROM bank_connections LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE bank_connections ADD COLUMN provider_error_message TEXT");
+  }
+  try {
+    await db.execute("SELECT provider_sources FROM bank_connections LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE bank_connections ADD COLUMN provider_sources TEXT");
+  }
+  // Which of those sources feeds the account, so only blocked accounts are flagged.
+  try {
+    await db.execute("SELECT provider_source_id FROM bank_accounts LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE bank_accounts ADD COLUMN provider_source_id TEXT");
+  }
 
   // Add powens_refresh_token to bank_connections for automatic token refresh
   try {
