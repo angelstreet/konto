@@ -39,6 +39,11 @@
 - Opening the webview **on the phone** lets a PSD2 redirect connector hand off
   app-to-app, so the approval happens in the bank's own app rather than by typing
   bank credentials into the webview.
+- A connection can have two sources: `openapi` (current accounts) and
+  `directaccess` (loans, securities, life insurance). The webview crashes with
+  "Oups, une erreur est survenue" when a source is in `bug` or `actionNeeded`.
+  For those, the reconnect link adds `reset_credentials=true` and
+  `connection_sources=<failing sources>`, which opens the bank login form.
 - When consent lapses, Powens reports `SCARequired`. The app marks
   `bank_accounts.sca_required = 1` and keeps serving cached data; the UI shows a
   re-auth badge, and `/api/bank/accounts` returns `connection_expired` when the

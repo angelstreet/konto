@@ -78,6 +78,41 @@ export type PowensConnectionInfo = PowensBankMeta & {
   authMechanism: string | null;
 };
 
+type PowensSource = { name?: string; state?: string | null; disabled?: string | null; last_update?: string | null };
+
+/** Source states the Powens reconnect webview cannot resume: it throws on them
+ *  and shows "Oups, une erreur est survenue". */
+const WEBVIEW_DEAD_END_STATES = new Set(['bug', 'actionNeeded']);
+
+function failingSources(conn: any): PowensSource[] {
+  return ((conn?.sources || []) as PowensSource[]).filter(s => s?.state && !s.disabled);
+}
+
+/**
+ * State of a connection, including a source Powens leaves out of `conn.state`.
+ * A bank can have two sources: `openapi` (current accounts) and `directaccess`
+ * (loans, securities, life insurance). When the second one is in `bug`, Powens
+ * reports the connection as healthy while those accounts stay frozen. A source
+ * that never delivered anything has no account to freeze, so it is ignored.
+ */
+export function powensConnectionState(conn: any): string | null {
+  if (conn?.state) return String(conn.state);
+  const stuck = failingSources(conn).find(s => s.last_update);
+  return stuck ? String(stuck.state) : null;
+}
+
+/**
+ * Extra parameters for the reconnect webview URL. When a source is in a state
+ * the webview cannot resume, ask it to open the bank login form for the failing
+ * sources instead. Empty when a plain reconnect works.
+ */
+export function powensReconnectParams(conn: any): string {
+  const failing = failingSources(conn);
+  if (!failing.some(s => WEBVIEW_DEAD_END_STATES.has(String(s.state)))) return '';
+  const names = failing.map(s => s.name).filter(Boolean).join(',');
+  return names ? `&reset_credentials=true&connection_sources=${encodeURIComponent(names)}` : '';
+}
+
 /**
  * Institution per connection id, from `GET /users/me/connections?expand=connector`.
  *
@@ -93,7 +128,7 @@ export type PowensConnectionInfo = PowensBankMeta & {
 export async function fetchPowensConnectorMap(token: string): Promise<Map<string, PowensConnectionInfo>> {
   const map = new Map<string, PowensConnectionInfo>();
   try {
-    const res = await fetch(`${POWENS_API}/users/me/connections?expand=connector`, {
+    const res = await fetch(`${POWENS_API}/users/me/connections?expand=connector,sources`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return map;
@@ -108,7 +143,7 @@ export async function fetchPowensConnectorMap(token: string): Promise<Map<string
         bankId: rawId == null ? null : String(rawId).trim() || null,
         bankName: rawName == null ? null : String(rawName).trim() || null,
         expire: conn.expire ? String(conn.expire) : null,
-        state: conn.state ? String(conn.state) : null,
+        state: powensConnectionState(conn),
         authMechanism: rawMech == null ? null : String(rawMech).trim() || null,
       });
     }

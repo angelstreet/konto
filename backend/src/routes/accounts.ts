@@ -5,7 +5,7 @@ import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI, POWENS_CONNECTOR_CAPABILITIES,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
-         fetchPowensConnectorMap, persistPowensConnectionInfo, persistPowensAccountConnections,
+         fetchPowensConnectorMap, powensReconnectParams, persistPowensConnectionInfo, persistPowensAccountConnections,
          loadExcludedProviderAccounts, isProviderAccountExcluded, ensurePowensConnectionRows,
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
@@ -52,7 +52,7 @@ async function findBankAccountByProviderId(userId: number, companyId: number | n
 
 /** Powens connection states that mean the user has to act before data flows again. */
 const POWENS_ACTION_STATES = new Set([
-  'scarequired', 'webauthrequired', 'wrongpass', 'actionneeded', 'validating', 'decoupled',
+  'scarequired', 'webauthrequired', 'wrongpass', 'actionneeded', 'validating', 'decoupled', 'bug',
 ]);
 
 const router = new Hono();
@@ -111,6 +111,19 @@ async function buildReconnectUrl(
   return buildReconnectUrlForConnection(userId, String(providerConnectionId), lang);
 }
 
+/** Best effort: without the source states, the plain reconnect link is used. */
+async function fetchPowensReconnectParams(token: string, connectionId: string): Promise<string> {
+  try {
+    const res = await fetch(`${POWENS_API}/users/me/connections/${connectionId}?expand=sources`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    return res.ok ? powensReconnectParams(await res.json()) : '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Mints the reconnect webview URL for a connection directly. Needed because a
  * connection can hold zero stored accounts — it has never synced, or its
@@ -149,7 +162,8 @@ async function buildReconnectUrlForConnection(
       if (!codeRes.ok) continue;
       const codeData = await codeRes.json() as any;
       if (!codeData?.code) continue;
-      return { url: `${base}&code=${codeData.code}`, connection_id: conn.powens_connection_id };
+      const params = await fetchPowensReconnectParams(token, conn.powens_connection_id);
+      return { url: `${base}${params}&code=${codeData.code}`, connection_id: conn.powens_connection_id };
     } catch {
       // try the refreshed token
     }
