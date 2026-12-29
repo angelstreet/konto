@@ -5,7 +5,7 @@ import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI, POWENS_CONNECTOR_CAPABILITIES,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
-         fetchPowensConnectorMap, powensReconnectParams, POWENS_ACTION_STATES, persistPowensConnectionInfo, persistPowensAccountConnections,
+         fetchPowensConnectorMap, powensReconnectParams, powensAccountHealth, powensFreshAccountHealth, POWENS_ACTION_STATES, persistPowensConnectionInfo, persistPowensAccountConnections,
          loadExcludedProviderAccounts, isProviderAccountExcluded, ensurePowensConnectionRows,
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
@@ -400,6 +400,7 @@ router.get('/api/bank-callback', async (c) => {
     // sync, because that flag is derived from bank_connections.provider_state
     // and nothing here used to refresh it. Returning from the bank is exactly
     // when it changes, so ask Powens for the new state now.
+    let blockedAtBank = false;
     try {
       const connRow = await db.execute({
         sql: `SELECT * FROM bank_connections
@@ -414,11 +415,22 @@ router.get('/api/bank-callback', async (c) => {
           const map = await fetchPowensConnectorMap(token);
           if (map.size === 0) continue;
           await persistPowensConnectionInfo(userId, map);
+          const info = map.get(String(connectionId));
+          blockedAtBank = [info?.state, ...(info?.sources ?? []).filter(s => s.last_update).map(s => s.state)]
+            .some(s => s?.toLowerCase() === 'actionneeded');
           break;
         }
       }
     } catch (e) {
       console.error('[bank-callback] could not refresh connection state:', e);
+    }
+
+    if (blockedAtBank) {
+      return c.html(connectionPage({
+        service: 'bank', status: 'error', title: 'Votre banque attend une action sur son site',
+        detail: 'Connectez-vous au site ou à l’application de votre banque, acceptez ce qui est en attente, puis reconnectez-la depuis la page Comptes. Si vous venez de le faire, la mise à jour peut prendre quelques minutes.',
+        notifyAccounts: true,
+      }));
     }
 
     return c.html(connectionPage({
@@ -604,7 +616,7 @@ router.get('/api/bank/connections', async (c) => {
   const result = await db.execute({
     sql: `SELECT bc.id, bc.powens_connection_id, bc.provider_name, bc.status,
                  bc.created_at, bc.consent_expires_at, bc.provider_state,
-                 bc.provider_auth_mechanism,
+                 bc.provider_auth_mechanism, bc.provider_error_message, bc.provider_sources,
                  (SELECT ba.id FROM bank_accounts ba
                    WHERE ba.user_id = bc.user_id
                      AND ba.provider = 'powens'
@@ -1039,7 +1051,7 @@ router.get('/api/bank/accounts', async (c) => {
   // happily on cached data while its connection already needs the user to
   // re-authenticate, so "last_sync was recent" is not evidence of health.
   const connRes = await db.execute({
-    sql: `SELECT powens_connection_id, provider_state, status, consent_expires_at
+    sql: `SELECT powens_connection_id, provider_state, provider_error_message, provider_sources, status, consent_expires_at
           FROM bank_connections WHERE user_id = ?`,
     args: [userId],
   });
@@ -1053,16 +1065,19 @@ router.get('/api/bank/accounts', async (c) => {
       ? connState.get(String(row.provider_connection_id))
       : undefined;
     const expired = row.provider === 'powens' && !hasActivePowens ? 1 : 0;
-    const state = (conn?.provider_state || '').toLowerCase();
-    const needsAuth = row.provider === 'powens' && (
-      !!row.sca_required || !!expired || POWENS_ACTION_STATES.has(state)
-    );
+    const health = powensAccountHealth(conn, row.provider_source_id, !!row.sca_required);
+    const needsAuth = row.provider === 'powens' && (!!expired || health.blocked);
     return {
       ...row,
       connection_expired: expired,
       // What the UI needs to flag a row without anyone pressing sync first.
       auth_required: needsAuth ? 1 : 0,
-      connection_state: conn?.provider_state ?? null,
+      sca_required: needsAuth ? row.sca_required : 0,
+      connection_state: health.state,
+      // When the bank last really delivered this account; last_sync only says
+      // when Konto last asked.
+      data_as_of: health.dataAsOf,
+      connection_message: conn?.provider_error_message ?? null,
       consent_expires_at: conn?.consent_expires_at ?? null,
     };
   });
@@ -1181,6 +1196,7 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
   // Find which connection owns this account
   let connectionToken: string | null = null;
   let matchedConn: any = null;
+  let sourceId: string | null = account.provider_source_id ?? null;
   let debugInfo: any[] = [];
   for (const conn of connections) {
     let token = conn.powens_token;
@@ -1224,7 +1240,10 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
       debugInfo.push({ conn_id: conn.id, account_count: powensAccounts.length, account_ids: powensAccounts.slice(0, 3).map((a: any) => a.id) });
 
       // Check if this connection has our account
-      if (powensAccounts.some((a: any) => String(a.id) === account.provider_account_id)) {
+      const own = powensAccounts.find((a: any) => String(a.id) === account.provider_account_id);
+      if (own) {
+        await persistPowensAccountConnections(userId, [own]);
+        if (own.id_source != null) sourceId = String(own.id_source);
         connectionToken = token;
         matchedConn = conn;
         break;
@@ -1247,8 +1266,14 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
 
   // Check Powens connection state — track SCA but don't block sync
   let connectionNeedsSCA = false;
+  let connectionHealthy = false;
   if (matchedConn?.powens_connection_id) {
-    try {
+    const connId = String(matchedConn.powens_connection_id);
+    let connMap = await fetchPowensConnectorMap(connectionToken);
+    let info = connMap.get(connId);
+    // A connection blocked for its loans still updates its current accounts, so
+    // the connection's own error only matters when it stops this account.
+    if (!info || !sourceId || powensFreshAccountHealth(info, sourceId).blocked) try {
       const connStateRes = await fetch(`${POWENS_API}/users/me/connections/${matchedConn.powens_connection_id}`, {
         headers: { 'Authorization': `Bearer ${connectionToken}` },
       });
@@ -1307,7 +1332,14 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
     }
     // The badge reads the stored state, so refresh it here too: otherwise it
     // comes back after a sync that found the connection repaired.
-    await persistPowensConnectionInfo(account.user_id, await fetchPowensConnectorMap(connectionToken));
+    if (!info || powensFreshAccountHealth(info, sourceId).blocked) {
+      // The check above may have refreshed the token: ask again.
+      connMap = await fetchPowensConnectorMap(connectionToken);
+      info = connMap.get(connId);
+      if (info && powensFreshAccountHealth(info, sourceId).blocked) connectionNeedsSCA = true;
+    }
+    await persistPowensConnectionInfo(account.user_id, connMap);
+    connectionHealthy = !!info && !POWENS_ACTION_STATES.has((info.state || '').toLowerCase());
   }
 
   try {
@@ -1429,12 +1461,13 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
       args: [new Date().toISOString(), connectionNeedsSCA ? 1 : 0, account.id]
     });
 
-    // When reconnect succeeds (no SCA), clear the flag on all sibling accounts sharing the same connection
-    if (!connectionNeedsSCA && matchedConn?.powens_connection_id) {
+    // Clear the flag on the other accounts of this connection, only when all of it is healthy
+    if (!connectionNeedsSCA && connectionHealthy) {
       await db.execute({
         sql: `UPDATE bank_accounts SET sca_required = 0
-              WHERE user_id = ? AND provider = 'powens' AND sca_required = 1 AND id != ?`,
-        args: [account.user_id, account.id],
+              WHERE user_id = ? AND provider = 'powens' AND provider_connection_id = ?
+                AND sca_required = 1 AND id != ?`,
+        args: [account.user_id, String(matchedConn.powens_connection_id), account.id],
       });
     }
 

@@ -40,9 +40,25 @@ interface BankAccount {
   auth_required?: number;
   /** The connection's state as Powens reports it, e.g. 'webauthRequired'. */
   connection_state?: string | null;
+  /** The bank's own explanation of that state, when it sends one. */
+  connection_message?: string | null;
+  /** When the bank last delivered this account, as Powens gives it (no time zone). */
+  data_as_of?: string | null;
   provider_connection_id?: string | null;
   balance_native: number | null;
 }
+
+/** The bank waits for something on its own site (new terms, a message to read). */
+const needsBankSite = (acc: { connection_state?: string | null }) =>
+  acc.connection_state?.toLowerCase() === 'actionneeded';
+
+const BANK_SITES: [RegExp, string][] = [
+  [/cr[ée]dit agricole/i, 'https://www.credit-agricole.fr'],
+  [/\bcic\b/i, 'https://www.cic.fr'],
+];
+const bankActionId = (acc: { id: number; provider_connection_id?: string | null }) =>
+  `bank-action-${acc.provider_connection_id ?? acc.id}`;
+const bankSiteUrl = (bank: string | null) => BANK_SITES.find(([name]) => bank && name.test(bank))?.[1] ?? null;
 
 function getRelativeTime(isoDate: string | null, t: (key: string, opts?: Record<string, unknown>) => string): { text: string; isStale: boolean } {
   if (!isoDate) return { text: t('sync_never'), isStale: true };
@@ -1218,21 +1234,61 @@ export default function Accounts() {
       {!loading && (() => {
         const needing = (accounts || []).filter(a => a.auth_required && !a.connection_expired);
         if (needing.length === 0) return null;
-        const connections = new Set(needing.map(a => a.provider_connection_id ?? a.id));
+        // One entry per connection. Approving again does not clear a connection
+        // the bank blocks on its own site, so those get their own steps.
+        // Those go last in the map, so they win when a connection has both.
+        const ordered = [...needing.filter(a => !needsBankSite(a)), ...needing.filter(needsBankSite)];
+        const byConnection = new Map(ordered.map(a => [String(a.provider_connection_id ?? a.id), a]));
+        const blocked = [...byConnection.values()].filter(needsBankSite);
+        const toApprove = [...byConnection.values()].filter(a => !needsBankSite(a));
         return (
-          <div className="mb-3 flex items-center gap-3 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20">
-            <AlertTriangle size={18} className="text-orange-400 flex-shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-orange-400 font-medium">{t('auth_required_title')}</p>
-              <p className="text-xs text-orange-400/70">{t('auth_required_desc', { count: connections.size })}</p>
-            </div>
-            <button
-              onClick={() => reconnectAccount(needing[0].id)}
-              className="flex-shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg bg-orange-500/20 text-orange-400 hover:bg-orange-500/30 transition-colors"
-            >
-              {t('reconnect')}
-            </button>
-          </div>
+          <>
+            {blocked.map(acc => {
+              const bank = acc.bank_name || t('bank_action_default_bank');
+              const site = bankSiteUrl(acc.bank_name);
+              return (
+                <div key={acc.id} id={bankActionId(acc)} data-testid="bank-action-banner" className="mb-3 flex items-start gap-3 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20">
+                  <AlertTriangle size={18} className="text-orange-400 flex-shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-orange-400 font-medium">{t('bank_action_title', { bank })}</p>
+                    {acc.connection_message && (
+                      <p className="text-xs text-orange-400 mt-1 break-words">{t('bank_action_message', { message: acc.connection_message })}</p>
+                    )}
+                    <ol className="mt-1 list-decimal list-inside text-xs text-orange-400/80 space-y-0.5">
+                      <li>{t('bank_action_step_login', { bank })}</li>
+                      <li>{t('bank_action_step_accept')}</li>
+                      <li>{t('bank_action_step_return')}</li>
+                    </ol>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {site && (
+                        <a href={site} target="_blank" rel="noopener noreferrer" className="text-xs font-medium px-3 py-1.5 rounded-lg bg-orange-500/20 text-orange-400 hover:bg-orange-500/30 transition-colors">
+                          {t('bank_action_open', { bank })}
+                        </a>
+                      )}
+                      <button onClick={() => reconnectAccount(acc.id)} className="text-xs font-medium px-3 py-1.5 rounded-lg border border-orange-500/30 text-orange-400 hover:bg-orange-500/10 transition-colors">
+                        {t('bank_action_done')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {toApprove.length > 0 && (
+              <div className="mb-3 flex items-center gap-3 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20">
+                <AlertTriangle size={18} className="text-orange-400 flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-orange-400 font-medium">{t('auth_required_title')}</p>
+                  <p className="text-xs text-orange-400/70">{t('auth_required_desc', { count: toApprove.length })}</p>
+                </div>
+                <button
+                  onClick={() => reconnectAccount(toApprove[0].id)}
+                  className="flex-shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg bg-orange-500/20 text-orange-400 hover:bg-orange-500/30 transition-colors"
+                >
+                  {t('reconnect')}
+                </button>
+              </div>
+            )}
+          </>
         );
       })()}
 
@@ -1546,13 +1602,24 @@ export default function Accounts() {
                         {t('sync_expired')}
                       </button>
                     ) : (acc.sca_required || acc.auth_required) ? (
+                      <>
                       <button
-                        onClick={() => reconnectAccount(acc.id)}
+                        onClick={() => {
+                          const steps = needsBankSite(acc) ? document.getElementById(bankActionId(acc)) : null;
+                          if (steps) steps.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                          else reconnectAccount(acc.id);
+                        }}
                         className="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-500/20 text-orange-400 hover:bg-orange-500/30 transition-colors flex items-center gap-1"
                       >
                         <AlertTriangle size={10} />
-                        {t('sca_required')}
+                        {t(needsBankSite(acc) ? 'bank_action_badge' : 'sca_required')}
                       </button>
+                      {acc.data_as_of && (
+                        <span className="text-[10px] text-muted whitespace-nowrap">
+                          {t('bank_data_as_of', { date: new Date(acc.data_as_of.replace(' ', 'T')).toLocaleDateString(lang) })}
+                        </span>
+                      )}
+                      </>
                     ) : acc.provider !== 'manual' ? (
                       <>
                         <span className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${isStale ? 'bg-red-500' : 'bg-green-500'}`} />
