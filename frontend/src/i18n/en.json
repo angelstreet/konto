@@ -610,6 +610,10 @@
   "no_linked_transactions": "No linked transactions for this period",
   "asset_cashflow_loading": "Loading actual cashflow...",
   "asset_cashflow_error": "Could not load actual cashflow",
+  "booking_match_rate": "bookings matched",
+  "match_bookings": "Match bookings",
+  "booking_match_error": "Booking matching failed",
+  "matched_revenue_used": "matched rental revenue",
   "asset_summary_title": "Global real estate: income vs loans & spending",
   "asset_summary_title_all": "Global assets: income vs loans & spending",
   "asset_summary_real_estate": "Real estate",
@@ -724,5 +728,7 @@
   "ld_borrowed_on_prefix": "of ",
   "ld_borrowed_on_suffix": " borrowed",
   "ld_meta_rent_prefix": "rent ",
-  "ld_meta_rent_suffix": "/month"
+  "ld_meta_rent_suffix": "/month",
+  "booking_match_refreshing": "Matching bookings…",
+  "booking_match_background_error": "Automatic booking matching failed"
 }

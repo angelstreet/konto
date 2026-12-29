@@ -1022,6 +1022,94 @@ export async function migrateDatabase() {
       ON category_rules(asset_id)
   `);
 
+  // --- Smoobu booking ↔ bank payout matching ---
+  // booking_transaction_links stores per-booking allocations (several bookings
+  // can share one credit, one booking can be split over two credits).
+  // smoobu_bookings caches the eligible bookings of each run so the asset
+  // card can show "x/y réservations rapprochées" per period.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS booking_transaction_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+      smoobu_booking_id TEXT NOT NULL,
+      channel TEXT NOT NULL,
+      allocated_amount REAL NOT NULL,
+      method TEXT NOT NULL DEFAULT 'single',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`CREATE INDEX IF NOT EXISTS idx_booking_links_user ON booking_transaction_links(user_id)`);
+  await db.execute(`CREATE INDEX IF NOT EXISTS idx_booking_links_asset ON booking_transaction_links(asset_id)`);
+  await db.execute(`CREATE INDEX IF NOT EXISTS idx_booking_links_tx ON booking_transaction_links(transaction_id)`);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_links_unique
+      ON booking_transaction_links(user_id, transaction_id, smoobu_booking_id)
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS smoobu_bookings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      smoobu_booking_id TEXT NOT NULL,
+      apartment_id TEXT,
+      channel TEXT,
+      booking_type TEXT,
+      arrival TEXT,
+      departure TEXT,
+      expected_payout REAL NOT NULL DEFAULT 0,
+      matched INTEGER NOT NULL DEFAULT 0,
+      fetched_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_smoobu_bookings_unique
+      ON smoobu_bookings(user_id, smoobu_booking_id)
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_smoobu_bookings_asset_dep
+      ON smoobu_bookings(asset_id, departure)
+  `);
+  // Manual asset links/unlinks on transactions. A row with asset_id NULL is an
+  // explicit unlink; the matcher must never create a link or set asset_id for
+  // overridden transactions, and manual links survive re-runs.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS transaction_asset_overrides (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+      asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await db.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_asset_overrides_unique
+      ON transaction_asset_overrides(user_id, transaction_id)
+  `);
+  // Last matching attempt/result per user, used for the 24h staleness check
+  // and to surface background failures in the UI.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS booking_match_status (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      last_run_at TEXT,
+      last_attempt_at TEXT,
+      last_status TEXT,
+      last_error TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  // Cross-process per-user lock so concurrent matching runs serialize instead
+  // of racing on the booking links unique constraint.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS booking_match_locks (
+      user_id INTEGER PRIMARY KEY,
+      token TEXT NOT NULL,
+      locked_until TEXT NOT NULL
+    )
+  `);
+
   // Converge system category rules for every user to the current in-code
   // SYSTEM_RULES (insert missing, update changed, delete obsolete) so existing
   // users pick up rule changes automatically on deploy.

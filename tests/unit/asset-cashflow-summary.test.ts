@@ -269,6 +269,54 @@ describe('buildAssetCashflowSummary', () => {
   });
 });
 
+describe('buildAssetCashflowSummary with booking allocations', () => {
+  const allocAssets: SummaryAsset[] = [
+    { id: 1, type: 'real_estate', name: 'A', usage: 'personal' },
+    { id: 2, type: 'real_estate', name: 'B', usage: 'personal' },
+    { id: 3, type: 'real_estate', name: 'C', usage: 'professional' },
+  ];
+
+  it('splits mixed-property credits across assets without double counting', () => {
+    const period = resolveCashflowPeriod('2026-11', now)!;
+    const txs: SummaryTransaction[] = [
+      // Raw credit carries asset 1 from an older direct link; allocations replace it.
+      { id: 900, asset_id: 1, amount: 1000, date: '2026-11-05', label: 'AIRBNB PAYOUT', category: 'loyer' },
+      // Manually linked / unlinked transactions without allocations stay raw.
+      { id: 901, asset_id: 2, amount: 250, date: '2026-11-06', label: 'BOOKING', category: 'loyer' },
+    ];
+    const res = buildAssetCashflowSummary({
+      assets: allocAssets,
+      transactions: txs,
+      bookingAllocations: [
+        { transaction_id: 900, asset_id: 1, amount: 400, date: '2026-11-05', label: 'AIRBNB PAYOUT', category: 'loyer' },
+        { transaction_id: 900, asset_id: 3, amount: 600, date: '2026-11-05', label: 'AIRBNB PAYOUT', category: 'loyer' },
+      ],
+      loansByAccount: {},
+      period,
+      now,
+    });
+    // Personal: asset 1 400 + asset 2 250; Pro: asset 3 600; All: 1250 (not 2250)
+    expect(res.personal.actual_inflows).toBe(650);
+    expect(res.professional.actual_inflows).toBe(600);
+    expect(res.all.actual_inflows).toBe(1250);
+  });
+
+  it('ignores allocations for out-of-period credits', () => {
+    const period = resolveCashflowPeriod('2026-11', now)!;
+    const res = buildAssetCashflowSummary({
+      assets: allocAssets,
+      transactions: [{ id: 902, asset_id: 1, amount: 300, date: '2026-10-31', category: 'loyer' }],
+      bookingAllocations: [
+        { transaction_id: 902, asset_id: 1, amount: 300, date: '2026-10-31', category: 'loyer' },
+      ],
+      loansByAccount: {},
+      period,
+      now,
+    });
+    expect(res.all.actual_inflows).toBe(0);
+  });
+});
+
 function round2Local(n: number): number {
   return Math.round(n * 100) / 100;
 }

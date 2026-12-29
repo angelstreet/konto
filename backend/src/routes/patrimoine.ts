@@ -30,6 +30,7 @@ import {
 } from '../services/assetCashflow.js';
 import { buildAssetCashflowSummary } from '../services/assetCashflowSummary.js';
 import { matchPropertyRoiCosts } from '../propertyRoiCosts.js';
+import { matchBookingsForUser, BookingMatchError, getBookingMatchStatus, triggerBookingMatchIfStale } from '../services/bookingMatch.js';
 
 const router = new Hono();
 
@@ -128,9 +129,44 @@ router.get('/api/assets/cashflow/summary', async (c) => {
     }
   }
 
+  const summaryTxById = new Map<number, any>();
+  for (const tx of userTransactions) summaryTxById.set(Number(tx.id), tx);
+  const overrideTxIds = new Set<number>();
+  for (const tx of userTransactions) {
+    if ((tx as any).asset_override_present != null) overrideTxIds.add(Number(tx.id));
+  }
+  const bookingAllocations: any[] = [];
+  try {
+    const linkRes = await db.execute({
+      sql: `SELECT transaction_id, asset_id, SUM(allocated_amount) AS amount
+            FROM booking_transaction_links
+            WHERE user_id = ?
+            GROUP BY transaction_id, asset_id`,
+      args: [userId],
+    });
+    for (const row of linkRes.rows as any[]) {
+      const txId = Number(row.transaction_id);
+      if (overrideTxIds.has(txId)) continue; // manual link/unlink wins
+      const tx = summaryTxById.get(txId);
+      if (!tx) continue;
+      bookingAllocations.push({
+        transaction_id: txId,
+        asset_id: Number(row.asset_id),
+        amount: Number(row.amount) || 0,
+        date: tx.date,
+        label: tx.label,
+        category: tx.category,
+        bank_account_id: tx.bank_account_id,
+      });
+    }
+  } catch {
+    // booking table missing before migration: no allocations yet
+  }
+
   const summary = buildAssetCashflowSummary({
     assets,
     transactions: userTransactions as any,
+    bookingAllocations,
     loansByAccount,
     period,
   });
@@ -142,6 +178,37 @@ router.get('/api/assets/cashflow/summary', async (c) => {
     personal: summary.personal,
     professional: summary.professional,
   });
+});
+
+// Match Smoobu bookings to rental bank credits for the current user. Triggered
+// by the asset card / manual call and after bank sync. Smoobu errors are
+// surfaced to the caller (502 with the upstream message), never swallowed.
+router.post('/api/assets/match-bookings', async (c) => {
+  const userId = await getUserId(c);
+  let body: any = {};
+  try {
+    const parsed = await c.req.json();
+    if (parsed && typeof parsed === 'object') body = parsed;
+  } catch {
+    // Empty or non-JSON body: fall back to query params / defaults.
+  }
+  const from = typeof body.from === 'string' ? body.from : c.req.query('from') || undefined;
+  const to = typeof body.to === 'string' ? body.to : c.req.query('to') || undefined;
+  try {
+    const result = await matchBookingsForUser(userId, { from, to });
+    return c.json(result);
+  } catch (err: any) {
+    if (err instanceof BookingMatchError) {
+      const status = err.status as 400 | 409 | 500 | 502;
+      return c.json({
+        error: err.message,
+        code: err.code,
+        ...(err.smoobuStatus != null ? { smoobu_status: err.smoobuStatus } : {}),
+      }, status);
+    }
+    console.error('[match-bookings] unexpected error:', err?.message || err);
+    return c.json({ error: err?.message || 'Booking matching failed', code: 'booking_match_error' }, 500);
+  }
 });
 
 router.get('/api/assets/:id', async (c) => {
@@ -176,6 +243,18 @@ router.get('/api/assets/:id/cashflow', async (c) => {
 
   const now = new Date();
 
+  // Smoobu-linked assets: auto-run matching in the background when data is
+  // missing or older than 24h (non-blocking), and report its status/failure.
+  let matchTrigger: { started: boolean; refreshing: boolean } = { started: false, refreshing: false };
+  if (asset.kozy_property_id && String(asset.kozy_property_id).trim()) {
+    try {
+      matchTrigger = await triggerBookingMatchIfStale(userId, 'asset-cashflow');
+    } catch (err: any) {
+      console.error('[booking-match] trigger failed:', err?.message || err);
+    }
+  }
+  const matchStatus = await getBookingMatchStatus(userId);
+
   // Deduped, classified transactions for the period; each row resolves at most
   // one asset (explicit tx link → user rule → recurring series), so a
   // transaction is counted exactly once even if linked several ways.
@@ -187,13 +266,83 @@ router.get('/api/assets/:id/cashflow', async (c) => {
     (tx) => tx.asset_id != null && Number(tx.asset_id) === assetId,
   );
 
+  // Booking-matched payouts. A credit can carry bookings of several assets
+  // (transactions.asset_id stays NULL) or one booking can be split over two
+  // credits; booking_transaction_links gives this asset's allocated share.
+  const bookingLinksRes = await db.execute({
+    sql: `SELECT transaction_id, smoobu_booking_id, channel, allocated_amount, method
+          FROM booking_transaction_links
+          WHERE user_id = ? AND asset_id = ?`,
+    args: [userId, assetId],
+  });
+  const userTxById = new Map<number, any>();
+  for (const tx of userTransactions) userTxById.set(Number(tx.id), tx);
+  const allocationsByTx = new Map<number, { amount: number; bookings: Set<string>; channels: Set<string> }>();
+  for (const row of bookingLinksRes.rows as any[]) {
+    const txId = Number(row.transaction_id);
+    const tx = userTxById.get(txId);
+    if (!tx) continue; // outside the selected period (or not a visible tx)
+    // A manual asset link/unlink overrides matcher allocations immediately.
+    if ((tx as any).asset_override_present != null) continue;
+    if (tx.asset_id != null && Number(tx.asset_id) !== assetId) continue;
+    let alloc = allocationsByTx.get(txId);
+    if (!alloc) {
+      alloc = { amount: 0, bookings: new Set(), channels: new Set() };
+      allocationsByTx.set(txId, alloc);
+    }
+    alloc.amount += Number(row.allocated_amount) || 0;
+    alloc.bookings.add(String(row.smoobu_booking_id));
+    if (row.channel) alloc.channels.add(String(row.channel));
+  }
+  const linkedById = new Map<number, any>();
+  for (const tx of linkedRaw) linkedById.set(Number(tx.id), { ...tx });
+  for (const [txId, alloc] of allocationsByTx) {
+    const existing = linkedById.get(txId);
+    const base = existing
+      ? existing
+      : { ...userTxById.get(txId), asset_id: assetId, asset_name: asset.name, asset_source: 'booking' };
+    const allocated = round2(alloc.amount);
+    base.amount = allocated;
+    base.allocated_amount = allocated;
+    base.booking_match_count = alloc.bookings.size;
+    base.booking_channels = [...alloc.channels];
+    base.is_booking_payout = true;
+    linkedById.set(txId, base);
+  }
+  const linkedEntries = [...linkedById.values()].sort(
+    (a, b) => String(b.date || '').localeCompare(String(a.date || '')) || Number(b.id) - Number(a.id),
+  );
+
+  // Match progress for the selected period: distinct bookings by departure.
+  const bookingMatchFilter = period.from && period.to
+    ? 'AND departure >= ? AND departure <= ?'
+    : '';
+  const bookingMatchArgs: any[] = [userId, assetId];
+  if (period.from && period.to) bookingMatchArgs.push(period.from, period.to);
+  const bookingMatchRes = await db.execute({
+    sql: `SELECT COUNT(*) AS total,
+                 COALESCE(SUM(CASE WHEN matched = 1 THEN 1 ELSE 0 END), 0) AS matched
+          FROM smoobu_bookings
+          WHERE user_id = ? AND asset_id = ? ${bookingMatchFilter}`,
+    args: bookingMatchArgs,
+  });
+  const bookingMatchRow = bookingMatchRes.rows[0] as any;
+  const bookingMatch = {
+    matched_bookings: Number(bookingMatchRow?.matched) || 0,
+    total_bookings: Number(bookingMatchRow?.total) || 0,
+    last_run_at: matchStatus.last_run_at,
+    last_error: matchStatus.last_status === 'error' ? matchStatus.last_error : null,
+    refreshing: matchTrigger.started || matchTrigger.refreshing || matchStatus.running,
+    stale: matchStatus.stale,
+  };
+
   const recurring = await getPersistedRecurringSeries(userId);
   const seriesByKey = new Map<string, any>();
   for (const s of recurring) {
     seriesByKey.set(`${s.bank_account_id}|${s.counterparty_key}`, s);
   }
 
-  const linkedTransactions = linkedRaw.map((tx) => {
+  const linkedTransactions = linkedEntries.map((tx) => {
     const series = seriesByKey.get(`${tx.bank_account_id}|${tx.counterparty_key}`);
     const mortgage = isMortgageTransaction(tx, asset.linked_loan_account_id);
     return {
@@ -332,6 +481,10 @@ router.get('/api/assets/:id/cashflow', async (c) => {
     recurring_name: tx.recurring_name,
     recurring_cadence: tx.recurring_cadence,
     is_mortgage: tx.is_mortgage,
+    is_booking_payout: !!tx.is_booking_payout,
+    booking_match_count: tx.booking_match_count || 0,
+    booking_channels: tx.booking_channels || [],
+    allocated_amount: tx.allocated_amount != null ? Number(tx.allocated_amount) : undefined,
   }));
 
   // Manual estimates, kept apart from the actual totals
@@ -445,6 +598,7 @@ router.get('/api/assets/:id/cashflow', async (c) => {
     total_income: totals.income,
     breakdown,
     transactions,
+    booking_match: bookingMatch,
     recurring: linkedRecurring,
     manual,
     loan,

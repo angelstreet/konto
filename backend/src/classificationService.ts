@@ -201,10 +201,22 @@ export function resolveTransactionAsset(
     bank_account_id?: number | string;
     account_usage?: string | null;
     usage?: string | null;
+    /** Present when the transaction has an explicit manual asset link/unlink. */
+    asset_override_present?: number | string | null;
+    asset_override_asset_id?: number | null;
   },
   ctx: ClassificationContext,
   resolution: AssetResolutionContext,
 ): { asset_id: number | null; asset_name: string | null; asset_source: 'direct' | 'rule' | 'series' | null } {
+  // A manual override (link or explicit unlink) always wins over rules/series.
+  if (row.asset_override_present != null) {
+    const overrideAssetId = row.asset_override_asset_id != null ? Number(row.asset_override_asset_id) : null;
+    if (overrideAssetId != null && resolution.assetNames.has(overrideAssetId)) {
+      return { asset_id: overrideAssetId, asset_name: resolution.assetNames.get(overrideAssetId) || null, asset_source: 'direct' };
+    }
+    return { asset_id: null, asset_name: null, asset_source: null };
+  }
+
   let assetId: number | null = row.asset_id != null ? Number(row.asset_id) : null;
   let source: 'direct' | 'rule' | 'series' | null = assetId != null ? 'direct' : null;
 
@@ -248,10 +260,13 @@ export async function fetchClassifiedTransactions(
   const rows = await db.execute({
     sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label, t.category,
                  t.category_override, t.counterparty_key, t.asset_id, t.tx_hash, t.created_at,
+                 o.id as asset_override_present, o.asset_id as asset_override_asset_id,
                  ba.name as account_name, ba.custom_name as account_custom_name,
                  ba.currency as account_currency, ba.usage as account_usage,
                  ba.company_id as company_id
           FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
+          LEFT JOIN transaction_asset_overrides o
+            ON o.user_id = ba.user_id AND o.transaction_id = t.id
           WHERE ${where} ORDER BY t.date DESC, t.id DESC`,
     args: params,
   });

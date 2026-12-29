@@ -1,5 +1,5 @@
 import { API } from '../config';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Home, Car, Watch, Package, Plus, Pencil, Trash2, ChevronDown, X, ArrowLeft, Scale, Link2
@@ -68,6 +68,9 @@ export default function Assets() {
   const [cashflow, setCashflow] = useState<any | null>(null);
   const [cashflowLoading, setCashflowLoading] = useState(false);
   const [cashflowError, setCashflowError] = useState<string | null>(null);
+  const [cashflowRefresh, setCashflowRefresh] = useState(0);
+  const [summaryRefresh, setSummaryRefresh] = useState(0);
+  const [matchingBookings, setMatchingBookings] = useState(false);
   const [summaryAssetType, setSummaryAssetType] = useState<'real_estate' | 'all'>('real_estate');
   const [summary, setSummary] = useState<any | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
@@ -123,7 +126,6 @@ export default function Assets() {
       return;
     }
     const controller = new AbortController();
-    setCashflow(null);
     setCashflowLoading(true);
     setCashflowError(null);
     authFetch(`${API}/assets/${expandedId}/cashflow?period=${cashflowPeriod}`, { signal: controller.signal })
@@ -144,7 +146,26 @@ export default function Assets() {
         if (!controller.signal.aborted) setCashflowLoading(false);
       });
     return () => controller.abort();
-  }, [expandedId, cashflowPeriod, authFetch, t]);
+  }, [expandedId, cashflowPeriod, cashflowRefresh, authFetch, t]);
+
+  // While booking matching runs in the background, poll the cashflow until it
+  // finishes (capped), then refresh the portfolio summary too.
+  const bookingMatchRefreshing = !!cashflow?.booking_match?.refreshing;
+  const wasRefreshing = useRef(false);
+  useEffect(() => {
+    if (wasRefreshing.current && !bookingMatchRefreshing) {
+      setSummaryRefresh(x => x + 1);
+    }
+    wasRefreshing.current = bookingMatchRefreshing;
+    if (!bookingMatchRefreshing) return;
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      if (polls > 15) { clearInterval(timer); return; }
+      setCashflowRefresh(x => x + 1);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [bookingMatchRefreshing]);
 
   // Portfolio-level cashflow summary (Personal / Pro / All), synced with the
   // same period selector as the per-asset view.
@@ -170,7 +191,7 @@ export default function Assets() {
         if (!controller.signal.aborted) setSummaryLoading(false);
       });
     return () => controller.abort();
-  }, [cashflowPeriod, summaryAssetType, authFetch, t]);
+  }, [cashflowPeriod, summaryAssetType, summaryRefresh, authFetch, t]);
 
   const loanAccounts = accounts.filter(a => a.type === 'loan');
 
@@ -980,14 +1001,28 @@ export default function Assets() {
                       </div>
                     )}
 
-                    {/* Net cashflow (including loan payment) */}
-                    {(a.costs.length > 0 || a.revenues.length > 0 || a.loan_balance != null) && (() => {
-                      const monthlyCf = a.monthly_revenues - a.monthly_costs;
+                    {/* Net cashflow (including loan payment). Uses real matched
+                        rental revenue from the actual cashflow when available. */}
+                    {(a.costs.length > 0 || a.revenues.length > 0 || a.loan_balance != null ||
+                      (cashflow && cashflow.asset?.id === a.id && cashflow.booking_match?.matched_bookings > 0)) && (() => {
+                      const matchedRevenue = cashflow && cashflow.asset?.id === a.id && cashflow.booking_match?.matched_bookings > 0
+                        ? Number(cashflow.monthly?.income) || 0
+                        : null;
+                      const monthlyRevenues = matchedRevenue != null ? matchedRevenue : a.monthly_revenues;
+                      const monthlyCf = monthlyRevenues - a.monthly_costs;
                       const annualCf = monthlyCf * 12;
+                      const usingReal = matchedRevenue != null;
                       return (
                         <div className="mt-3 pt-2 border-t border-border/50 space-y-1">
                           <div className="flex justify-between text-sm font-medium">
-                            <span>Cashflow mensuel</span>
+                            <span>
+                              Cashflow mensuel
+                              {usingReal && (
+                                <span className="ml-1 text-[10px] font-normal text-muted">
+                                  ({t('matched_revenue_used', 'matched rental revenue')})
+                                </span>
+                              )}
+                            </span>
                             <span className={monthlyCf >= 0 ? 'text-green-400' : 'text-red-400'}>
                               {monthlyCf >= 0 ? '+' : ''}{f(monthlyCf)}/mois
                             </span>
@@ -1001,7 +1036,7 @@ export default function Assets() {
                           {a.purchase_price != null && annualCf !== 0 && (
                             <div className="flex justify-between text-xs text-muted">
                               <span>Rendement brut</span>
-                              <span>{((a.monthly_revenues * 12) / (a.purchase_price + (a.notary_fees || 0) + (a.travaux || 0)) * 100).toFixed(1)}%</span>
+                              <span>{((monthlyRevenues * 12) / (a.purchase_price + (a.notary_fees || 0) + (a.travaux || 0)) * 100).toFixed(1)}%</span>
                             </div>
                           )}
                         </div>
@@ -1015,6 +1050,37 @@ export default function Assets() {
                           {t('asset_actual_cashflow', 'Income & outcome / actual ROI')}
                         </p>
                         <div className="flex gap-1 text-[11px]">
+                          {a.kozy_property_id && (
+                            <button
+                              onClick={async e => {
+                                e.stopPropagation();
+                                setMatchingBookings(true);
+                                setCashflowError(null);
+                                try {
+                                  const res = await authFetch(`${API}/assets/match-bookings`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({}),
+                                  });
+                                  const data = await res.json().catch(() => ({}));
+                                  if (!res.ok) {
+                                    setCashflowError(data.error || t('booking_match_error', 'Booking matching failed'));
+                                  } else {
+                                    setCashflowRefresh(x => x + 1);
+                                  }
+                                } catch (err: any) {
+                                  setCashflowError(err?.message || t('booking_match_error', 'Booking matching failed'));
+                                } finally {
+                                  setMatchingBookings(false);
+                                }
+                              }}
+                              disabled={matchingBookings}
+                              className="px-2 py-0.5 rounded-md border border-border text-muted hover:text-white disabled:opacity-50"
+                              title={t('match_bookings', 'Match bookings')}
+                            >
+                              {matchingBookings ? '…' : t('match_bookings', 'Match bookings')}
+                            </button>
+                          )}
                           {(['12m', 'ytd', 'all'] as const).map(p => (
                             <button
                               key={p}
@@ -1036,6 +1102,20 @@ export default function Assets() {
                         <p className="text-xs text-red-400">{cashflowError}</p>
                       ) : cashflow && (
                         <div className="space-y-3">
+                          {cashflow.booking_match?.total_bookings > 0 && (
+                            <p className="text-[10px] text-muted">
+                              {cashflow.booking_match.matched_bookings}/{cashflow.booking_match.total_bookings}{' '}
+                              {t('booking_match_rate', 'bookings matched')}
+                            </p>
+                          )}
+                          {cashflow.booking_match?.refreshing && (
+                            <p className="text-[10px] text-muted">{t('booking_match_refreshing', 'Matching bookings...')}</p>
+                          )}
+                          {cashflow.booking_match?.last_error && !cashflow.booking_match?.refreshing && (
+                            <p className="text-[10px] text-red-400">
+                              {t('booking_match_background_error', 'Booking matching failed')}: {cashflow.booking_match.last_error}
+                            </p>
+                          )}
                           <div className="grid grid-cols-3 gap-2 text-center">
                             <div className="bg-green-500/5 border border-green-500/20 rounded-lg p-2">
                               <p className="text-[10px] text-muted uppercase">{t('actual_income', 'Actual income')}</p>
