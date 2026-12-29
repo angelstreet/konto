@@ -84,6 +84,11 @@ type PowensSource = { name?: string; state?: string | null; disabled?: string | 
  *  and shows "Oups, une erreur est survenue". */
 const WEBVIEW_DEAD_END_STATES = new Set(['bug', 'actionNeeded']);
 
+/** Powens connection states that mean the user has to act before data flows again. */
+export const POWENS_ACTION_STATES = new Set([
+  'scarequired', 'webauthrequired', 'wrongpass', 'actionneeded', 'validating', 'decoupled', 'bug',
+]);
+
 function failingSources(conn: any): PowensSource[] {
   return ((conn?.sources || []) as PowensSource[]).filter(s => s?.state && !s.disabled);
 }
@@ -96,9 +101,11 @@ function failingSources(conn: any): PowensSource[] {
  * that never delivered anything has no account to freeze, so it is ignored.
  */
 export function powensConnectionState(conn: any): string | null {
-  if (conn?.state) return String(conn.state);
-  const stuck = failingSources(conn).find(s => s.last_update);
-  return stuck ? String(stuck.state) : null;
+  const own = conn?.state ? String(conn.state) : null;
+  if (own && POWENS_ACTION_STATES.has(own.toLowerCase())) return own;
+  // A passing state such as websiteUnavailable must not hide a stuck source.
+  const stuck = failingSources(conn).filter(s => s.last_update).map(s => String(s.state));
+  return stuck.find(s => POWENS_ACTION_STATES.has(s.toLowerCase())) ?? own ?? stuck[0] ?? null;
 }
 
 /**

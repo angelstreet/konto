@@ -31,6 +31,11 @@ describe('powensConnectionState', () => {
     expect(powensConnectionState({ state: null, sources: [openapi, direct('bug')] })).toBe('bug');
   });
 
+  it('does not let a passing state hide a stuck source', () => {
+    expect(powensConnectionState({ state: 'websiteUnavailable', sources: [direct('bug')] })).toBe('bug');
+    expect(powensConnectionState({ state: 'websiteUnavailable', sources: [openapi] })).toBe('websiteUnavailable');
+  });
+
   it('prefers the connection state, and ignores a source that never delivered', () => {
     expect(powensConnectionState({ state: 'SCARequired', sources: [direct('bug')] })).toBe('SCARequired');
     expect(powensConnectionState({ state: null, sources: [openapi, direct('bug', { last_update: null })] })).toBeNull();

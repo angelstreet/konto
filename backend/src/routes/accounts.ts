@@ -5,7 +5,7 @@ import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI, POWENS_CONNECTOR_CAPABILITIES,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
-         fetchPowensConnectorMap, powensReconnectParams, persistPowensConnectionInfo, persistPowensAccountConnections,
+         fetchPowensConnectorMap, powensReconnectParams, POWENS_ACTION_STATES, persistPowensConnectionInfo, persistPowensAccountConnections,
          loadExcludedProviderAccounts, isProviderAccountExcluded, ensurePowensConnectionRows,
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
@@ -49,11 +49,6 @@ async function findBankAccountByProviderId(userId: number, companyId: number | n
   }
   return null;
 }
-
-/** Powens connection states that mean the user has to act before data flows again. */
-const POWENS_ACTION_STATES = new Set([
-  'scarequired', 'webauthrequired', 'wrongpass', 'actionneeded', 'validating', 'decoupled', 'bug',
-]);
 
 const router = new Hono();
 
@@ -1310,6 +1305,9 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
     } catch (err: any) {
       console.error(`Failed to check connection state:`, err.message);
     }
+    // The badge reads the stored state, so refresh it here too: otherwise it
+    // comes back after a sync that found the connection repaired.
+    await persistPowensConnectionInfo(account.user_id, await fetchPowensConnectorMap(connectionToken));
   }
 
   try {
