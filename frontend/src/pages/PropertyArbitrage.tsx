@@ -11,21 +11,9 @@ import {
   simulate, yearsHeld, payoffMonths,
   type ArbitrageProperty, type ArbitrageInputs,
 } from '../lib/propertyArbitrage';
+import { normalizeArbitrageResponse, type ArbitrageDataLike } from '../lib/responseGuards';
 
 interface AssetRow { id: number; name: string; type: string; current_value: number | null; estimated_value: number | null }
-
-interface ArbitrageData {
-  property: {
-    id: number; name: string; usage: string; property_type: string | null; surface: number | null;
-    value: number; value_source: string; estimated_value: number | null;
-    purchase_price: number; notary_fees: number; works: number;
-    purchase_date: string | null; is_primary_residence: boolean;
-  };
-  loan: { account_id: number; name: string; balance: number; rate: number; payment: number; insurance: number; source: string; estimated: boolean; incomplete: boolean } | null;
-  defaults: { annual_rent: number; annual_cost: number; selling_costs: number; max_value: number };
-  recorded: { annual_charges: number; annual_revenues: number };
-  warnings: string[];
-}
 
 const WARNING_TEXT: Record<string, string> = {
   no_loan_linked: "Aucun prêt n'est rattaché à ce bien : il est traité comme détenu sans dette. Rattachez-le depuis la fiche de l'actif.",
@@ -53,7 +41,7 @@ export default function PropertyArbitrage() {
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
 
   const [assets, setAssets] = useState<AssetRow[]>([]);
-  const [data, setData] = useState<ArbitrageData | null>(null);
+  const [data, setData] = useState<ArbitrageDataLike | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,8 +74,10 @@ export default function PropertyArbitrage() {
     if (!selectedId) return;
     setLoading(true);
     authFetch(`${API}/properties/${selectedId}/arbitrage`)
-      .then(async r => { const d = await r.json(); if (!r.ok || d.error) throw new Error(d.error || `API ${r.status}`); return d as ArbitrageData; })
+      .then(async r => { const d = await r.json(); if (!r.ok || d.error) throw new Error(d.error || `API ${r.status}`); return d; })
+      .then(d => normalizeArbitrageResponse(d))
       .then(d => {
+        if (!d) throw new Error('Réponse incomplète du serveur.');
         setData(d);
         setAnnualCost(d.defaults.annual_cost);
         setAnnualRent(d.defaults.annual_rent);
@@ -97,7 +87,7 @@ export default function PropertyArbitrage() {
         setError(null);
         setLoading(false);
       })
-      .catch(e => { setData(null); setError(e.message); setLoading(false); });
+      .catch(e => { setData(null); setError(e?.message || 'Impossible de charger ce bien.'); setLoading(false); });
   }, [selectedId]);
 
   const property: ArbitrageProperty | null = useMemo(() => data && ({

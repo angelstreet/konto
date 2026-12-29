@@ -22,6 +22,7 @@ import { useAmountVisibility } from '../AmountVisibilityContext';
 import { useFilter } from '../FilterContext';
 import { useApi, useAuthFetch, invalidateApi } from '../useApi';
 import { companyOptionLabel } from '../lib/company';
+import { normalizeCashflowResponse } from '../lib/responseGuards';
 
 const TYPES = [
   { id: 'real_estate', icon: HOLDING_ICONS.real_estate, labelKey: 'asset_real_estate' },
@@ -140,7 +141,10 @@ export default function Assets() {
         return r.json();
       })
       .then(d => {
-        if (!controller.signal.aborted) setCashflow(d);
+        if (controller.signal.aborted) return;
+        const normalized = normalizeCashflowResponse(d);
+        if (!normalized) throw new Error('Invalid cashflow payload');
+        setCashflow(normalized);
       })
       .catch((err: any) => {
         if (!controller.signal.aborted && err?.name !== 'AbortError') {
@@ -1107,7 +1111,7 @@ export default function Assets() {
                         <p className="text-xs text-muted">{t('asset_cashflow_loading', 'Loading actual cashflow...')}</p>
                       ) : cashflowError ? (
                         <p className="text-xs text-red-400">{cashflowError}</p>
-                      ) : cashflow && (
+                      ) : cashflow && cashflow.actual && (
                         <div className="space-y-3">
                           {cashflow.booking_match?.total_bookings > 0 && (
                             <p className="text-[10px] text-muted">

@@ -248,12 +248,18 @@ async function computeAnalytics(period: string, userId: number = 1, scope?: { us
   const startDate = `${period}-01`;
   const endDate = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`;
 
-  // Build scope filter (all queries JOIN ba via t.bank_account_id)
-  let scopeClause = '';
-  const scopeArgs: any[] = [];
-  if (scope?.usage === 'personal') { scopeClause = " AND (ba.usage = 'personal' OR ba.usage IS NULL)"; }
-  else if (scope?.usage === 'professional') { scopeClause = " AND ba.usage = 'professional'"; }
-  else if (scope?.company_id) { scopeClause = ' AND ba.company_id = ?'; scopeArgs.push(scope.company_id); }
+  // Build scope filter (all queries JOIN ba via t.bank_account_id).
+  // Always restrict to the caller's bank accounts; usage and company_id can be
+  // combined (e.g. usage=professional&company_id=2).
+  let scopeClause = ' AND ba.user_id = ?';
+  const scopeArgs: any[] = [userId];
+  if (scope?.usage === 'personal') { scopeClause += " AND (ba.usage = 'personal' OR ba.usage IS NULL)"; }
+  else if (scope?.usage === 'professional') { scopeClause += " AND ba.usage = 'professional'"; }
+  if (scope?.company_id) {
+    const companyId = Number(scope.company_id);
+    scopeClause += ' AND ba.company_id = ?';
+    scopeArgs.push(Number.isFinite(companyId) ? companyId : scope.company_id);
+  }
 
   const join = 'LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id';
 
@@ -488,6 +494,7 @@ router.get('/api/analysis/categories', async (c) => {
   const userId = await getUserId(c);
   const months = parseInt(c.req.query('months') || '6');
   const usage = c.req.query('usage');
+  const companyId = c.req.query('company_id') || undefined;
 
   const fromDate = new Date();
   fromDate.setMonth(fromDate.getMonth() - months);
@@ -495,6 +502,7 @@ router.get('/api/analysis/categories', async (c) => {
 
   const txs = await fetchClassifiedTransactions(userId, {
     usage,
+    companyId,
     from: fromStr,
     amountSign: 'debit',
   });
@@ -536,7 +544,8 @@ router.get('/api/analysis/categories', async (c) => {
 router.get('/api/analysis/subscriptions', async (c) => {
   const userId = await getUserId(c);
   const usage = c.req.query('usage') || c.req.query('scope');
-  const recurring = await getRecurringResponse(userId, usage);
+  const companyId = c.req.query('company_id') || undefined;
+  const recurring = await getRecurringResponse(userId, usage, companyId);
   const subscriptions = recurring.series.map(recurringToLegacySubscription);
 
   return c.json({
@@ -551,6 +560,7 @@ router.get('/api/analysis/subscriptions', async (c) => {
 router.get('/api/analysis/summary', async (c) => {
   const userId = await getUserId(c);
   const usage = c.req.query('usage');
+  const companyId = c.req.query('company_id') || undefined;
 
   // Current month boundaries
   const now = new Date();
@@ -561,8 +571,8 @@ router.get('/api/analysis/summary', async (c) => {
   const prevEnd = prevEndDate.toISOString().slice(0, 10);
 
   const [currentTxs, prevTxs] = await Promise.all([
-    fetchClassifiedTransactions(userId, { usage, from: monthStart }),
-    fetchClassifiedTransactions(userId, { usage, from: prevMonthStart, to: prevEnd }),
+    fetchClassifiedTransactions(userId, { usage, companyId, from: monthStart }),
+    fetchClassifiedTransactions(userId, { usage, companyId, from: prevMonthStart, to: prevEnd }),
   ]);
 
   let income = 0, expenses = 0;
@@ -581,7 +591,7 @@ router.get('/api/analysis/summary', async (c) => {
   const currentNet = income + expenses;
   const trend = prevTotal !== 0 ? `${currentNet >= prevTotal ? '+' : ''}${Math.round(((currentNet - prevTotal) / Math.abs(prevTotal)) * 100)}%` : '—';
 
-  const recurring = await getRecurringResponse(userId, usage);
+  const recurring = await getRecurringResponse(userId, usage, companyId);
 
   return c.json({
     budget: {
@@ -603,6 +613,7 @@ router.get('/api/analysis/summary', async (c) => {
 router.get('/api/analysis/cashflow', async (c) => {
   const userId = await getUserId(c);
   const usage = c.req.query('usage');
+  const company_id = c.req.query('company_id');
   const monthParam = c.req.query('month'); // e.g. 2026-02
 
   let year: number, month: number;
@@ -622,6 +633,11 @@ router.get('/api/analysis/cashflow', async (c) => {
   const params: any[] = [userId];
   if (usage === 'personal') { where += ' AND ba.usage = ?'; params.push('personal'); }
   else if (usage === 'professional') { where += ' AND ba.usage = ?'; params.push('professional'); }
+  if (company_id) {
+    const cid = Number(company_id);
+    where += ' AND ba.company_id = ?';
+    params.push(Number.isFinite(cid) ? cid : company_id);
+  }
 
   const txs = await db.execute({
     sql: `SELECT strftime('%Y-%m-%d', t.date) as day, t.amount

@@ -185,7 +185,8 @@ router.delete('/api/category-rules/:id', async (c) => {
 router.get('/api/recurring', async (c) => {
   const userId = await getUserId(c);
   const scopeParam = c.req.query('scope') || c.req.query('usage');
-  const response = await getRecurringResponse(userId, scopeParam);
+  const companyParam = c.req.query('company_id');
+  const response = await getRecurringResponse(userId, scopeParam, companyParam);
   return c.json(response);
 });
 

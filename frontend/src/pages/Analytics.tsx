@@ -57,14 +57,18 @@ export default function Analytics() {
     if (isPerso && scope !== 'personal') {
       setScope('personal');
     } else if (isPro) {
-      if (companies.length === 1 && scope !== companies[0].id) {
-        setScope(companies[0].id);
-        setSelectedCompany(companies[0].id);
-      } else if (companies.length > 1 && scope !== 'pro' && typeof scope !== 'number') {
+      if (companies.length === 1) {
+        const onlyCompany = companies[0].id;
+        if (scope !== onlyCompany) setScope(onlyCompany);
+        if (selectedCompany !== onlyCompany) setSelectedCompany(onlyCompany);
+      } else if (typeof scope === 'number') {
+        if (selectedCompany !== scope) setSelectedCompany(scope);
+      } else if (scope !== 'pro') {
         setScope('pro');
+        if (selectedCompany !== 'pro') setSelectedCompany('pro');
       }
     }
-  }, [isPerso, isPro, companies, scope, setScope]);
+  }, [isPerso, isPro, companies, scope, setScope, selectedCompany]);
 
   // Custom appendScope that enforces the menu context
   const appendScope = (url: string): string => {
@@ -73,9 +77,12 @@ export default function Analytics() {
       return `${url}${sep}usage=personal`;
     }
     if (isPro) {
-      if (typeof selectedCompany === 'number') {
+      const companyId = typeof selectedCompany === 'number'
+        ? selectedCompany
+        : typeof scope === 'number' ? scope : null;
+      if (companyId != null) {
         const sep = url.includes('?') ? '&' : '?';
-        return `${url}${sep}company_id=${selectedCompany}`;
+        return `${url}${sep}usage=professional&company_id=${companyId}`;
       }
       const sep = url.includes('?') ? '&' : '?';
       return `${url}${sep}usage=professional`;

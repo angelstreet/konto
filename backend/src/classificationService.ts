@@ -134,7 +134,7 @@ export function buildTransactionWhere(userId: number, q: TransactionQuery): { wh
   }
   if (q.usage === 'personal') { where += ' AND ba.usage = ?'; params.push('personal'); }
   else if (q.usage === 'professional') { where += ' AND ba.usage = ?'; params.push('professional'); }
-  else if (q.companyId) { where += ' AND ba.company_id = ?'; params.push(q.companyId); }
+  if (q.companyId) { where += ' AND ba.company_id = ?'; params.push(q.companyId); }
   return { where, params };
 }
 
@@ -358,10 +358,11 @@ export interface RecurringSeriesResponse {
   yearly_amount: number;
 }
 
-async function fetchRecurringRows(userId: number, scope: 'personal' | 'professional' | null): Promise<RecurringSeriesResponse[]> {
+async function fetchRecurringRows(userId: number, scope: 'personal' | 'professional' | null, companyId?: number | null): Promise<RecurringSeriesResponse[]> {
   let where = "rs.user_id = ? AND rs.status != 'inactive'";
   const params: any[] = [userId];
   if (scope) { where += ' AND rs.usage = ?'; params.push(scope); }
+  if (companyId != null) { where += ' AND ba.company_id = ?'; params.push(companyId); }
   const result = await db.execute({
     sql: `SELECT rs.*, c.normalized_key, c.display_name, c.kind,
                  ba.name as account_name, ba.custom_name as account_custom_name,
@@ -541,6 +542,7 @@ export async function detectAndPersistRecurring(
 export async function getRecurringResponse(
   userId: number,
   scopeParam?: string | null,
+  companyParam?: string | number | null,
 ): Promise<{
   series: RecurringSeriesResponse[];
   count: number;
@@ -552,8 +554,18 @@ export async function getRecurringResponse(
   scope: string;
 }> {
   const scope = normalizeScopeParam(scopeParam);
+  let companyId: number | null = null;
+  if (companyParam != null && companyParam !== '') {
+    const parsed = Number(companyParam);
+    companyId = Number.isFinite(parsed) ? parsed : null;
+    if (companyId == null) return { series: [], count: 0, total_monthly: 0, total_yearly: 0, fixed_count: 0, variable_count: 0, missed_count: 0, scope: scope || 'all' };
+  }
   const all = await detectAndPersistRecurring(userId);
-  const series = scope ? all.filter((s) => s.usage === scope) : all;
+  const scoped = await fetchRecurringRows(userId, scope, companyId);
+  const allowedIds = new Set(scoped.map((s) => s.id));
+  const series = companyId == null
+    ? (scope ? all.filter((s) => s.usage === scope) : all)
+    : all.filter((s) => allowedIds.has(s.id));
   const activeSeries = series.filter((s) => s.status === 'active');
   const totalMonthly = activeSeries.reduce((s, r) => s + r.monthly_amount, 0);
   const totalYearly = activeSeries.reduce((s, r) => s + r.yearly_amount, 0);
