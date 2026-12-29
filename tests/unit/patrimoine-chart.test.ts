@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { axisLabel, niceAxis, withLivePoint } from '../../frontend/src/lib/patrimoineChart';
+import { axisLabel, niceAxis, withLivePoint, compactTick } from '../../frontend/src/lib/patrimoineChart';
 
 describe('withLivePoint', () => {
   const past = { date: '2026-01-01', value: 10 };
@@ -19,5 +19,11 @@ describe('niceAxis', () => {
     expect(ticks.length).toBeGreaterThanOrEqual(2);
     expect(ticks.length).toBeLessThanOrEqual(7);
     expect(new Set(ticks.map(t => axisLabel(t, ticks))).size).toBe(ticks.length);
+  });
+});
+
+describe('compactTick', () => {
+  test('keeps small amounts readable', () => {
+    expect([0, 150, 450, 1500, 12000, -2500].map(compactTick)).toEqual(['0', '150', '450', '1,5k', '12k', '-2,5k']);
   });
 });

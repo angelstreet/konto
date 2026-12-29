@@ -1,3 +1,4 @@
+import { compactTick } from '../lib/patrimoineChart';
 import { API } from '../config';
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -221,7 +222,7 @@ export default function Trends() {
                         <XAxis dataKey="label" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
                         {!hideAmounts && (
                           <YAxis tick={{ fontSize: 9 }} width={35} axisLine={false} tickLine={false}
-                            tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} />
+                            tickFormatter={(v: number) => compactTick(v)} />
                         )}
                         <Tooltip
                           formatter={(v: any) => hideAmounts ? '•••' : formatCurrency(Number(v))}
