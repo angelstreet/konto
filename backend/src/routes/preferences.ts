@@ -14,9 +14,11 @@ const DEFAULT_PREFERENCES = {
 };
 
 function normalizePrefsRow(row: any) {
+  // The same row stores the encrypted Smoobu key, which must never be sent out.
+  const { smoobu_api_key: _secret, ...prefs } = row || {};
   return {
     ...DEFAULT_PREFERENCES,
-    ...(row || {}),
+    ...prefs,
   };
 }
 

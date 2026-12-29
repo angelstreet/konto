@@ -15,8 +15,8 @@ step is wrong. When you run it for someone:
 - No API key is needed. Do not ask for Powens, Clerk or Coinbase keys unless the user wants that integration.
 - Finish by giving the user http://localhost:3004/konto/ (their own data, empty at first) and
   http://localhost:3004/konto/?demo=1 (demo data; the browser stays in demo mode until they log out).
-- Tell the user that without Clerk the API has no authentication and both servers listen on the whole local network.
-  Never expose it to the internet.
+- Without Clerk the API has no authentication, so both servers only accept this machine. Do not set `HOST` or
+  `VITE_HOST` unless the user asks for access from another device, and tell them the risk.
 
 ## Commands
 

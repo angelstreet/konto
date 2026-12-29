@@ -57,11 +57,11 @@ Run all checks after deploy:
 
 ```bash
 # 1) Endpoint should be healthy
-curl -sS -D - https://konto.angelstreet.io/api/preferences -o /tmp/prefs.json
+curl -sS -D - -H "Authorization: Bearer $API_TOKEN" https://konto.angelstreet.io/api/preferences -o /tmp/prefs.json
 cat /tmp/prefs.json
 
 # 2) Status must be 200
-curl -sS -o /dev/null -w "%{http_code}\n" https://konto.angelstreet.io/api/preferences
+curl -sS -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $API_TOKEN" https://konto.angelstreet.io/api/preferences
 
 # 3) Response must be valid JSON with preference keys
 jq . /tmp/prefs.json
@@ -92,5 +92,5 @@ If unique-email collision exists, code must reuse existing row, not insert a dup
 1. Confirm 500 from production endpoint.
 2. Check deployment logs for route exceptions.
 3. Check DB for unique-email collisions in fallback identities.
-4. Verify `/api/preferences` returns 200 + JSON.
+4. Verify `/api/preferences` returns 200 + JSON with a login or API token, and 401 without.
 5. Verify frontend settings page loads with sane defaults if backend is temporarily degraded.
