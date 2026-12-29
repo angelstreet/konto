@@ -47,7 +47,7 @@ curl -X POST http://localhost:3004/api/companies \
 # Expected: 200 or 201 (no 403 — missing Origin is treated as same-origin)
 ```
 
-### TC-CSRF-04 — Vercel preview deployment origin allowed
+### TC-CSRF-04 — Unlisted Vercel origin rejected
 
 ```bash
 curl -X POST http://localhost:3004/api/companies \
@@ -55,7 +55,7 @@ curl -X POST http://localhost:3004/api/companies \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"name":"Test SARL"}'
-# Expected: 200 or 201
+# Expected: 403 (list it in ALLOWED_ORIGINS to allow it)
 ```
 
 ### TC-CSRF-05 — GET requests are not CSRF-checked

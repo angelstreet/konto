@@ -43,7 +43,8 @@ export default defineConfig({
     // This machine only, unless VITE_HOST is set: without Clerk there is no real login.
     host: process.env.VITE_HOST || '127.0.0.1',
     port: parseInt(process.env.VITE_DEV_PORT || '3004'),
-    allowedHosts: process.env.VITE_HOST ? true : undefined,
+    // localhost and IP addresses always work; other names must be listed.
+    allowedHosts: process.env.VITE_ALLOWED_HOSTS?.split(',') || [],
     proxy: {
       [`${basePath}api`]: {
         target: process.env.VITE_API_TARGET || 'http://127.0.0.1:5004',

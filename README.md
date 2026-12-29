@@ -95,10 +95,10 @@ Then open **http://localhost:3004/konto/** (the `/konto/` part is required).
 | Problem | Fix |
 |---|---|
 | Port already in use | `PORT=5104 APP_URL=http://localhost:5104 VITE_API_TARGET=http://localhost:5104 VITE_DEV_PORT=3104 ALLOWED_ORIGINS=http://localhost:3104 npm run dev` |
-| `Forbidden: invalid Origin header` when saving | Add the address in your browser bar (without the path) to `ALLOWED_ORIGINS` in `backend/.env`, then restart |
+| `Forbidden: invalid Origin header` or `unknown Host` | Add the address in your browser bar (without the path) to `ALLOWED_ORIGINS` in `backend/.env`, then restart |
 | `DB_ENCRYPTION_KEY is not set` | `backend/.env` is missing or has no key: redo the `.env` step |
 | Blank page or 404 at `http://localhost:3004/` | Use `http://localhost:3004/konto/` |
-| Open it from another device | `VITE_HOST=0.0.0.0 ALLOWED_ORIGINS=http://<this computer's IP>:3004 npm run dev`. **Anyone on that network can then read and change your data** |
+| Open it from another device | `VITE_HOST=0.0.0.0 ALLOWED_ORIGINS=http://localhost:3004,http://<this computer's IP>:3004 npm run dev`. **Anyone on that network can then read and change your data** |
 | Start again from zero | Stop the app and delete `backend/db/` (**this erases all your Konto data**) |
 
 ### Update

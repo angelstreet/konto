@@ -89,6 +89,24 @@ function isAllowedOrigin(origin: string): boolean {
   return ALLOWED_ORIGINS.includes('*') || ALLOWED_ORIGINS.includes(normalized);
 }
 
+// --- Host check when there is no login ---
+// Without Clerk, a web page could point its own domain at 127.0.0.1 (DNS
+// rebinding) and read everything as "same origin". Only answer to known names.
+function hostnameOf(value: string | undefined): string {
+  try { return new URL(value || '').hostname; } catch { return ''; }
+}
+const LOCAL_HOSTS = new Set([
+  'localhost', '127.0.0.1', '[::1]',
+  ...[process.env.APP_URL, ...ALLOWED_ORIGINS].map(hostnameOf).filter(Boolean),
+]);
+
+app.use('/*', async (c, next) => {
+  if (process.env.CLERK_SECRET_KEY || ALLOWED_ORIGINS.includes('*')) return next();
+  const host = c.req.header('Host');
+  if (LOCAL_HOSTS.has(hostnameOf(host ? `http://${host}` : c.req.url))) return next();
+  return c.json({ error: 'Forbidden: unknown Host, add its address to ALLOWED_ORIGINS' }, 403);
+});
+
 app.use('/*', cors({
   origin: (origin) => {
     // In production, only allow configured origins
