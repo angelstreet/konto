@@ -364,7 +364,7 @@ export default function CompanyPage() {
       { label: tr('details'), onClick: onDetails, icon: <Info size={14} /> },
       { label: tr('edit'), onClick: onEdit, icon: <Pencil size={14} /> },
       { label: tr('link_account') || 'Lier un compte', onClick: onLinkAccount, icon: <Link size={14} /> },
-      { label: driveConnected ? 'Drive ✅' : tr('link_folder'), onClick: onLinkDrive, icon: <Cloud size={14} /> },
+      { label: driveConnected ? 'Drive' : tr('link_folder'), onClick: onLinkDrive, icon: <Cloud size={14} className={driveConnected ? 'text-accent-400' : ''} />, active: driveConnected },
       ...(hasLinked ? [{ label: tr('unlink_all') || 'Tout détacher', onClick: onUnlinkAll, icon: <Unlink size={14} /> }] : []),
       { label: tr(ceased ? 'cessation_edit' : 'cessation_declare'), onClick: onCease, icon: <CalendarX size={14} /> },
       { label: tr('delete'), onClick: onDelete, icon: <Trash2 size={14} />, danger: true },
@@ -373,13 +373,14 @@ export default function CompanyPage() {
       <div ref={ref} className="relative">
         <button onClick={() => setOpen(o => !o)} className="text-muted hover:text-white p-2 transition-colors"><MoreVertical size={16} /></button>
         {open && (
-          <div className="absolute right-0 top-full mt-1 z-50 bg-surface border border-border rounded-lg shadow-lg py-1 min-w-[160px]">
+          <div className="absolute right-0 top-full mt-1 z-50 bg-surface border border-border rounded-lg shadow-lg py-1 w-max min-w-[160px]">
             {items.map((item, i) => (
               <button key={i} onClick={() => { setOpen(false); item.onClick(); }}
-                className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${
+                className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left whitespace-nowrap transition-colors ${
                   (item as any).danger ? 'text-red-400 hover:bg-red-500/10' : 'text-muted hover:text-white hover:bg-white/5'
                 }`}>
                 {item.icon} {item.label}
+                {(item as any).active && <span role="img" aria-label={tr('connected')} title={tr('connected')} className="ml-auto w-1.5 h-1.5 rounded-full bg-accent-400" />}
               </button>
             ))}
           </div>
