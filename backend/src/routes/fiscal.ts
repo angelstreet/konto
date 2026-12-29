@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import db from '../db.js';
-import { getUserId } from '../shared.js';
+import { getUserId, decryptDriveConn, getDriveAccessToken } from '../shared.js';
+import { parseFiscalDocument, extractPdfText, driveFileIdFromLink, type ParsedFiscalDocument } from '../services/annualAccounts.js';
 
 const router = new Hono();
 
@@ -211,6 +212,146 @@ router.get('/api/fiscal/eligibilities', async (c) => {
   }
 
   return c.json({ eligibilities, fiscalYear: fiscal.year, fiscalResidency: fiscal.fiscal_residency });
+});
+
+// ========== COMPANY YEAR-END DOCUMENTS ==========
+
+const MAX_PDF_BYTES = 15 * 1024 * 1024;
+
+function documentRow(row: any) {
+  let extracted: ParsedFiscalDocument | null = null;
+  try { extracted = JSON.parse(row.extracted); } catch {}
+  return {
+    id: Number(row.id),
+    company_id: row.company_id === null ? null : Number(row.company_id),
+    fiscal_year: row.fiscal_year === null ? null : Number(row.fiscal_year),
+    doc_type: row.doc_type,
+    source: row.source,
+    drive_file_id: row.drive_file_id,
+    filename: row.filename,
+    created_at: row.created_at,
+    extracted,
+  };
+}
+
+// The company a document belongs to: the one its SIREN names, else the one the
+// user is looking at. A document of another company is never filed under the
+// selected one just because it was selected.
+async function resolveCompany(userId: number, parsed: ParsedFiscalDocument, requested: number | null) {
+  const companies = (await db.execute({ sql: 'SELECT id, name, siren FROM companies WHERE user_id = ?', args: [userId] })).rows as any[];
+  const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '').slice(0, 9);
+  const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  let match: any = null;
+  if (parsed.siren) match = companies.find(c => digits(c.siren) === parsed.siren) ?? null;
+  if (!match && parsed.companyName) {
+    const name = norm(parsed.companyName);
+    match = companies.find(c => norm(c.name) && (norm(c.name) === name || name.endsWith(norm(c.name)))) ?? null;
+  }
+  if (match) return Number(match.id);
+  if (requested !== null && companies.some(c => Number(c.id) === requested)) return requested;
+  return null;
+}
+
+async function storeDocument(userId: number, requested: number | null, filename: string, source: 'upload' | 'drive', driveFileId: string | null, buffer: Uint8Array) {
+  let text = '';
+  try {
+    text = await extractPdfText(buffer);
+  } catch (e: any) {
+    return { error: 'unreadable_pdf' as const };
+  }
+  if (text.replace(/\s/g, '').length < 200) return { error: 'no_text' as const };
+
+  const parsed = parseFiscalDocument(text);
+  const companyId = await resolveCompany(userId, parsed, requested);
+  if (companyId === null) return { error: 'unknown_company' as const, parsed };
+
+  // Importing the same document again replaces it.
+  await db.execute({
+    sql: `DELETE FROM fiscal_documents WHERE user_id = ? AND company_id = ? AND doc_type = ?
+          AND COALESCE(fiscal_year, 0) = ? AND COALESCE(filename, '') = ?`,
+    args: [userId, companyId, parsed.docType, parsed.fiscalYear ?? 0, filename],
+  });
+  const ins = await db.execute({
+    sql: `INSERT INTO fiscal_documents (user_id, company_id, fiscal_year, doc_type, source, drive_file_id, filename, extracted)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [userId, companyId, parsed.fiscalYear, parsed.docType, source, driveFileId, filename, JSON.stringify(parsed)],
+  });
+  const row = await db.execute({ sql: 'SELECT * FROM fiscal_documents WHERE id = ?', args: [Number(ins.lastInsertRowid)] });
+  return { document: documentRow(row.rows[0]) };
+}
+
+const IMPORT_ERRORS: Record<string, [string, number]> = {
+  unreadable_pdf: ['This file could not be read as a PDF.', 400],
+  no_text: ['This PDF holds no text (a scan). Export it from the accounting software instead.', 422],
+  unknown_company: ['No company matches this document. Select the company first, or add it under Companies.', 422],
+};
+
+function importFailure(c: any, result: { error: string; parsed?: ParsedFiscalDocument }) {
+  const [message, status] = IMPORT_ERRORS[result.error];
+  return c.json({ error: message, code: result.error, companyName: result.parsed?.companyName ?? null, siren: result.parsed?.siren ?? null }, status);
+}
+
+router.get('/api/fiscal/documents', async (c) => {
+  const userId = await getUserId(c);
+  const companyId = c.req.query('company_id');
+  const rows = companyId
+    ? await db.execute({ sql: 'SELECT * FROM fiscal_documents WHERE user_id = ? AND company_id = ? ORDER BY fiscal_year DESC, id DESC', args: [userId, Number(companyId)] })
+    : await db.execute({ sql: 'SELECT * FROM fiscal_documents WHERE user_id = ? ORDER BY fiscal_year DESC, id DESC', args: [userId] });
+  return c.json({ documents: rows.rows.map(documentRow) });
+});
+
+router.post('/api/fiscal/documents/upload', async (c) => {
+  const userId = await getUserId(c);
+  const form = await c.req.formData();
+  const file = form.get('file');
+  if (!(file instanceof File)) return c.json({ error: 'file is required' }, 400);
+  if (file.size > MAX_PDF_BYTES) return c.json({ error: 'This file is too large (15 MB at most).' }, 413);
+  const requested = Number(form.get('company_id')) || null;
+
+  const result = await storeDocument(userId, requested, file.name, 'upload', null, new Uint8Array(await file.arrayBuffer()));
+  if ('error' in result) return importFailure(c, result as any);
+  return c.json(result);
+});
+
+router.post('/api/fiscal/documents/link', async (c) => {
+  const userId = await getUserId(c);
+  const body = await c.req.json().catch(() => ({}));
+  const fileId = driveFileIdFromLink(String(body.url ?? ''));
+  if (!fileId) return c.json({ error: 'This is not a Google Drive file link.' }, 400);
+  const requested = Number(body.company_id) || null;
+
+  // The company's own Drive connection first, then the user's general one.
+  const conns = await db.execute({
+    sql: `SELECT * FROM drive_connections WHERE user_id = ? AND status = 'active'
+          ORDER BY CASE WHEN company_id = ? THEN 0 WHEN company_id IS NULL THEN 1 ELSE 2 END`,
+    args: [userId, requested],
+  });
+  if (conns.rows.length === 0) return c.json({ error: 'Connect Google Drive first, or import the PDF directly.', code: 'no_drive' }, 400);
+
+  let lastStatus = 0;
+  for (const raw of conns.rows) {
+    const token = await getDriveAccessToken(decryptDriveConn(raw));
+    const headers = { Authorization: `Bearer ${token}` };
+    const meta = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=name,mimeType,size&supportsAllDrives=true`, { headers });
+    if (!meta.ok) { lastStatus = meta.status; continue; }
+    const info: any = await meta.json();
+    if (info.mimeType !== 'application/pdf') return c.json({ error: 'This Drive file is not a PDF.' }, 400);
+    if (Number(info.size) > MAX_PDF_BYTES) return c.json({ error: 'This file is too large (15 MB at most).' }, 413);
+    const dl = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, { headers });
+    if (!dl.ok) { lastStatus = dl.status; continue; }
+
+    const result = await storeDocument(userId, requested, info.name || `${fileId}.pdf`, 'drive', fileId, new Uint8Array(await dl.arrayBuffer()));
+    if ('error' in result) return importFailure(c, result as any);
+    return c.json(result);
+  }
+  return c.json({ error: 'This file was not found in the connected Drive.', code: 'drive_not_found', status: lastStatus }, 404);
+});
+
+router.delete('/api/fiscal/documents/:id', async (c) => {
+  const userId = await getUserId(c);
+  await db.execute({ sql: 'DELETE FROM fiscal_documents WHERE id = ? AND user_id = ?', args: [Number(c.req.param('id')), userId] });
+  return c.json({ ok: true });
 });
 
 // ========== PDF PARSING HELPER ==========

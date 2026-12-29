@@ -8,6 +8,9 @@ import { useAuth } from '@clerk/clerk-react';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import ConfirmDialog from '../components/ConfirmDialog';
 import AlertDialog from '../components/AlertDialog';
+import ScopeSelect from '../components/ScopeSelect';
+import CompanyFiscal from '../components/CompanyFiscal';
+import { useFilter } from '../FilterContext';
 
 const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -52,7 +55,13 @@ function useAuthToken() {
   return getToken;
 }
 
+// Personal taxes, or a company's year-end documents, depending on the scope.
 export default function Fiscal() {
+  const { scope } = useFilter();
+  return scope === 'pro' || typeof scope === 'number' ? <CompanyFiscal /> : <PersonalFiscal />;
+}
+
+function PersonalFiscal() {
   const { t } = useTranslation();
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
   const getToken = useAuthToken();
@@ -291,7 +300,7 @@ export default function Fiscal() {
           <h1 className="text-2xl font-bold">{t('fiscal_title') || 'Fiscalité'}</h1>
           <EyeToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
@@ -314,6 +323,7 @@ export default function Fiscal() {
             <Plus size={18} />
             {t('manual_entry') || 'Saisie manuelle'}
           </button>
+          <ScopeSelect />
         </div>
       </div>
 
