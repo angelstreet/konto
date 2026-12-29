@@ -203,8 +203,8 @@ All endpoints are prefixed with `/api/`.
 #### AI Assistant
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/assistant/settings` | Provider, model and last 4 characters of the key (never the key) |
-| PUT | `/api/assistant/settings` | Check and save a key, or change the model |
+| GET | `/api/assistant/settings` | Provider, model, effort and last 4 characters of the key (never the key) |
+| PUT | `/api/assistant/settings` | Check and save a key, or change the model or the effort level |
 | DELETE | `/api/assistant/settings` | Delete the key |
 | GET | `/api/assistant/models` | Models the key can use |
 | POST | `/api/assistant/chat` | One answer, streamed as one JSON object per line |
@@ -412,6 +412,7 @@ neither has `ON DELETE CASCADE` — and unlink any asset referencing it through
 | user_id | INTEGER PK | Owner |
 | provider | TEXT | `anthropic`, `openai`, `mistral` or `openrouter` |
 | model | TEXT | Model id |
+| effort | TEXT | `low`, `medium`, `high`, `xhigh` or `max`; NULL = default. Reset when the model changes |
 | api_key | TEXT | Key, encrypted with `DB_ENCRYPTION_KEY` |
 | key_hint | TEXT | Last 4 characters |
 | updated_at | TEXT | ISO datetime |
