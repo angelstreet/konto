@@ -9,6 +9,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          calcInvestmentDiff, calcInvDiff, getCryptoEurPrices, updateCryptoBalanceNative,
          getFiatEurRates, accountBalanceEur } from '../shared.js';
 import { netWorthEur } from '../money.js';
+import { ownsAccount, ownsCompany } from '../ownership.js';
 import { parseSmoobuCredentials, smoobuFetch } from '../smoobu-client.js';
 import { estimatePropertyPrice } from '../services/propertyEstimation.js';
 import { createPatrimoineSnapshot, MAX_PLAUSIBLE_EUR } from '../services/snapshots.js';
@@ -608,6 +609,7 @@ router.get('/api/assets/:id/cashflow', async (c) => {
 router.post('/api/assets', async (c) => {
   const userId = await getUserId(c);
   const body = await c.req.json() as any;
+  if (body.linked_loan_account_id && !(await ownsAccount(userId, body.linked_loan_account_id))) return c.json({ error: 'Unknown loan account' }, 400);
   const result = await db.execute({
     sql: `INSERT INTO assets (user_id, type, name, purchase_price, notary_fees, travaux, purchase_date, current_value, current_value_date, photo_url, linked_loan_account_id, notes, address, citycode, latitude, longitude, surface, property_type, estimated_value, estimated_price_m2, estimation_date, property_usage, monthly_rent, tenant_name, kozy_property_id, usage, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [userId, body.type, body.name, body.purchase_price || null, body.notary_fees || null, body.travaux || null, body.purchase_date || null, body.current_value || null, body.current_value_date || null, body.photo_url || null, body.linked_loan_account_id || null, body.notes || null, body.address || null, body.citycode || null, body.latitude || null, body.longitude || null, body.surface || null, body.property_type || null, body.estimated_value || null, body.estimated_price_m2 || null, body.estimated_value ? new Date().toISOString() : null, body.property_usage || 'principal', body.monthly_rent || null, body.tenant_name || null, body.kozy_property_id || null, body.usage || 'personal', body.company_id || null]
@@ -633,8 +635,12 @@ router.patch('/api/assets/:id', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json() as any;
 
-  const owned = await db.execute({ sql: 'SELECT id FROM assets WHERE id = ? AND user_id = ?', args: [id, userId] });
+  const owned = await db.execute({ sql: 'SELECT id, linked_loan_account_id FROM assets WHERE id = ? AND user_id = ?', args: [id, userId] });
   if (owned.rows.length === 0) return c.json({ error: 'Not found' }, 404);
+
+  // Saving a form sends the stored link back unchanged: only a new link needs checking.
+  if (body.linked_loan_account_id && Number(body.linked_loan_account_id) !== Number(owned.rows[0].linked_loan_account_id)
+      && !(await ownsAccount(userId, body.linked_loan_account_id))) return c.json({ error: 'Unknown loan account' }, 400);
 
   const fields = ['type', 'name', 'purchase_price', 'notary_fees', 'travaux', 'purchase_date', 'current_value', 'current_value_date', 'photo_url', 'linked_loan_account_id', 'notes', 'address', 'citycode', 'latitude', 'longitude', 'surface', 'property_type', 'estimated_value', 'estimated_price_m2', 'estimation_date', 'property_usage', 'monthly_rent', 'tenant_name', 'kozy_property_id', 'usage', 'company_id'];
   const updates: string[] = [];
@@ -1020,7 +1026,7 @@ router.get('/api/report/patrimoine', async (c) => {
 
   const accountsResult = await db.execute({ sql: 'SELECT * FROM bank_accounts WHERE hidden = 0 AND user_id = ?', args: [userId] });
   const assetsResult = await db.execute({
-    sql: `SELECT a.*, ba.balance as loan_balance FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id WHERE a.user_id = ?`,
+    sql: `SELECT a.*, ba.balance as loan_balance FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id AND ba.user_id = a.user_id WHERE a.user_id = ?`,
     args: [userId]
   });
 
@@ -1145,16 +1151,10 @@ router.get('/api/report/patrimoine/last/html', async (c) => {
 
 // ========== INCOME ENTRIES ==========
 
-// The income list shows the company's name, so an entry may only point at the caller's own company.
-async function ownsCompany(userId: number, companyId: unknown): Promise<boolean> {
-  const row = await db.execute({ sql: 'SELECT 1 FROM companies WHERE id = ? AND user_id = ?', args: [Number(companyId), userId] });
-  return row.rows.length > 0;
-}
-
 router.get('/api/income', async (c) => {
   const userId = await getUserId(c);
   const result = await db.execute({
-    sql: `SELECT ie.*, co.name as company_name FROM income_entries ie LEFT JOIN companies co ON co.id = ie.company_id WHERE ie.user_id = ? ORDER BY ie.year DESC, ie.start_date DESC, ie.employer`,
+    sql: `SELECT ie.*, co.name as company_name FROM income_entries ie LEFT JOIN companies co ON co.id = ie.company_id AND co.user_id = ie.user_id WHERE ie.user_id = ? ORDER BY ie.year DESC, ie.start_date DESC, ie.employer`,
     args: [userId]
   });
   return c.json({ entries: result.rows });
@@ -1705,7 +1705,7 @@ router.get('/api/properties/roi', async (c) => {
                  a.kozy_property_id,
                  ld.monthly_payment as loan_monthly, ld.insurance_monthly as loan_insurance
           FROM assets a
-          LEFT JOIN loan_details ld ON ld.bank_account_id = a.linked_loan_account_id
+          LEFT JOIN loan_details ld ON ld.bank_account_id = a.linked_loan_account_id AND ld.user_id = a.user_id
           WHERE a.type = 'real_estate' AND a.user_id = ?`,
     args: [userId],
   });
@@ -2015,7 +2015,7 @@ router.get('/api/dashboard', async (c) => {
   const assetsResult = await db.execute({
     sql: `SELECT a.id, a.type, a.name, a.current_value, a.purchase_price, a.notary_fees, a.travaux,
                  a.property_usage, a.address, ba.id as linked_loan_id, ba.balance as loan_balance
-          FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id WHERE ${assetWhere}`,
+          FROM assets a LEFT JOIN bank_accounts ba ON ba.id = a.linked_loan_account_id AND ba.user_id = a.user_id WHERE ${assetWhere}`,
     args: assetParams
   });
   const assets = assetsResult.rows as any[];

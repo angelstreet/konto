@@ -7,6 +7,7 @@ import { randomBytes } from 'crypto';
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import db from '../db.js';
+import { ownsCompany, ownsTransaction } from '../ownership.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { connectionPage, connectionErrorText } from '../connectionPage.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
@@ -70,7 +71,7 @@ router.get('/api/drive/health', async (c) => {
   const userId = await getUserId(c);
   const result = await db.execute({
     sql: `SELECT dc.*, co.name AS company_name FROM drive_connections dc
-          LEFT JOIN companies co ON co.id = dc.company_id
+          LEFT JOIN companies co ON co.id = dc.company_id AND co.user_id = dc.user_id
           WHERE dc.user_id = ? AND dc.status IN ('active', 'expired') ORDER BY dc.id`,
     args: [userId],
   });
@@ -438,6 +439,7 @@ router.post('/api/invoices/scan', async (c) => {
   const userId = await getUserId(c);
   const body = await c.req.json().catch(() => ({}));
   const companyId = body.company_id || null;
+  if (companyId && !(await ownsCompany(userId, companyId))) return c.json({ error: 'Unknown company' }, 400);
 
   // Drive connection is global (one per user), folders are per-company
   // Never another company's Drive: the general connection, else this company's own.
@@ -532,18 +534,19 @@ router.post('/api/invoices/scan', async (c) => {
             const matchQuery = companyId
               ? `SELECT t.id, t.label, t.amount, t.date FROM transactions t
                  JOIN bank_accounts ba ON t.bank_account_id = ba.id
-                 WHERE ba.company_id = ? AND ba.type = 'checking'
+                 WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking'
                  AND t.date BETWEEN date(?, '-30 days') AND date(?, '+30 days')
                  AND t.id NOT IN (SELECT transaction_id FROM invoice_cache WHERE transaction_id IS NOT NULL)
                  AND ${blocklist_sql}
                  LIMIT 50`
               : `SELECT t.id, t.label, t.amount, t.date FROM transactions t
-                 WHERE t.date BETWEEN date(?, '-30 days') AND date(?, '+30 days')
+                 JOIN bank_accounts ba ON t.bank_account_id = ba.id
+                 WHERE ba.user_id = ? AND t.date BETWEEN date(?, '-30 days') AND date(?, '+30 days')
                  AND t.id NOT IN (SELECT transaction_id FROM invoice_cache WHERE transaction_id IS NOT NULL)
                  LIMIT 50`;
             const matchArgs = companyId
-              ? [companyId, dateStr, dateStr]
-              : [dateStr, dateStr];
+              ? [userId, companyId, dateStr, dateStr]
+              : [userId, dateStr, dateStr];
 
             const txMatches = await db.execute({ sql: matchQuery, args: matchArgs });
             console.log(`[SCAN] ${file.name} → ${txMatches.rows.length} candidates in date range`);
@@ -654,10 +657,10 @@ router.get('/api/invoices/debug', async (c) => {
       const candidates = await db.execute({
         sql: `SELECT t.id, t.label, t.amount, t.date, ABS(ABS(t.amount) - ?) as amt_diff
               FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id
-              WHERE ba.company_id = ? AND ba.type = 'checking'
+              WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking'
               AND t.date BETWEEN date(?, '-60 days') AND date(?, '+60 days')
               ORDER BY ABS(ABS(t.amount) - ?) LIMIT 5`,
-        args: [amt, cid, dateStr, dateStr, amt]
+        args: [amt, userId, cid, dateStr, dateStr, amt]
       });
       entry.nearest_transactions = candidates.rows;
     }
@@ -936,7 +939,7 @@ router.get('/api/invoices', async (c) => {
   const companyId = c.req.query('company_id');
   const matched = c.req.query('matched'); // 'true', 'false', or omit for all
 
-  let sql = 'SELECT ic.*, t.label as tx_label, t.amount as tx_amount, t.date as tx_date FROM invoice_cache ic LEFT JOIN transactions t ON ic.transaction_id = t.id WHERE ic.user_id = ?';
+  let sql = 'SELECT ic.*, t.label as tx_label, t.amount as tx_amount, t.date as tx_date FROM invoice_cache ic LEFT JOIN transactions t ON ic.transaction_id = t.id AND t.bank_account_id IN (SELECT id FROM bank_accounts WHERE user_id = ic.user_id) WHERE ic.user_id = ?';
   const args: any[] = [userId];
 
   if (companyId) {
@@ -970,11 +973,7 @@ router.post('/api/invoices/:id/match', async (c) => {
   const { transaction_id } = body;
   const userId = await getUserId(c);
   // The invoice list shows the matched transaction, so it must be the caller's own too.
-  const transaction = await db.execute({
-    sql: 'SELECT 1 FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id WHERE t.id = ? AND ba.user_id = ?',
-    args: [Number(transaction_id), userId]
-  });
-  if (transaction.rows.length === 0) return c.json({ error: 'Unknown transaction' }, 400);
+  if (!(await ownsTransaction(userId, transaction_id))) return c.json({ error: 'Unknown transaction' }, 400);
   const updated = await db.execute({
     sql: 'UPDATE invoice_cache SET transaction_id = ?, match_confidence = 1.0 WHERE id = ? AND user_id = ?',
     args: [Number(transaction_id), Number(id), userId]
@@ -1011,12 +1010,12 @@ router.get('/api/invoices/stats', async (c) => {
     const start = `${year}-01-01`, end = `${year + 1}-01-01`;
     const cid = Number(companyId);
     const totalRes = await db.execute({
-      sql: `SELECT COUNT(*) as c FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql}`,
-      args: [cid, start, end]
+      sql: `SELECT COUNT(*) as c FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql}`,
+      args: [userId, cid, start, end]
     });
     const matchedRes = await db.execute({
-      sql: `SELECT COUNT(*) as c FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql} AND EXISTS (SELECT 1 FROM invoice_cache ic WHERE ic.transaction_id = t.id)`,
-      args: [cid, start, end]
+      sql: `SELECT COUNT(*) as c FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql} AND EXISTS (SELECT 1 FROM invoice_cache ic WHERE ic.transaction_id = t.id AND ic.user_id = ba.user_id)`,
+      args: [userId, cid, start, end]
     });
     const total = Number(totalRes.rows[0]?.c || 0);
     const matched = Number(matchedRes.rows[0]?.c || 0);
@@ -1034,6 +1033,7 @@ router.get('/api/invoices/stats', async (c) => {
 
 // Transactions with invoice status (for company rapprochement view)
 router.get('/api/invoices/transactions', async (c) => {
+  const userId = await getUserId(c);
   const companyId = c.req.query('company_id');
   const year = parseInt(c.req.query('year') || String(new Date().getFullYear() - 1));
   const matched = c.req.query('matched');
@@ -1042,9 +1042,9 @@ router.get('/api/invoices/transactions', async (c) => {
   let sql = `SELECT t.id, t.label, t.amount, t.date, t.category,
     ic.id as invoice_id, ic.filename, ic.drive_file_id, ic.vendor, ic.amount_ht, ic.date as invoice_date
     FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id
-    LEFT JOIN invoice_cache ic ON ic.transaction_id = t.id
-    WHERE ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql}`;
-  const args: any[] = [Number(companyId), start, end];
+    LEFT JOIN invoice_cache ic ON ic.transaction_id = t.id AND ic.user_id = ba.user_id
+    WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql}`;
+  const args: any[] = [userId, Number(companyId), start, end];
   if (matched === 'true') sql += ' AND ic.id IS NOT NULL';
   else if (matched === 'false') sql += ' AND ic.id IS NULL';
   sql += ' ORDER BY t.date DESC';
@@ -1075,6 +1075,7 @@ router.post('/api/invoices/link', async (c) => {
   // Verify ownership
   const check = await db.execute({ sql: 'SELECT id FROM invoice_cache WHERE id = ? AND user_id = ?', args: [invoice_id, userId] });
   if (check.rows.length === 0) return c.json({ error: 'Not found' }, 404);
+  if (!(await ownsTransaction(userId, transaction_id))) return c.json({ error: 'Unknown transaction' }, 400);
   // Unlink any existing invoice for this transaction first
   await db.execute({ sql: 'UPDATE invoice_cache SET transaction_id = NULL WHERE transaction_id = ? AND user_id = ?', args: [transaction_id, userId] });
   // Link
@@ -1090,6 +1091,7 @@ router.post('/api/invoices/upload', async (c) => {
   const transactionId = Number(formData.get('transaction_id'));
   const companyId = formData.get('company_id') ? Number(formData.get('company_id')) : null;
   if (!file || !transactionId) return c.json({ error: 'Missing file or transaction_id' }, 400);
+  if (!(await ownsTransaction(userId, transactionId))) return c.json({ error: 'Unknown transaction' }, 400);
 
   const connSql = companyId
     ? 'SELECT * FROM drive_connections WHERE user_id = ? AND company_id = ? AND status = ? LIMIT 1'
