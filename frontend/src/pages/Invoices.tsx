@@ -5,6 +5,7 @@ import { Search, RefreshCw, CloudOff, ArrowLeft, FolderOpen, Check, Paperclip, U
 import { useNavigate } from 'react-router-dom';
 import { useAuthFetch, useApi } from '../useApi';
 import DriveFolderPickerModal from '../components/DriveFolderPickerModal';
+import { activeFirst, companyOptionLabel } from '../lib/company';
 
 interface Invoice {
   id: number;
@@ -34,6 +35,7 @@ interface Stats {
 interface Company {
   id: number;
   name: string;
+  ceased_at?: string | null;
 }
 
 interface TxRow {
@@ -249,8 +251,8 @@ export default function Invoices() {
             className="text-xs px-2 py-1.5 bg-surface border border-border rounded-lg"
           >
             <option value="">Personnel</option>
-            {companies?.map(c => (
-              <option key={c.id} value={c.id}>{c.name}</option>
+            {activeFirst(companies || []).map(c => (
+              <option key={c.id} value={c.id}>{companyOptionLabel(c)}</option>
             ))}
           </select>
           <button

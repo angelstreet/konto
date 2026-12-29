@@ -9,6 +9,7 @@ import EyeToggle from '../components/EyeToggle';
 import { useFilter } from '../FilterContext';
 import ScopeSelect from '../components/ScopeSelect';
 import { usePreferences } from '../PreferencesContext';
+import { companyOptionLabel } from '../lib/company';
 
 
 const COLORS = ['#3b82f6', '#8b5cf6', '#f59e0b', '#ef4444', '#22c55e', '#ec4899', '#6b7280'];
@@ -133,7 +134,7 @@ export default function Analytics() {
             >
               <option value="pro">Toutes</option>
               {companies.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>{companyOptionLabel(c)}</option>
               ))}
             </select>
           )}

@@ -52,6 +52,34 @@ describe('Companies CRUD', () => {
     expect(body.error).toBeDefined();
   });
 
+  const patch = (id: number, body: unknown) => fetch(`${API}/api/companies/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  it('PATCH ceased_at — sets, keeps and clears the cessation date', async () => {
+    const set = await patch(createdId, { ceased_at: '2025-06-30' });
+    expect(set.status).toBe(200);
+    expect((await set.json()).ceased_at).toBe('2025-06-30');
+
+    const renamed = await patch(createdId, { name: '__test_company_ceased__' });
+    expect((await renamed.json()).ceased_at).toBe('2025-06-30');
+
+    const cleared = await patch(createdId, { ceased_at: null });
+    expect((await cleared.json()).ceased_at).toBeNull();
+  });
+
+  it('PATCH ceased_at — rejects anything but a real date', async () => {
+    for (const bad of ['30/06/2025', '2025-02-30', '', 20250630]) {
+      expect((await patch(createdId, { ceased_at: bad })).status).toBe(400);
+    }
+  });
+
+  it('PATCH — unknown company returns 404', async () => {
+    expect((await patch(999999999, { name: 'x' })).status).toBe(404);
+  });
+
   it('POST /api/companies/:id/unlink-all — unlinks accounts', async () => {
     const res = await fetch(`${API}/api/companies/${createdId}/unlink-all`, {
       method: 'POST',

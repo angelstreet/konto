@@ -1,12 +1,14 @@
 import { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import { API } from './config';
 import { useApi } from './useApi';
+import { activeFirst } from './lib/company';
 
 type Scope = 'all' | 'personal' | 'pro' | number;
 
 interface Company {
   id: number;
   name: string;
+  ceased_at: string | null;
 }
 
 interface FilterContextValue {
@@ -42,7 +44,7 @@ export function FilterProvider({ children }: { children: ReactNode }) {
 
   const companies = useMemo(() => {
     if (!rawCompanies || !Array.isArray(rawCompanies)) return [];
-    return rawCompanies.map((c: any) => ({ id: c.id, name: c.name }));
+    return activeFirst(rawCompanies.map((c: any) => ({ id: c.id, name: c.name, ceased_at: c.ceased_at ?? null })));
   }, [rawCompanies]);
 
   // Validate stored scope — if company_id doesn't exist, fallback
