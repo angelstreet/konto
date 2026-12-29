@@ -48,8 +48,8 @@ export default function PatrimoineCard({
   const closeSearch = () => { setSearchOpen(false); setSearch(''); };
 
   return (
-    <div className="card px-4 pb-2 sm:px-7">
-      <div className="flex items-center gap-3.5 sm:gap-6 h-14 border-b border-border">
+    <div className="card px-4 pb-1.5 sm:px-7">
+      <div className="flex items-center gap-3.5 sm:gap-6 h-11 border-b border-border">
         {(['actif', 'passif'] as Side[]).map(s => {
           const active = side === s;
           const disabled = s === 'passif' && !hasPassif;
@@ -59,7 +59,7 @@ export default function PatrimoineCard({
               onClick={() => { setSelectedSide(s); closeSearch(); }}
               disabled={disabled}
               aria-pressed={active}
-              className={`${searchOpen && !active ? 'max-sm:hidden' : ''} relative h-14 flex items-center gap-2 text-sm sm:text-base font-medium whitespace-nowrap transition-colors ${
+              className={`${searchOpen && !active ? 'max-sm:hidden' : ''} relative h-11 flex items-center gap-2 text-sm sm:text-base font-medium whitespace-nowrap transition-colors ${
                 active ? 'text-accent-400' : disabled ? 'text-muted/40 cursor-not-allowed' : 'text-muted hover:text-white'
               }`}
             >
@@ -81,7 +81,7 @@ export default function PatrimoineCard({
               onChange={e => setSearch(e.target.value)}
               placeholder={t('patrimoine_search')}
               aria-label={t('patrimoine_search')}
-              className="w-52 min-w-0 h-9 px-3.5 text-sm bg-background border border-border rounded-full text-white placeholder:text-muted focus:outline-none focus:border-accent-500"
+              className="w-52 min-w-0 h-8 px-3.5 text-sm bg-background border border-border rounded-full text-white placeholder:text-muted focus:outline-none focus:border-accent-500"
             />
           )}
           <button
@@ -102,10 +102,10 @@ export default function PatrimoineCard({
       )}
 
       {sections.map(({ kind, rows: list, total: subtotal }) => (
-        <section key={kind} className="border-b border-border last:border-0 pb-2 last:pb-0">
+        <section key={kind} className="border-b border-border last:border-0 pb-1 last:pb-0">
           {/* Loans are the whole Passifs tab, so they need no heading. */}
           {kind !== 'loan' && (
-            <h3 className="flex justify-between pt-4 pb-1 text-[13px] font-semibold text-muted">
+            <h3 className="flex justify-between pt-2.5 pb-0.5 text-[13px] font-semibold text-muted">
               {t(SECTION_LABELS[kind])}
               {list.length > 1 && <span className="num font-medium">{fc(subtotal)}</span>}
             </h3>
@@ -114,9 +114,9 @@ export default function PatrimoineCard({
             const Icon = TYPE_ICONS[r.typeKey] || CircleDashed;
             const showGain = kind !== 'loan' && !!r.gain;
             return (
-              <div key={r.id} className="flex items-center gap-2.5 sm:gap-3.5 h-12 text-sm border-b border-white/5 last:border-0">
-                <span className="icon-tile w-8 h-8" style={{ color: TYPE_COLORS[r.typeKey] || DEFAULT_COLOR }}>
-                  <Icon size={16} strokeWidth={1.6} aria-hidden />
+              <div key={r.id} className="flex items-center gap-2.5 sm:gap-3.5 h-8 text-sm border-b border-white/5 last:border-0">
+                <span className="icon-tile w-[22px] h-[22px]" style={{ color: TYPE_COLORS[r.typeKey] || DEFAULT_COLOR }}>
+                  <Icon size={12} strokeWidth={1.6} aria-hidden />
                 </span>
                 <span className="truncate font-medium flex-1 min-w-0" title={r.name}>
                   {r.name}
