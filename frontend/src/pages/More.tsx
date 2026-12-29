@@ -26,14 +26,10 @@ interface MenuGroup {
 
 const menuGroups: MenuGroup[] = [
   {
-    labelKey: '',
+    labelKey: 'nav_group_analyse',
     items: [
-      { path: '/assistant', icon: PAGE_ICONS['/assistant'], labelKey: 'nav_assistant' },
       { path: '/analyses-ia', icon: PAGE_ICONS['/analyses-ia'], labelKey: 'nav_insights' },
     ],
-  },
-  {
-    labelKey: 'nav_group_analyse',
     subGroups: [
       {
         labelKey: 'nav_scope_perso',
@@ -168,7 +164,7 @@ export default function More() {
 
             {/* Nested subgroups */}
             {group.subGroups && (
-              <div className="space-y-2">
+              <div className={group.items ? 'space-y-2 mt-2' : 'space-y-2'}>
                 {group.subGroups.map((sg, si) => {
                   const key = `${gi}-${si}`;
                   const isOpen = openSubs.has(key);

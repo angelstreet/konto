@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ArrowDown, ArrowUp, FileText, Plus, RotateCcw, Settings, Square, SquarePen, X } from 'lucide-react';
-import { PAGE_ICONS } from '../lib/icons';
-import AiProviderSettings from '../components/AiProviderSettings';
-import AssistantText from '../components/AssistantText';
-import SuggestionCard from '../components/SuggestionCard';
-import { useAssistant } from '../AssistantContext';
+import { PAGE_ICONS } from '../../lib/icons';
+import AiProviderSettings from '../AiProviderSettings';
+import AssistantText from '../AssistantText';
+import SuggestionCard from '../SuggestionCard';
+import { useAssistant } from '../../AssistantContext';
 
 const PageIcon = PAGE_ICONS['/assistant'];
 
@@ -18,9 +18,9 @@ const DEMO_OPENING = [1, 3];
 /** The demo opens on an example conversation, once: a new conversation then starts empty. */
 let demoOpened = false;
 
-export default function Assistant() {
+export default function AssistantPanel() {
   const { t } = useTranslation();
-  const { settings, messages, activity, pdf, attach, detach, send, retry, stop, reset } = useAssistant();
+  const { open, setOpen, settings, messages, activity, pdf, attach, detach, send, retry, stop, reset } = useAssistant();
   const [draft, setDraft] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [pdfError, setPdfError] = useState(false);
@@ -28,6 +28,7 @@ export default function Assistant() {
   const textArea = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
+  const scroller = useRef<HTMLDivElement>(null);
 
   const demo = !!settings?.demo;
   const ready = demo || (!!settings?.configured && !!settings.model);
@@ -40,17 +41,16 @@ export default function Assistant() {
   }, [demo, activity, asked.length, send, t]);
 
   // Follow the answer as it grows, unless the user scrolled up to read.
+  const toEnd = () => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; };
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    follow.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 120;
+    setAtEnd(follow.current);
+  };
   useEffect(() => {
-    const onScroll = () => {
-      follow.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120;
-      setAtEnd(follow.current);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-  useEffect(() => {
-    if (messages.length && follow.current) window.scrollTo(0, document.documentElement.scrollHeight);
-  }, [messages, activity]);
+    if (messages.length && follow.current) toEnd();
+  }, [messages, activity, open]);
 
   useEffect(() => {
     const el = textArea.current;
@@ -72,16 +72,22 @@ export default function Assistant() {
   const chips = messages.length === 0 ? examples : demo && !activity ? examples.filter((q) => !asked.includes(q)) : [];
 
   return (
-    // Fills the screen, over the bottom padding of the layout, so the message box stays at the very bottom.
-    <div className="flex flex-col max-w-[45rem] mx-auto min-h-[calc(100dvh-0.75rem)] -mb-32 pb-[calc(57px+env(safe-area-inset-bottom))] md:-mb-16 md:pb-0">
-      <header className="sticky top-0 z-20 -mt-3 pt-3 pb-6 grid grid-cols-[1fr_auto_1fr] items-center pointer-events-none">
+    <section
+      role="dialog" aria-label={t('nav_assistant')}
+      onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
+      className={`${open ? 'flex' : 'hidden'} fixed z-[55] flex-col bg-background inset-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:inset-auto md:right-4 md:bottom-4 md:w-[28rem] md:h-[min(44rem,calc(100dvh-2rem))] md:p-0 md:border md:border-border md:rounded-2xl md:shadow-2xl md:overflow-hidden`}
+    >
+    <div ref={scroller} onScroll={onScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+    <div className="flex flex-col min-h-full px-3">
+      <header className="sticky top-0 z-20 pt-3 pb-6 grid grid-cols-[1fr_auto_1fr] items-center pointer-events-none">
         <div aria-hidden="true" className="absolute inset-0 -z-10 backdrop-blur-md [mask-image:linear-gradient(#000_60%,transparent)]" />
         <div className="col-start-2 flex items-center gap-2.5 h-11 pl-1.5 pr-4 rounded-full border border-border bg-surface pointer-events-auto">
           <span className="icon-tile w-8 h-8 text-accent-400"><PageIcon size={16} /></span>
-          <h1 className="text-sm font-semibold whitespace-nowrap">{t('nav_assistant')}</h1>
+          <h2 className="text-sm font-semibold whitespace-nowrap">{t('nav_assistant')}</h2>
         </div>
+        <div className="flex justify-end pointer-events-auto">
         {(settings?.configured || demo) && (
-          <div className="flex justify-end pointer-events-auto">
+          <>
             {messages.length > 0 && (
               <button onClick={reset} className={ICON_BUTTON} title={t('assistant_new_chat')} aria-label={t('assistant_new_chat')}><SquarePen size={18} /></button>
             )}
@@ -90,8 +96,10 @@ export default function Assistant() {
                 <Settings size={18} />
               </button>
             )}
-          </div>
+          </>
         )}
+          <button onClick={() => setOpen(false)} className={ICON_BUTTON} title={t('assistant_close')} aria-label={t('assistant_close')}><X size={18} /></button>
+        </div>
       </header>
 
       {!settings?.configured && !demo ? (
@@ -154,10 +162,10 @@ export default function Assistant() {
           </div>
 
           {ready && (
-            <div className="sticky z-10 bottom-[calc(57px+env(safe-area-inset-bottom))] md:bottom-0 pt-6 pb-3 bg-gradient-to-t from-background from-80% to-transparent">
+            <div className="sticky z-10 bottom-0 pt-6 pb-3 bg-gradient-to-t from-background from-80% to-transparent">
               {!atEnd && messages.length > 0 && (
                 <button
-                  type="button" onClick={() => window.scrollTo(0, document.documentElement.scrollHeight)}
+                  type="button" onClick={toEnd}
                   className={`${ROUND} absolute -top-8 left-1/2 -translate-x-1/2 bg-surface border border-border hover:bg-surface-hover`}
                   title={t('assistant_latest')} aria-label={t('assistant_latest')}
                 ><ArrowDown size={18} /></button>
@@ -207,5 +215,7 @@ export default function Assistant() {
         </>
       )}
     </div>
+    </div>
+    </section>
   );
 }

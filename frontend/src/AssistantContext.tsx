@@ -53,6 +53,8 @@ const MAX_MESSAGES = 30;
 export const MAX_PDF_BYTES = 3 * 1024 * 1024;
 
 interface AssistantState {
+  open: boolean;
+  setOpen: (open: boolean) => void;
   settings: AssistantSettings | null;
   settingsFailed: boolean;
   setSettings: (s: AssistantSettings) => void;
@@ -107,6 +109,7 @@ function toHistory(messages: ChatMessage[], attached: File | undefined) {
 /** Keeps the conversation while the user moves around the app. It is gone on logout or reload. */
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const authFetch = useAuthFetch();
+  const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<AssistantSettings | null>(null);
   const [settingsFailed, setSettingsFailed] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -184,7 +187,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   }, [authFetch]);
 
   const value = useMemo<AssistantState>(() => ({
-    settings, settingsFailed, setSettings, reloadSettings, messages, activity, pdf,
+    open, setOpen, settings, settingsFailed, setSettings, reloadSettings, messages, activity, pdf,
     attach: async (file) => {
       if (file.size === 0 || file.size > MAX_PDF_BYTES || !(await file.slice(0, 5).text()).startsWith('%PDF-')) return false;
       setPdf({ file, data: await toBase64(file) });
@@ -248,7 +251,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     },
     ignore: (messageId, suggestionId) => patch(messageId, suggestionId, { outcome: 'ignored' }),
     edit: (messageId, suggestionId, draft) => patch(messageId, suggestionId, { draft }),
-  }), [settings, settingsFailed, reloadSettings, messages, activity, pdf, run, patch, authFetch]);
+  }), [open, settings, settingsFailed, reloadSettings, messages, activity, pdf, run, patch, authFetch]);
 
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }
