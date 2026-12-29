@@ -415,7 +415,7 @@ export function parseFiscalDocument(input: string): ParsedFiscalDocument {
 
 // The PDF library expects a browser's DOMMatrix. Locally a native canvas module
 // supplies it; the serverless host has none, and reading text needs no real one.
-function ensureDomMatrix() {
+export function ensureDomMatrix() {
   const g = globalThis as any;
   if (typeof g.DOMMatrix !== 'undefined') return;
   g.DOMMatrix = class DOMMatrix {

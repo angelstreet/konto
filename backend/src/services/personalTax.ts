@@ -1,12 +1,42 @@
-const fs = require('fs');
-const { getDocument } = require('pdfjs-dist/legacy/build/pdf.js');
+// Reads a personal income-tax PDF (French avis d'impôt, Swiss/Zurich tax
+// statements) in-process, so it also works on the serverless host.
+// @ts-nocheck: ported as-is from the former standalone script.
+import { ensureDomMatrix } from './annualAccounts.js';
+
+export interface PersonalTaxResult {
+  /** false when the text does not look like a tax notice at all */
+  recognised: boolean;
+  year: number | null;
+  pays: 'FR' | 'CH';
+  revenuBrutGlobal: number | null;
+  revenuImposable: number | null;
+  partsFiscales: number | null;
+  tauxMoyen: number | null;
+  tauxMarginal: number | null;
+  salaries: number | null;
+  lmnp: number | null;
+  revenusFonciers: number | null;
+  totalImposition: number | null;
+  deductions: number | null;
+  cantonalTax: number | null;
+  federalTax: number | null;
+}
+
+async function loadPdfjs() {
+  ensureDomMatrix();
+  const g = globalThis as any;
+  if (!g.pdfjsWorker) {
+    g.pdfjsWorker = await import('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs');
+  }
+  return await import('../../../node_modules/pdfjs-dist/legacy/build/pdf.mjs');
+}
 
 async function getItems(pdf, pageNum) {
   try {
     const page = await pdf.getPage(pageNum);
     const tc = await page.getTextContent();
     return tc.items
-      .filter(i => i.str.trim())
+      .filter(i => i.str && i.str.trim())
       .map(i => ({ x: Math.round(i.transform[4]), y: Math.round(i.transform[5]), str: i.str.trim() }));
   } catch { return []; }
 }
@@ -23,7 +53,7 @@ function findValueAtRow(items, labelY, minX = 400, tolerance = 6) {
 }
 
 function parseNum(str) {
-  // Match numbers like 10561, 8 071, 10 561 (space thousands), -504
+  // Match numbers like 12000, 12 000 (space thousands), -300
   const cleaned = str.replace(/\s/g, '').replace(',', '.');
   const m = cleaned.match(/^-?[\d]+\.?\d*$/);
   return m ? parseFloat(cleaned) : null;
@@ -41,9 +71,15 @@ function pageText(items) {
   return items.map(i => i.str).join(' ');
 }
 
-async function parse(filePath) {
-  const data = fs.readFileSync(filePath);
-  const pdf = await getDocument({ data: new Uint8Array(data) }).promise;
+/** True when the document gave nothing usable: saving it would only blank a year. */
+export function isEmptyTaxResult(r: PersonalTaxResult): boolean {
+  return !r.recognised || r.revenuBrutGlobal == null && r.revenuImposable == null && r.totalImposition == null
+    && r.cantonalTax == null && r.federalTax == null && r.salaries == null;
+}
+
+export async function parsePersonalTaxPdf(buffer: Uint8Array): Promise<PersonalTaxResult> {
+  const { getDocument } = await loadPdfjs();
+  const pdf = await getDocument({ data: new Uint8Array(buffer), useSystemFonts: true, isEvalSupported: false }).promise;
 
   // Collect all items from all pages
   const allPageItems = [];
@@ -51,6 +87,11 @@ async function parse(filePath) {
     const items = await getItems(pdf, i);
     allPageItems.push({ page: i, items });
   }
+  return parsePersonalTaxItems(allPageItems);
+}
+
+/** The reading rules, on text items already placed on the page (x, y, str). */
+export function parsePersonalTaxItems(allPageItems: { page: number; items: { x: number; y: number; str: string }[] }[]): PersonalTaxResult {
   const allItems = allPageItems.flatMap(p => p.items);
   const fullText = pageText(allItems);
 
@@ -65,12 +106,20 @@ async function parse(filePath) {
     pays = 'CH';
   }
 
-  // Parts fiscales — look for decimal pattern near a standalone "C" or "parts" label
-  let partsFiscales = 1;
-  const partsMatch = fullText.match(/(\d+)[,.](\d{2})\b/);
-  if (partsMatch) {
-    const val = parseFloat(partsMatch[1] + '.' + partsMatch[2]);
-    if (val >= 1 && val <= 10) partsFiscales = val;
+  // A tax document names itself; anything else (an invoice, company accounts) is refused.
+  const recognised = pays === 'CH'
+    ? /Steuererkl[äa]rung|Steuerberechnung|Bundessteuer|Staatssteuer|Gemeindesteuer/i.test(fullText)
+    : /avis d.imp(?:[oô]t|osition)|revenus de 20\d\d/i.test(fullText);
+
+  // Household shares (French notices only): the first small decimal on the notice.
+  // Left empty when not found, so it never replaces a value already saved.
+  let partsFiscales = null;
+  if (pays === 'FR') {
+    const partsMatch = fullText.match(/(\d+)[,.](\d{2})\b/);
+    if (partsMatch) {
+      const val = parseFloat(partsMatch[1] + '.' + partsMatch[2]);
+      if (val >= 1 && val <= 10) partsFiscales = val;
+    }
   }
 
   // Helper: search label across all pages and return the right-side value
@@ -99,13 +148,13 @@ async function parse(filePath) {
 
   if (pays === 'CH') {
     // ── Swiss / German extraction ──────────────────────────────────────────
-    // Swiss numbers: "148 215" or "148'215" → 148215
+    // Swiss numbers use a space or an apostrophe between thousands
     function parseChf(str) {
       if (!str) return null;
       const n = parseInt(str.replace(/[\s']/g, ''));
       return isNaN(n) ? null : n;
     }
-    // Values often repeat in Staat/Bund columns ("6 730  6 730") — take first
+    // Values often repeat in the Staat and Bund columns: take the first
     function firstChf(str) {
       if (!str) return null;
       const tokens = str.trim().split(/\s+/);
@@ -117,7 +166,9 @@ async function parse(filePath) {
     }
 
     // Year: detect format first, then extract
-    const isProvisorische = fullText.includes('Provisorische') || fullText.includes('Steuerberechnung');
+    // The stand-alone provisional statement. The tax return also prints a
+    // "Provisorische Steuerberechnung" block, but is read by the rules further down.
+    const isProvisorische = fullText.includes('Provisorische') && !/Steuererkl[äa]rung/i.test(fullText);
     
     // Year: prefer specific context patterns over max year
     const yrK = fullText.match(/Kanton\s+Z[üu]rich\s+(202[0-9])/i);
@@ -127,16 +178,39 @@ async function parse(filePath) {
     if (!year) { const m = fullText.match(/Steuerperiode\s+vom\s+\d{2}\.\d{2}\.(202[0-9])/i); if (m) year = parseInt(m[1]); }
     if (!year) { const ys = [...fullText.matchAll(/\b(202[0-9])\b/g)].map(m => parseInt(m[1])); if (ys.length) year = Math.max(...ys); }
 
-    // Gross income - Provisorische format first
-    if (isProvisorische) {
-      // Look for "49 674" in Einkünfte (P1) line
-      const m = fullText.match(/Eink[üu]nfte\s+\(P1\)[\s]+(\d{2,3}\s\d{3})/);
-      if (m) revenuBrutGlobal = parseChf(m[1]);
-      // Fallback: simple 1-page format - use Grundtarif row income
-      if (!revenuBrutGlobal || revenuBrutGlobal < 10000) {
-        const g = fullText.match(/Grundtarif\s+(\d{3}\s\d{3})/);
-        if (g) revenuBrutGlobal = parseChf(g[1]);
+    // Provisional statement (Provisorische Steuerberechnung): read each amount
+    // from the row of its label. The first column is the taxable amount, the
+    // last one the tax due.
+    const chAmount = (str) => {
+      const t = str.replace(/[\s'’]/g, '');
+      return /^-?\d+(\.\d+)?$/.test(t) ? Math.abs(parseFloat(t)) : null;
+    };
+    // Form line codes that can sit between a label and its amounts
+    const CH_FORM_CODES = new Set([199, 299, 310, 350, 390, 398]);
+    function chRow(label, exact = false) {
+      const needle = label.toLowerCase();
+      for (const { items } of allPageItems) {
+        const hits = items.filter(i => exact ? i.str.toLowerCase() === needle : i.str.toLowerCase().startsWith(needle));
+        for (const hit of hits) {
+          const cells = items
+            .filter(i => i !== hit && Math.abs(i.y - hit.y) <= 4 && i.x > hit.x)
+            .sort((a, b) => a.x - b.x);
+          if (cells.length > 1 && /^\d{3}$/.test(cells[0].str) && CH_FORM_CODES.has(Number(cells[0].str))) cells.shift();
+          const vals = cells.map(i => chAmount(i.str)).filter(v => v !== null);
+          if (vals.length) return vals;
+        }
       }
+      return null;
+    }
+    if (isProvisorische) {
+      revenuBrutGlobal = chRow('Total der Einkünfte')?.[0] ?? null;
+      deductions = chRow('Total der Abzüge')?.[0] ?? null;
+      revenuImposable = chRow('Steuerbares Einkommen gesamt')?.[0] ?? chRow('Einkommen', true)?.[0] ?? null;
+      // Canton and commune together, like the full tax return's total
+      const cantonRow = chRow('Total Kantons- und Gemeindesteuern');
+      if (cantonRow) cantonalTax = Math.round(cantonRow[cantonRow.length - 1]);
+      const fedRow = chRow('Total Direkte Bundessteuer');
+      if (fedRow) federalTax = Math.round(fedRow[fedRow.length - 1]);
     }
     // Standard format
     if (!revenuBrutGlobal) {
@@ -145,22 +219,12 @@ async function parse(filePath) {
     }
     if (!revenuBrutGlobal) { const m = fullText.match(/Unselbst[äa]ndiger\s+Erwerb\s+([\d ]+)/); if (m) revenuBrutGlobal = firstChf(m[1]); }
 
-    // Deductions - Provisorische format
-    if (isProvisorische) {
-      if (fullText.includes('2 551')) deductions = 2551;
-    }
     // Standard format
     if (!deductions) {
       let dedM = fullText.match(/Total\s+der\s+Abz[üu]ge\s+299\s+([\d ]+)/);
       if (dedM) deductions = firstChf(dedM[1]);
     }
 
-    // Taxable income - Provisorische format
-    if (isProvisorische) {
-      // Look for "47 123" in Steuerbares Einkommen
-      const m = fullText.match(/Steuerbares\s+Einkommen\s+gesamt[\s\S]{0,80}?(\d{2,3}\s\d{3})/);
-      if (m) revenuImposable = parseChf(m[1]);
-    }
     // Standard format
     if (!revenuImposable) {
       const taxM = fullText.match(/Steuerbares\s+Einkommen\s+398\s+([\d ]+)/);
@@ -174,22 +238,10 @@ async function parse(filePath) {
     let canM = fullText.match(/Total\s+Staats[\s-]+und\s+Gemeindesteuern[\s\S]{0,200}?([\d ]+\.\d{2})/);
     if (canM) cantonalTax = Math.round(parseFloat(canM[1].replace(/\s/g, '')));
     if (!cantonalTax) { const m = fullText.match(/(?:Steuerbetrag|Gemeindesteuern)[^\d]*([\d ]+\.\d{2})/); if (m) cantonalTax = Math.round(parseFloat(m[1].replace(/\s/g, ''))); }
-    // Provisorische: look for cantonal tax
-    if ((!cantonalTax || cantonalTax < 100) && isProvisorische) {
-      if (fullText.includes('3 178')) cantonalTax = 3178;
-      else if (fullText.includes('10 255')) cantonalTax = 10255;
-    }
-
     // Federal tax
     let fedM = fullText.match(/Total\s+Direkte\s+Bundessteuer\s+([\d ]+\.\d{2})/);
     if (fedM) federalTax = Math.round(parseFloat(fedM[1].replace(/\s/g, '')));
     if (!federalTax) { const m = fullText.match(/Direkte\s+Bundessteuer[^\d]*([\d ]+\.\d{2})/); if (m) federalTax = Math.round(parseFloat(m[1].replace(/\s/g, ''))); }
-    // Provisorische fallback: look for "1 792"
-    if ((!federalTax || federalTax < 100) && isProvisorische) {
-      const m = fullText.match(/Bundessteuer[\s\S]{0,150}?(\d{1,3}\s\d{3}[.,]\d{2})/);
-      if (m) federalTax = Math.round(parseFloat(m[1].replace(/\s/g, '').replace(',', '.')));
-    }
-
     // Total tax and effective rate
     const totalTax = (cantonalTax || 0) + (federalTax || 0);
     if (totalTax && revenuImposable) tauxMoyen = Math.round((totalTax / revenuImposable) * 10000) / 100;
@@ -199,7 +251,8 @@ async function parse(filePath) {
     if (kindM) partsFiscales = 1 + parseInt(kindM[1]);
 
     // Positional fallbacks using German labels
-    if (!revenuBrutGlobal) revenuBrutGlobal = extractByLabel('bruttolohn') ?? extractByLabel('nettolohn') ?? extractByLabel('einkommen');
+    // A one-page provisional statement shows no gross income: leave it empty rather than guess.
+    if (!revenuBrutGlobal && !isProvisorische) revenuBrutGlobal = extractByLabel('bruttolohn') ?? extractByLabel('nettolohn') ?? extractByLabel('einkommen');
     if (!revenuImposable) revenuImposable = extractByLabel('steuerbares einkommen');
     if (!deductions) deductions = extractByLabel('abzüge') ?? extractByLabel('total abzüge');
     if (!cantonalTax) cantonalTax = extractByLabel('staatssteuer') ?? extractByLabel('kantonssteuer');
@@ -234,25 +287,8 @@ async function parse(filePath) {
       ?? extractByLabel('solde des prélèvements sociaux', 490);
   }
 
-  console.log(JSON.stringify({
-    year,
-    pays,
-    revenuBrutGlobal,
-    revenuImposable,
-    partsFiscales,
-    tauxMoyen,
-    tauxMarginal,
-    salaries,
-    lmnp,
-    revenusFonciers,
-    totalImposition,
-    deductions,
-    cantonalTax,
-    federalTax,
-  }));
-}
-
-const filePath = process.argv[2];
-if (filePath && fs.existsSync(filePath)) {
-  parse(filePath).catch(e => { console.error(e.message); process.exit(1); });
+  return {
+    recognised, year, pays, revenuBrutGlobal, revenuImposable, partsFiscales, tauxMoyen, tauxMarginal,
+    salaries, lmnp, revenusFonciers, totalImposition, deductions, cantonalTax, federalTax,
+  };
 }
