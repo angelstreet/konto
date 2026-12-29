@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { getUserId, decryptDriveConn, getDriveAccessToken } from '../shared.js';
 import { parseFiscalDocument, extractPdfText, driveFileIdFromLink, type ParsedFiscalDocument } from '../services/annualAccounts.js';
+import { parsePersonalTaxPdf, isEmptyTaxResult } from '../services/personalTax.js';
 
 const router = new Hono();
 
@@ -73,6 +74,8 @@ router.post('/api/fiscal/upload', async (c) => {
   if (!file) return c.json({ error: 'file is required' }, 400);
 
   const extracted = await extractFiscalFromPDF(file);
+  // Nothing readable: say so instead of saving an empty year over real figures.
+  if (!extracted.readable) return c.json({ error: 'fiscal_pdf_unreadable' }, 422);
   const year = extracted.year || formYear || new Date().getFullYear() - 1;
   // Use detected country if available, else form-supplied, else FR
   const country = extracted.country || formCountry || 'FR';
@@ -87,22 +90,23 @@ router.post('/api/fiscal/upload', async (c) => {
     sql: `INSERT INTO fiscal_data
             (user_id, year, fiscal_residency, revenu_brut_global, revenu_imposable, parts_fiscales, taux_marginal, taux_moyen, breakdown_salaries, breakdown_lmnp, breakdown_dividendes, breakdown_revenus_fonciers, deductions, cantonal_tax, federal_tax, total_imposition, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+          -- A second document for the same year fills gaps; it never blanks a figure already read.
           ON CONFLICT(user_id, year, fiscal_residency) DO UPDATE SET
-            revenu_brut_global = excluded.revenu_brut_global,
-            revenu_imposable = excluded.revenu_imposable,
-            parts_fiscales = excluded.parts_fiscales,
-            taux_marginal = excluded.taux_marginal,
-            taux_moyen = excluded.taux_moyen,
-            breakdown_salaries = excluded.breakdown_salaries,
-            breakdown_lmnp = excluded.breakdown_lmnp,
-            breakdown_dividendes = excluded.breakdown_dividendes,
-            breakdown_revenus_fonciers = excluded.breakdown_revenus_fonciers,
-            deductions = excluded.deductions,
-            cantonal_tax = excluded.cantonal_tax,
-            federal_tax = excluded.federal_tax,
-            total_imposition = excluded.total_imposition,
+            revenu_brut_global = COALESCE(excluded.revenu_brut_global, revenu_brut_global),
+            revenu_imposable = COALESCE(excluded.revenu_imposable, revenu_imposable),
+            parts_fiscales = COALESCE(?, parts_fiscales),
+            taux_marginal = COALESCE(excluded.taux_marginal, taux_marginal),
+            taux_moyen = COALESCE(excluded.taux_moyen, taux_moyen),
+            breakdown_salaries = COALESCE(excluded.breakdown_salaries, breakdown_salaries),
+            breakdown_lmnp = COALESCE(excluded.breakdown_lmnp, breakdown_lmnp),
+            breakdown_dividendes = COALESCE(excluded.breakdown_dividendes, breakdown_dividendes),
+            breakdown_revenus_fonciers = COALESCE(excluded.breakdown_revenus_fonciers, breakdown_revenus_fonciers),
+            deductions = COALESCE(excluded.deductions, deductions),
+            cantonal_tax = COALESCE(excluded.cantonal_tax, cantonal_tax),
+            federal_tax = COALESCE(excluded.federal_tax, federal_tax),
+            total_imposition = COALESCE(excluded.total_imposition, total_imposition),
             updated_at = datetime('now')`,
-    args: [userId, year, country, revenuBrutGlobal ?? null, revenuImposable ?? null, partsFiscales ?? 1, tauxMarginal ?? null, tauxMoyen ?? null, breakdownSalaries, breakdownLmnp, breakdownDividendes, breakdownRevenusFonciers, deductions ?? null, cantonalTax ?? null, federalTax ?? null, totalImposition ?? null],
+    args: [userId, year, country, revenuBrutGlobal ?? null, revenuImposable ?? null, partsFiscales ?? 1, tauxMarginal ?? null, tauxMoyen ?? null, breakdownSalaries, breakdownLmnp, breakdownDividendes, breakdownRevenusFonciers, deductions ?? null, cantonalTax ?? null, federalTax ?? null, totalImposition ?? null, partsFiscales ?? null],
   });
 
   const result = await db.execute({
@@ -381,6 +385,7 @@ router.delete('/api/fiscal/documents/:id', async (c) => {
 // ========== PDF PARSING HELPER ==========
 
 async function extractFiscalFromPDF(file: File): Promise<{
+  readable: boolean;
   year: number | null;
   country: string | null;
   revenuBrutGlobal: number | null;
@@ -394,63 +399,34 @@ async function extractFiscalFromPDF(file: File): Promise<{
   federalTax: number | null;
   totalImposition: number | null;
 }> {
-  const tmpDir = '/tmp';
-  const extId = Math.random().toString(36).substring(7);
-  const tmpPath = `${tmpDir}/fiscal_${extId}.pdf`;
-
-  const fileBuffer = await file.arrayBuffer();
-  const fs = await import('fs');
-  fs.writeFileSync(tmpPath, Buffer.from(fileBuffer));
-
-  const { spawn } = await import('child_process');
-
-  return new Promise((resolve) => {
-    const child = spawn('node', ['/home/jndoye/shared/projects/konto/backend/scripts/parse-fiscal-pdf.cjs', tmpPath]);
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (d) => { stdout += d.toString(); });
-    child.stderr.on('data', (d) => { stderr += d.toString(); });
-    child.on('close', (code) => {
-      try { fs.unlinkSync(tmpPath); } catch {}
-      console.log('PDF parse result:', code, stdout, stderr);
-
-      const nullResult = { year: null, country: null, revenuBrutGlobal: null, revenuImposable: null, partsFiscales: null, tauxMarginal: null, tauxMoyen: null, breakdown: null, deductions: null, cantonalTax: null, federalTax: null, totalImposition: null };
-
-      if (code !== 0 || !stdout.trim()) {
-        resolve(nullResult);
-        return;
-      }
-
-      try {
-        const jsonLine = stdout.trim().split('\n').find(l => l.trim().startsWith('{'));
-        if (!jsonLine) throw new Error('No JSON in output');
-        const parsed = JSON.parse(jsonLine);
-        // Use country detected by the parser (already checks for kanton/bundessteuer/steuererklärung)
-        const detectedCountry = parsed.pays === 'CH' ? 'CH' : 'FR';
-        resolve({
-          year: parsed.year || null,
-          country: detectedCountry,
-          revenuBrutGlobal: parsed.revenuBrutGlobal ?? null,
-          revenuImposable: parsed.revenuImposable ?? null,
-          partsFiscales: parsed.partsFiscales ?? null,
-          tauxMarginal: parsed.tauxMarginal ?? null,
-          tauxMoyen: parsed.tauxMoyen ?? null,
-          breakdown: (parsed.salaries || parsed.lmnp || parsed.revenusFonciers) ? {
-            salaries: parsed.salaries ?? null,
-            lmnp: parsed.lmnp ?? null,
-            dividendes: null,
-            revenusFonciers: parsed.revenusFonciers ?? null,
-          } : null,
-          deductions: parsed.deductions ?? null,
-          cantonalTax: parsed.cantonalTax ?? null,
-          federalTax: parsed.federalTax ?? null,
-          totalImposition: parsed.totalImposition ?? null,
-        });
-      } catch {
-        resolve(nullResult);
-      }
-    });
-  });
+  const nullResult = { readable: false, year: null, country: null, revenuBrutGlobal: null, revenuImposable: null, partsFiscales: null, tauxMarginal: null, tauxMoyen: null, breakdown: null, deductions: null, cantonalTax: null, federalTax: null, totalImposition: null };
+  try {
+    const parsed = await parsePersonalTaxPdf(new Uint8Array(await file.arrayBuffer()));
+    if (isEmptyTaxResult(parsed)) return nullResult;
+    return {
+      readable: true,
+      year: parsed.year || null,
+      country: parsed.pays === 'CH' ? 'CH' : 'FR',
+      revenuBrutGlobal: parsed.revenuBrutGlobal ?? null,
+      revenuImposable: parsed.revenuImposable ?? null,
+      partsFiscales: parsed.partsFiscales ?? null,
+      tauxMarginal: parsed.tauxMarginal ?? null,
+      tauxMoyen: parsed.tauxMoyen ?? null,
+      breakdown: (parsed.salaries || parsed.lmnp || parsed.revenusFonciers) ? {
+        salaries: parsed.salaries ?? null,
+        lmnp: parsed.lmnp ?? null,
+        dividendes: null,
+        revenusFonciers: parsed.revenusFonciers ?? null,
+      } : null,
+      deductions: parsed.deductions ?? null,
+      cantonalTax: parsed.cantonalTax ?? null,
+      federalTax: parsed.federalTax ?? null,
+      totalImposition: parsed.totalImposition ?? null,
+    };
+  } catch (e: any) {
+    console.error('Personal tax PDF could not be read:', e?.message);
+    return nullResult;
+  }
 }
 
 export default router;
