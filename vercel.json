@@ -14,6 +14,20 @@
       "schedule": "30 6 * * *"
     }
   ],
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": "mykonto.online" }],
+      "destination": "https://konto.angelstreet.io/$1",
+      "permanent": false
+    },
+    {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": "www.mykonto.online" }],
+      "destination": "https://konto.angelstreet.io/$1",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     { "source": "/konto/api/(.*)", "destination": "/api" },
     { "source": "/api/(.*)", "destination": "/api" },
