@@ -150,7 +150,7 @@ function ClerkApp() {
     }
 
     return (
-      <div className="min-h-dvh bg-background flex items-center justify-center px-4">
+      <div className="min-h-dvh bg-background flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-sm text-center">
           <h1 className="wordmark text-3xl mb-2">Konto</h1>
           <HomeIntro />
