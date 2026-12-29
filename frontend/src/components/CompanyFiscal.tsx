@@ -9,7 +9,6 @@ import ConfirmDialog from './ConfirmDialog';
 import AlertDialog from './AlertDialog';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { useFilter } from '../FilterContext';
-import { activeFirst } from '../lib/company';
 
 const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 // The hosting platform refuses larger request bodies; a Drive link has no such limit.
@@ -58,10 +57,10 @@ function useAuthToken() {
   return getToken;
 }
 
-export default function CompanyFiscal() {
+export default function CompanyFiscal({ companyId }: { companyId: number }) {
   const { t } = useTranslation();
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
-  const { scope, companies } = useFilter();
+  const { companies } = useFilter();
   const getToken = useAuthToken();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -82,7 +81,6 @@ export default function CompanyFiscal() {
   const [toDelete, setToDelete] = useState<number | null>(null);
   const [alert, setAlert] = useState<{ title: string; message: string; variant: 'success' | 'error' } | null>(null);
 
-  const companyId = typeof scope === 'number' ? scope : null;
   const mask = (v: string) => (hideAmounts ? <span className="amount-masked">{v}</span> : v);
 
   const apiFetch = useCallback(async (url: string, opts?: RequestInit) => {
@@ -134,7 +132,7 @@ export default function CompanyFiscal() {
       }
       const form = new FormData();
       form.append('file', file);
-      if (companyId) form.append('company_id', String(companyId));
+      form.append('company_id', String(companyId));
       try {
         const res = await apiFetch(`${API}/fiscal/documents/upload`, { method: 'POST', body: form });
         const data = await res.json();
@@ -228,7 +226,7 @@ export default function CompanyFiscal() {
   };
 
   const shown = useMemo(
-    () => activeFirst(companies).filter(c => (companyId ? c.id === companyId : true)),
+    () => companies.filter(c => c.id === companyId),
     [companies, companyId],
   );
 
@@ -257,7 +255,7 @@ export default function CompanyFiscal() {
             <Link2 size={18} />
             {t('fiscal_docs_drive_link')}
           </button>
-          <ScopeSelect />
+          <ScopeSelect single={companyId} />
         </div>
       </div>
 
@@ -267,13 +265,11 @@ export default function CompanyFiscal() {
         shown.map(company => (
           <CompanySection
             key={company.id}
-            name={company.name}
             documents={documents.filter(d => d.company_id === company.id)}
             year={yearByCompany[company.id]}
             onYear={y => setYearByCompany(prev => ({ ...prev, [company.id]: y }))}
             onDelete={setToDelete}
             mask={mask}
-            showName={shown.length > 1}
           />
         ))
       )}
@@ -311,14 +307,12 @@ export default function CompanyFiscal() {
                 <button
                   type="button"
                   onClick={searchDrive}
-                  disabled={searching || companyId === null}
-                  title={companyId === null ? t('fiscal_docs_drive_search_pick') : undefined}
+                  disabled={searching}
                   className="flex items-center gap-2 px-4 py-2 border border-border hover:bg-surface-hover rounded-lg transition-colors disabled:opacity-50"
                 >
                   <FolderSearch size={18} />
                   {searching ? t('fiscal_docs_drive_searching') : t('fiscal_docs_drive_search')}
                 </button>
-                {companyId === null && <p className="text-sm text-muted">{t('fiscal_docs_drive_search_pick')}</p>}
                 {searchError && <p className="text-sm text-red-400" role="alert">{searchError}</p>}
                 {found && (() => {
                   const likely = found.files.filter(f => f.likely);
@@ -388,16 +382,14 @@ export default function CompanyFiscal() {
 }
 
 interface SectionProps {
-  name: string;
   documents: FiscalDocument[];
   year: number | undefined;
   onYear: (year: number) => void;
   onDelete: (id: number) => void;
   mask: (v: string) => React.ReactNode;
-  showName: boolean;
 }
 
-function CompanySection({ name, documents, year, onYear, onDelete, mask, showName }: SectionProps) {
+function CompanySection({ documents, year, onYear, onDelete, mask }: SectionProps) {
   const { t } = useTranslation();
   const years = [...new Set(documents.map(d => d.fiscal_year).filter((y): y is number => y !== null))].sort((a, b) => b - a);
   const selected = year && years.includes(year) ? year : years[0];
@@ -411,8 +403,6 @@ function CompanySection({ name, documents, year, onYear, onDelete, mask, showNam
 
   return (
     <section className="space-y-4">
-      {showName && <h2 className="text-lg font-semibold">{name}</h2>}
-
       {documents.length === 0 ? (
         <div className="bg-surface border border-border rounded-xl text-center py-10 px-4 text-muted">
           <FileText size={40} className="mx-auto mb-3 opacity-30" />
