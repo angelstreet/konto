@@ -76,7 +76,7 @@ function groupByCategory(rows: any[]) {
 
 const DOC_TYPES: [RegExp, string][] = [
   [/pv|assembl/i, 'pv_assemblee'], [/special|spécial/i, 'rapport_special'], [/gestion/i, 'rapport_gestion'],
-  [/affect/i, 'affectation_resultat'], [/titre|portef/i, 'releve_titres'], [/compte|bilan|liasse/i, 'comptes_annuels'],
+  [/affect/i, 'affectation_resultat'], [/titre|portef/i, 'releve_titres'], [/liasse/i, 'liasse_fiscale'], [/compte|bilan/i, 'comptes_annuels'],
 ];
 
 function addCompanyDocument(data: any, companyId: number, filename: string, source: 'upload' | 'drive', now: Date) {

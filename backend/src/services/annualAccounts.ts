@@ -11,6 +11,7 @@
 
 export type FiscalDocType =
   | 'comptes_annuels'
+  | 'liasse_fiscale'
   | 'pv_assemblee'
   | 'rapport_gestion'
   | 'rapport_special'
@@ -64,7 +65,8 @@ export interface ParsedFiscalDocument {
   periodEnd: string | null;
   accountant: string | null;
   accounts: AccountLine[];
-  keyFigures: KeyFigures | null;
+  /** Every figure when the account lines were read; only those found otherwise. */
+  keyFigures: Partial<KeyFigures> | null;
   attested: { totalBilan: number | null; chiffreAffaires: number | null; resultatNet: number | null } | null;
   tax: {
     forms: string[];
@@ -140,6 +142,17 @@ function cellsOf(line: string): Cell[] | null {
   return out;
 }
 
+// One line can fit two readings at once: "-50, 50, -100" is N = -50 with N-1 = 50
+// and a variation of -100, or an empty N with N-1 = -50, a variation of 50 and
+// -100 %. The second reading is kept aside; the balance sheet decides later.
+const otherReading = new WeakMap<AccountLine, Pair>();
+function secondReading(cells: Cell[]): Pair | null {
+  const nums = cells.filter((c): c is number => c !== '-');
+  if (nums.length !== 3) return null;
+  const [a, b, c] = nums;
+  return near(a - b, c) && near(b, -a) && near(c, -100) && a !== 0 ? { current: 0, previous: a } : null;
+}
+
 const SECTION_RE = /^(bilan actif|bilan passif|compte de resultat) detaille(.*)$/;
 const ACCOUNT_RE = /^(\d{6,8})\s+(\S.*)$/;
 
@@ -190,7 +203,10 @@ export function parseAccounts(text: string): AccountLine[] {
     if (!pair) continue;
     const key = `${statement}:${m[1]}:${m[2]}`;
     if (byKey.has(key)) continue;
-    byKey.set(key, { number: m[1], label: m[2].trim(), statement, current: pair.current, previous: pair.previous });
+    const account: AccountLine = { number: m[1], label: m[2].trim(), statement, current: pair.current, previous: pair.previous };
+    const second = secondReading(cells);
+    if (second) otherReading.set(account, second);
+    byKey.set(key, account);
   }
   return [...byKey.values()];
 }
@@ -242,13 +258,15 @@ const isoFromSlash = (d: string) => { const [dd, mm, yyyy] = d.split('/'); retur
 export function detectDocType(text: string): FiscalDocType {
   const p = plain(text.slice(0, 6000));
   if (/releve de compte titres/.test(p)) return 'releve_titres';
+  // A tax return on its own opens on its first form.
+  if (/n[°o]\s?20(65|33|50)/.test(p.slice(0, 2500)) && !/comptes annuels/.test(p.slice(0, 2500))) return 'liasse_fiscale';
   if (/comptes annuels/.test(p) && /(bilan actif|attestation|sommaire)/.test(p)) return 'comptes_annuels';
   // A PV quotes the reports it approves, so the title that comes first decides.
   const titles: [FiscalDocType, RegExp][] = [
     ['rapport_special', /rapport special/],
     ['pv_assemblee', /proces-?\s?verbal/],
     ['rapport_gestion', /rapport de (la )?(gerance|gestion)|rapport du president/],
-    ['affectation_resultat', /decision d'affectation du resultat/],
+    ['affectation_resultat', /decision (annuelle )?d'affectation d[eu] resultat/],
   ];
   let best: FiscalDocType | null = null;
   let at = Infinity;
@@ -286,6 +304,7 @@ function parseComptesAnnuels(text: string, out: ParsedFiscalDocument) {
     out.periodEnd = isoFromSlash(period[2]);
     out.fiscalYear = Number(period[2].slice(6));
   }
+  readPeriod(text, out);
   const name = firstLine(text);
   out.companyName = name ? name.replace(LEGAL_PREFIX, '').trim() : null;
 
@@ -304,6 +323,20 @@ function parseComptesAnnuels(text: string, out: ParsedFiscalDocument) {
 
   out.accounts = parseAccounts(text);
   if (out.accounts.length > 0) {
+    // Liabilities plus the result must equal the assets. When they do not, a line
+    // that could be read two ways is read the other way if that closes the gap.
+    const gap = () => {
+      const figures = computeKeyFigures(out.accounts);
+      return Math.abs(sum(out.accounts, a => a.statement === 'passif').current + figures.resultatNet.current - figures.totalBilan.current);
+    };
+    for (const account of out.accounts) {
+      const second = otherReading.get(account);
+      if (!second || gap() <= 1) continue;
+      const first = { current: account.current, previous: account.previous };
+      const before = gap();
+      Object.assign(account, second);
+      if (gap() >= before) Object.assign(account, first);
+    }
     const k = computeKeyFigures(out.accounts);
     out.keyFigures = k;
     const passif = sum(out.accounts, a => a.statement === 'passif').current + k.resultatNet.current;
@@ -319,18 +352,52 @@ function parseComptesAnnuels(text: string, out: ParsedFiscalDocument) {
     }
   }
 
+  out.tax = readTax(text);
+}
+
+function readTax(text: string): ParsedFiscalDocument['tax'] {
   const forms = new Set<string>();
+  // "N°2033 A - 2022" as accounting software prints it, "N° 2033-A" on the tax office's own form.
   for (const m of text.matchAll(/N[°º]\s?(20\d{2})\s?([A-Z]{1,3})?(\s?BIS)?\s?-\s?20\d{2}/g)) {
     forms.add([m[1], m[2], m[3] ? 'BIS' : null].filter(Boolean).join(' '));
   }
+  for (const m of text.matchAll(/N[°º] (20\d{2})(?:-([A-Z]))?(?:-SD)?(?![\w-])/g)) {
+    forms.add(m[2] ? `${m[1]} ${m[2]}` : m[1]);
+  }
   const deficit = text.match(/D[ée]ficit \(II - I\)\s+XJ\s+([\d \u00a0\u202f]+)/);
   const reportables = text.match(/Total des d[ée]ficits restant [àa] reporter[^\n]{0,200}?YK\s+([\d \u00a0\u202f]+)/);
-  out.tax = {
+  return {
     forms: [...forms].sort(),
     taxGroup: /Date d'entr[ée]e dans le groupe de la soci[ée]t[ée] d[ée]clarante\s+\d{2}\/\d{2}\/\d{4}/.test(text),
     deficitExercice: deficit ? parseAmount(deficit[1].trim()) : null,
     deficitsReportables: reportables ? parseAmount(reportables[1].trim()) : null,
   };
+}
+
+// The closing date, as the statements that carry no "Période du … au …" print it.
+function readPeriod(text: string, out: ParsedFiscalDocument) {
+  if (out.fiscalYear !== null) return;
+  const head = text.slice(0, 20000);
+  const span = head.match(/Exercice du (\d{2}\/\d{2}\/\d{4})\s*au (\d{2}\/\d{2}\/\d{4})/i);
+  const end = span?.[2]
+    ?? head.match(/Exercice(?: N,?)? clos le\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i)?.[1]
+    ?? head.match(/Arr[êe]t[ée] au (\d{2}\/\d{2}\/\d{4})/i)?.[1]
+    ?? head.match(/[ÉE]tats de synth[èe]se au (\d{2}\/\d{2}\/\d{4})/i)?.[1];
+  if (!end) return;
+  const year = Number(end.slice(6));
+  if (year < 1990 || year > 2100) return;
+  if (span) out.periodStart = isoFromSlash(span[1]);
+  out.periodEnd = isoFromSlash(end);
+  out.fiscalYear = year;
+}
+
+function parseLiasse(text: string, out: ParsedFiscalDocument) {
+  const name = firstLine(text);
+  // The first line is "<company>	N°2065 - 2022" when the software prints the form.
+  const company = name ? name.split('\t')[0].trim() : '';
+  out.companyName = company && !/^n[°º]|imp[ôo]t|formulaire|cerfa/i.test(company) ? company.replace(LEGAL_PREFIX, '').trim() : null;
+  readPeriod(text, out);
+  out.tax = readTax(text);
 }
 
 function parseLegal(text: string, out: ParsedFiscalDocument) {
@@ -343,9 +410,9 @@ function parseLegal(text: string, out: ParsedFiscalDocument) {
     out.fiscalYear = Number(closed[3]);
   }
   const meeting = flat.match(/\bDU (\d{1,2})(?:er)? ?([A-Za-zéûÉÛ]+) ?(\d{4})/);
-  const result = flat.match(/(perte|b[ée]n[ée]fice) de l'exercice clos le [^.]{0,200}?s'[ée]levant [àa] (-?[\d \u00a0\u202f]+(?:[.,]\d+)?) euros/i);
+  const result = flat.match(/(perte|b[ée]n[ée]fice) de l'exercice clos le [^.]{0,200}?s'[ée]levant [àa] (-?\d[\d \u00a0\u202f]*(?:[.,]\d+)?)(?= ?(?:euros|€|en totalit[ée]))/i);
   const shown = flat.match(/font appara[îi]tre (?:une |un )?(perte|b[ée]n[ée]fice) de (-?[\d \u00a0\u202f]+(?:[.,]\d+)?) euros/i);
-  const account = flat.match(/(?:au|sur le) compte «\s{0,5}([^»]{1,120}?)\s{0,5}»/i);
+  const account = flat.match(/(?:au|sur le) compte [«"“]\s{0,5}([^»"”]{1,120}?)\s{0,5}[»"”]/i);
   const noDividend = /aucun(e)? (distribution de )?dividende n'a [ée]t[ée] (distribu[ée]|effectu[ée]e)/i.test(flat);
 
   let resultat: number | null = null;
@@ -407,9 +474,14 @@ export function parseFiscalDocument(input: string): ParsedFiscalDocument {
     checks: [],
   };
   if (out.docType === 'comptes_annuels') parseComptesAnnuels(text, out);
+  else if (out.docType === 'liasse_fiscale') parseLiasse(text, out);
   else if (out.docType === 'releve_titres') parsePortfolio(text, out);
   else if (out.docType !== 'autre') parseLegal(text, out);
-  else out.companyName = firstLine(text);
+  else {
+    // Possibly a statement the layout reader will recognise: keep its date.
+    out.companyName = firstLine(text)?.split('\t')[0].trim() ?? null;
+    readPeriod(text.slice(0, 3000), out);
+  }
   return out;
 }
 

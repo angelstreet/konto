@@ -202,3 +202,53 @@ describe('helpers', () => {
     expect(driveFileIdFromLink('https://example.com/report.pdf')).toBeNull();
   });
 });
+
+describe('year-end documents in other wordings', () => {
+  it('lets the balance sheet settle a line that fits two readings', () => {
+    // "-50, 50, -100": N = -50 and N-1 = 50, or an empty N with N-1 = -50.
+    const text = [
+      'ACME CONSEIL \tArrêté au 31/12/2031',
+      'COMPTES ANNUELS',
+      'DETAILS DE COMPTES',
+      'Bilan Actif détaillé',
+      account('512100 Banque', '1 000.00', '950.00', '50.00', '5.26'),
+      'Bilan Passif détaillé',
+      account('101300 Capital', '400.00', '400.00'),
+      'Compte de résultat détaillé',
+      account('706000 Prestations', '900.00', '800.00', '100.00', '12.50'),
+      account('606400 Fournitures', '300.00', '200.00', '100.00', '50.00'),
+      account('791000 Transfert de charges', '-50.00', '50.00', '-100.00'),
+    ].join('\n');
+    const doc = parseFiscalDocument(text);
+    const line = doc.accounts.find(a => a.number === '791000')!;
+    expect(line).toMatchObject({ current: 0, previous: -50 });
+    expect(doc.checks.find(c => c.name === 'passif')!.ok).toBe(true);
+  });
+
+  it('keeps the first reading of such a line when the balance sheet already agrees', () => {
+    expect(solveColumns([-50, 50, -100])).toEqual({ current: -50, previous: 50 });
+  });
+
+  it('recognises a tax return on its own', () => {
+    const text = `ACME CONSEIL\nN° 2065-SD\nIMPÔT SUR LES SOCIÉTÉS\nExercice ouvert le 01/01/2031 et clos le 31/12/2031\n${'x '.repeat(200)}`;
+    expect(detectDocType(text)).toBe('liasse_fiscale');
+  });
+
+  it('recognises an allocation decision by its annual title and reads a loss stated without a currency', () => {
+    const text = [
+      'ACME CONSEIL', 'Société par actions simplifiée', "DÉCISION ANNUELLE D'AFFECTATION DU RÉSULTAT", 'DU 30 JUIN 2032',
+      "L'Associé Unique décide d'affecter la perte de l'exercice clos le 31 décembre 2031 s'élevant à",
+      '1 234 en totalité au compte « report à nouveau ».', 'x '.repeat(150),
+    ].join('\n');
+    const doc = parseFiscalDocument(text);
+    expect(doc.docType).toBe('affectation_resultat');
+    expect(doc.fiscalYear).toBe(2031);
+    expect(doc.legal!.resultat).toBe(-1234);
+  });
+
+  it('takes the year of a short statement from "Arrêté au" and the company before the tab', () => {
+    const doc = parseFiscalDocument(`ACME CONSEIL\tArrêté au 31/12/2031\nCompte de résultat\n${'x '.repeat(200)}`);
+    expect(doc.fiscalYear).toBe(2031);
+    expect(doc.companyName).toBe('ACME CONSEIL');
+  });
+});

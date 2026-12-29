@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { getUserId, decryptDriveConn, getDriveAccessToken } from '../shared.js';
 import { parseFiscalDocument, extractPdfText, driveFileIdFromLink, type ParsedFiscalDocument } from '../services/annualAccounts.js';
+import { applyLayout, extractPdfLayout } from '../services/accountsLayout.js';
 import { findCompanyFolder, listPdfsUnder, normaliseName } from '../services/driveSearch.js';
 import { parsePersonalTaxPdf, isEmptyTaxResult } from '../services/personalTax.js';
 
@@ -277,6 +278,15 @@ async function storeDocument(userId: number, requested: number | null, filename:
   if (text.replace(/\s/g, '').length < 200) return { error: 'no_text' as const };
 
   const parsed = parseFiscalDocument(text);
+  // Older sets of accounts, short statements and tax forms only give their
+  // figures when the position of each amount on the page is known.
+  if (parsed.accounts.length === 0 && ['comptes_annuels', 'liasse_fiscale', 'autre'].includes(parsed.docType)) {
+    try {
+      applyLayout(parsed, await extractPdfLayout(buffer));
+    } catch (e: any) {
+      console.error('[fiscal documents] page layout not readable:', e?.message);
+    }
+  }
   const companyId = await resolveCompany(userId, parsed, requested);
   if (companyId === null) return { error: 'unknown_company' as const, parsed };
 
