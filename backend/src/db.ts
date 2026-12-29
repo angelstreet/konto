@@ -61,6 +61,7 @@ export async function initDatabase() {
       naf_code TEXT,
       capital REAL,
       legal_form TEXT,
+      ceased_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -725,6 +726,13 @@ export async function migrateDatabase() {
     INSERT OR IGNORE INTO user_profiles (user_id)
     SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM user_profiles)
   `);
+
+  // Date the company stopped trading (YYYY-MM-DD); NULL means active
+  try {
+    await db.execute("SELECT ceased_at FROM companies LIMIT 1");
+  } catch {
+    await db.execute("ALTER TABLE companies ADD COLUMN ceased_at TEXT");
+  }
 
   // Add smoobu_api_key (encrypted) to user_preferences
   try {

@@ -10,6 +10,13 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
 
 const router = new Hono();
 
+/** True for a real calendar date written YYYY-MM-DD. */
+function isIsoDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
 
 router.get('/api/companies', async (c) => {
   const userId = await getUserId(c);
@@ -28,18 +35,24 @@ router.post('/api/companies', async (c) => {
 });
 
 router.patch('/api/companies/:id', async (c) => {
+  const userId = await getUserId(c);
   const id = c.req.param('id');
   const body = await c.req.json();
-  const fields = ['name', 'siren', 'legal_form', 'address', 'naf_code', 'capital'];
+  // ceased_at: the cessation date, or null to make the company active again
+  if (body.ceased_at !== undefined && body.ceased_at !== null && !isIsoDate(body.ceased_at)) {
+    return c.json({ error: 'ceased_at must be a YYYY-MM-DD date or null' }, 400);
+  }
+  const fields = ['name', 'siren', 'legal_form', 'address', 'naf_code', 'capital', 'ceased_at'];
   const updates: string[] = [];
   const params: any[] = [];
   for (const f of fields) {
     if (body[f] !== undefined) { updates.push(`${f} = ?`); params.push(body[f]); }
   }
   if (updates.length === 0) return c.json({ error: 'Nothing to update' }, 400);
-  params.push(id);
-  await db.execute({ sql: `UPDATE companies SET ${updates.join(', ')} WHERE id = ?`, args: params });
-  const updated = await db.execute({ sql: 'SELECT * FROM companies WHERE id = ?', args: [id] });
+  params.push(id, userId);
+  await db.execute({ sql: `UPDATE companies SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`, args: params });
+  const updated = await db.execute({ sql: 'SELECT * FROM companies WHERE id = ? AND user_id = ?', args: [id, userId] });
+  if (updated.rows.length === 0) return c.json({ error: 'Company not found' }, 404);
   return c.json(updated.rows[0]);
 });
 

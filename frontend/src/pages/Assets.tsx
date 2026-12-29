@@ -16,6 +16,7 @@ import { formatAmount } from '../lib/money';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { useFilter } from '../FilterContext';
 import { useApi, useAuthFetch, invalidateApi } from '../useApi';
+import { companyOptionLabel } from '../lib/company';
 
 const TYPES = [
   { id: 'real_estate', icon: Home, labelKey: 'asset_real_estate' },
@@ -590,8 +591,8 @@ export default function Assets() {
               className="bg-black/30 border border-border rounded-lg px-3 py-2 text-sm"
             >
               <option value="personal">{t('scope_personal')}</option>
-              {companies.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+              {companies.filter(c => !c.ceased_at || String(c.id) === form.company_id).map(c => (
+                <option key={c.id} value={c.id}>{companyOptionLabel(c)}</option>
               ))}
             </select>
             {/* Real estate specific: address + surface + estimation */}

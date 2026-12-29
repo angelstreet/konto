@@ -225,6 +225,7 @@ All endpoints are prefixed with `/api/`.
 | naf_code | TEXT | NAF/APE activity code |
 | capital | REAL | Share capital |
 | legal_form | TEXT | Legal form (SARL, SAS, etc.) |
+| ceased_at | TEXT | Cessation date (YYYY-MM-DD), NULL while active |
 
 ### `bank_accounts`
 | Column | Type | Description |

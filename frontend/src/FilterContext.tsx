@@ -1,12 +1,14 @@
 import { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import { API } from './config';
 import { useApi } from './useApi';
+import { activeFirst } from './lib/company';
 
 type Scope = 'all' | 'personal' | 'pro' | number;
 
 interface Company {
   id: number;
   name: string;
+  ceased_at: string | null;
 }
 
 interface FilterContextValue {
@@ -14,6 +16,7 @@ interface FilterContextValue {
   setScope: (s: Scope) => void;
   appendScope: (url: string) => string;
   companies: Company[];
+  refetchCompanies: () => Promise<void>;
 }
 
 const FilterContext = createContext<FilterContextValue>({
@@ -21,6 +24,7 @@ const FilterContext = createContext<FilterContextValue>({
   setScope: () => {},
   appendScope: (url) => url,
   companies: [],
+  refetchCompanies: async () => {},
 });
 
 export function useFilter() {
@@ -38,11 +42,11 @@ function readScope(): Scope {
 
 export function FilterProvider({ children }: { children: ReactNode }) {
   const [scope, setScopeState] = useState<Scope>(readScope);
-  const { data: rawCompanies } = useApi<any[]>(API + "/companies");
+  const { data: rawCompanies, refetch: refetchCompanies } = useApi<any[]>(API + "/companies");
 
   const companies = useMemo(() => {
     if (!rawCompanies || !Array.isArray(rawCompanies)) return [];
-    return rawCompanies.map((c: any) => ({ id: c.id, name: c.name }));
+    return activeFirst(rawCompanies.map((c: any) => ({ id: c.id, name: c.name, ceased_at: c.ceased_at ?? null })));
   }, [rawCompanies]);
 
   // Validate stored scope — if company_id doesn't exist, fallback
@@ -70,7 +74,7 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <FilterContext.Provider value={{ scope, setScope, appendScope, companies }}>
+    <FilterContext.Provider value={{ scope, setScope, appendScope, companies, refetchCompanies }}>
       {children}
     </FilterContext.Provider>
   );

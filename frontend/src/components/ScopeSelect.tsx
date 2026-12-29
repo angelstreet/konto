@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
 import { useFilter } from '../FilterContext';
+import { companyOptionLabel } from '../lib/company';
 
 export default function ScopeSelect() {
   const { t } = useTranslation();
@@ -23,7 +24,7 @@ export default function ScopeSelect() {
       <option value="personal">{t('scope_personal')}</option>
       <option value="pro">{t('scope_pro')}</option>
       {companies.map(c => (
-        <option key={c.id} value={c.id}>{c.name}</option>
+        <option key={c.id} value={c.id}>{companyOptionLabel(c)}</option>
       ))}
     </select>
     <ChevronDown size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" aria-hidden />

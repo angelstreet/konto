@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthFetch } from '../useApi';
 import { useFilter } from '../FilterContext';
 import { usePreferences } from '../PreferencesContext';
+import { companyOptionLabel } from '../lib/company';
 
 const CATEGORIES = [
   { key: 'bank', label: 'Comptes bancaires', icon: '🏦' },
@@ -262,7 +263,7 @@ export default function Report() {
                 }`}
               >
                 <span>🏢</span>
-                <span className="flex-1 text-left truncate">{c.name}</span>
+                <span className="flex-1 text-left truncate">{companyOptionLabel(c)}</span>
                 {selectedScopes.has(`company_${c.id}`) && <Check size={14} />}
               </button>
             ))}

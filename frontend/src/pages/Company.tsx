@@ -1,6 +1,6 @@
 import { API } from '../config';
 import { useTranslation } from 'react-i18next';
-import { Building2, Plus, Pencil, Trash2, Link, Unlink, Search, ChevronDown, ChevronRight, Info, X, MoreVertical, RefreshCw, Cloud } from 'lucide-react';
+import { Building2, Plus, Pencil, Trash2, Link, Unlink, Search, ChevronDown, ChevronRight, Info, X, MoreVertical, RefreshCw, Cloud, CalendarX, RotateCcw } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useApi, invalidateApi, useAuthFetch } from '../useApi';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -8,7 +8,9 @@ import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import DriveFolderPickerModal from '../components/DriveFolderPickerModal';
 import { usePreferences } from '../PreferencesContext';
+import { useFilter } from '../FilterContext';
 import { formatAmount } from '../lib/money';
+import { activeFirst, formatCeasedDate, todayIso } from '../lib/company';
 
 interface Company {
   id: number;
@@ -18,6 +20,7 @@ interface Company {
   address: string | null;
   naf_code: string | null;
   capital: number | null;
+  ceased_at: string | null;
 }
 
 interface BankAccount {
@@ -37,6 +40,7 @@ export default function CompanyPage() {
   const authFetch = useAuthFetch();
   const { data: companies, loading: loadingCompanies, refetch: refetchCompanies } = useApi<Company[]>(`${API}/companies`);
   const { data: accounts, loading: loadingAccounts, refetch: refetchAccounts } = useApi<BankAccount[]>(`${API}/bank/accounts`);
+  const { refetchCompanies: refetchPickerCompanies } = useFilter();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [linkingCompanyId, setLinkingCompanyId] = useState<number | null>(null);
@@ -68,6 +72,7 @@ export default function CompanyPage() {
   const refetchAll = () => {
     invalidateApi(`${API}/dashboard`);
     refetchCompanies();
+    refetchPickerCompanies();
     refetchAccounts();
   };
 
@@ -185,6 +190,30 @@ export default function CompanyPage() {
         refetchAll();
       },
     });
+  };
+
+  const [ceasing, setCeasing] = useState<{ company: Company; date: string } | null>(null);
+  const [ceaseError, setCeaseError] = useState(false);
+
+  const openCease = (c: Company) => {
+    setCeaseError(false);
+    setCeasing({ company: c, date: c.ceased_at || todayIso() });
+  };
+
+  const saveCeasedAt = async (date: string | null) => {
+    if (!ceasing) return;
+    setCeaseError(false);
+    try {
+      const res = await authFetch(`${API}/companies/${ceasing.company.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ceased_at: date }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setCeasing(null);
+      refetchAll();
+    } catch {
+      setCeaseError(true);
+    }
   };
 
   const linkAccounts = async (accountIds: number[], companyId: number) => {
@@ -320,8 +349,8 @@ export default function CompanyPage() {
 
   const legalForms = ['SARL', 'SAS', 'SASU', 'EURL', 'SA', 'SCI', 'Auto-entrepreneur', 'EI', 'Autre'];
 
-  function CompanyOverflowMenu({ onDetails, onEdit, onLinkAccount, onUnlinkAll, onDelete, onLinkDrive, hasLinked, driveConnected, t: tr }: {
-    onDetails: () => void; onEdit: () => void; onLinkAccount: () => void; onUnlinkAll: () => void; onDelete: () => void; onLinkDrive: () => void; hasLinked: boolean; driveConnected: boolean; t: (k: string) => string;
+  function CompanyOverflowMenu({ onDetails, onEdit, onLinkAccount, onUnlinkAll, onDelete, onLinkDrive, onCease, ceased, hasLinked, driveConnected, t: tr }: {
+    onDetails: () => void; onEdit: () => void; onLinkAccount: () => void; onUnlinkAll: () => void; onDelete: () => void; onLinkDrive: () => void; onCease: () => void; ceased: boolean; hasLinked: boolean; driveConnected: boolean; t: (k: string) => string;
   }) {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
@@ -337,6 +366,7 @@ export default function CompanyPage() {
       { label: tr('link_account') || 'Lier un compte', onClick: onLinkAccount, icon: <Link size={14} /> },
       { label: driveConnected ? 'Drive ✅' : tr('link_folder'), onClick: onLinkDrive, icon: <Cloud size={14} /> },
       ...(hasLinked ? [{ label: tr('unlink_all') || 'Tout détacher', onClick: onUnlinkAll, icon: <Unlink size={14} /> }] : []),
+      { label: tr(ceased ? 'cessation_edit' : 'cessation_declare'), onClick: onCease, icon: <CalendarX size={14} /> },
       { label: tr('delete'), onClick: onDelete, icon: <Trash2 size={14} />, danger: true },
     ];
     return (
@@ -576,7 +606,7 @@ export default function CompanyPage() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {(companies || []).map(c => {
+          {activeFirst(companies || []).map(c => {
             const linked = linkedAccounts(c.id);
             const isExpanded = expandedCards.has(c.id);
             return (
@@ -587,8 +617,9 @@ export default function CompanyPage() {
                   className="w-full flex items-center justify-between md:hidden"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <h3 className="font-semibold text-sm truncate min-w-0">{cleanName(c.name)}</h3>
-                    {c.legal_form && <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-muted flex-shrink-0">{abbreviateLegalForm(c.legal_form)}</span>}
+                    <h3 className={`font-semibold text-sm truncate min-w-0 ${c.ceased_at ? 'text-muted' : ''}`}>{cleanName(c.name)}</h3>
+                    {c.ceased_at && <span className="px-1.5 py-0.5 rounded text-[10px] bg-red-500/20 text-red-400 flex-shrink-0">{t('cessation')} {formatCeasedDate(c.ceased_at)}</span>}
+                    {c.legal_form && !c.ceased_at && <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-muted flex-shrink-0">{abbreviateLegalForm(c.legal_form)}</span>}
                     <span className="text-[10px] text-muted flex-shrink-0">{linked.length} {linked.length === 1 ? 'compte' : 'comptes'}</span>
                   </div>
                   <ChevronRight size={14} className={`text-muted transition-transform flex-shrink-0 ml-2 ${isExpanded ? 'rotate-90' : ''}`} />
@@ -597,7 +628,10 @@ export default function CompanyPage() {
                 {/* Desktop header — always visible */}
                 <div className="hidden md:flex items-start justify-between mb-3">
                   <div>
-                    <h3 className="font-semibold text-lg">{cleanName(c.name)}</h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className={`font-semibold text-lg ${c.ceased_at ? 'text-muted' : ''}`}>{cleanName(c.name)}</h3>
+                      {c.ceased_at && <span className="px-2 py-0.5 rounded text-xs bg-red-500/20 text-red-400 flex-shrink-0">{t('cessation')} {formatCeasedDate(c.ceased_at)}</span>}
+                    </div>
                     <p className="mt-1 text-xs text-muted truncate">
                       {[
                         c.legal_form && abbreviateLegalForm(c.legal_form),
@@ -613,6 +647,8 @@ export default function CompanyPage() {
                     onLinkAccount={() => setLinkingCompanyId(linkingCompanyId === c.id ? null : c.id)}
                     onUnlinkAll={() => unlinkAllAccounts(c.id)}
                     onDelete={() => deleteCompany(c.id)}
+                    onCease={() => openCease(c)}
+                    ceased={!!c.ceased_at}
                     onLinkDrive={() => driveStatuses[c.id]?.connected ? setManagingDriveId(managingDriveId === c.id ? null : c.id) : linkDrive(c.id)}
                     hasLinked={linkedAccounts(c.id).length > 0}
                     driveConnected={!!driveStatuses[c.id]?.connected}
@@ -634,6 +670,8 @@ export default function CompanyPage() {
                       onLinkAccount={() => setLinkingCompanyId(linkingCompanyId === c.id ? null : c.id)}
                       onUnlinkAll={() => unlinkAllAccounts(c.id)}
                       onDelete={() => deleteCompany(c.id)}
+                    onCease={() => openCease(c)}
+                    ceased={!!c.ceased_at}
                       onLinkDrive={() => driveStatuses[c.id]?.connected ? setManagingDriveId(managingDriveId === c.id ? null : c.id) : linkDrive(c.id)}
                       hasLinked={linkedAccounts(c.id).length > 0}
                       driveConnected={!!driveStatuses[c.id]?.connected}
@@ -867,6 +905,43 @@ export default function CompanyPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {ceasing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/60" onClick={() => setCeasing(null)} />
+          <div role="dialog" aria-modal="true" aria-labelledby="cessation-title" className="relative bg-surface border border-border rounded-xl shadow-2xl p-6 max-w-sm w-full mx-4">
+            <h3 id="cessation-title" className="text-base font-semibold mb-2">{t('cessation')} – {cleanName(ceasing.company.name)}</h3>
+            <p className="text-sm text-muted mb-4">{t('cessation_help')}</p>
+            <label className="block text-xs text-muted mb-1" htmlFor="cessation-date">{t('cessation_date')}</label>
+            <input
+              id="cessation-date"
+              type="date"
+              max={todayIso()}
+              value={ceasing.date}
+              onChange={e => setCeasing({ ...ceasing, date: e.target.value })}
+              className="w-full bg-black/30 border border-border rounded-lg px-3 py-2 text-sm [color-scheme:dark]"
+            />
+            {ceaseError && <p role="alert" className="text-sm text-red-400 mt-2">{t('cessation_error')}</p>}
+            <div className="flex flex-wrap justify-end gap-2 mt-6">
+              {ceasing.company.ceased_at && (
+                <button onClick={() => saveCeasedAt(null)} className="flex items-center gap-1.5 mr-auto py-2 text-sm text-muted hover:text-white transition-colors">
+                  <RotateCcw size={14} /> {t('cessation_reactivate')}
+                </button>
+              )}
+              <button onClick={() => setCeasing(null)} className="px-4 py-2 rounded-lg text-sm text-muted hover:text-white border border-border transition-colors">
+                {t('cancel')}
+              </button>
+              <button
+                onClick={() => saveCeasedAt(ceasing.date)}
+                disabled={!ceasing.date || ceasing.date > todayIso()}
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-accent-500 text-black disabled:opacity-40"
+              >
+                {t('save')}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

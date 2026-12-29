@@ -94,8 +94,8 @@ router.post('/api/import', async (c) => {
   if (data.companies?.length) {
     for (const co of data.companies) {
       await db.execute({
-        sql: `INSERT OR IGNORE INTO companies (user_id, siren, name, address, naf_code, capital, legal_form) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        args: [userId, co.siren, co.name, co.address, co.naf_code, co.capital, co.legal_form]
+        sql: `INSERT OR IGNORE INTO companies (user_id, siren, name, address, naf_code, capital, legal_form, ceased_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [userId, co.siren, co.name, co.address, co.naf_code, co.capital, co.legal_form, co.ceased_at ?? null]
       });
       imported.companies++;
     }

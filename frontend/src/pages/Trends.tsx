@@ -9,6 +9,7 @@ import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import { useFilter } from '../FilterContext';
 import { usePreferences } from '../PreferencesContext';
+import { companyOptionLabel } from '../lib/company';
 
 const CATEGORY_COLORS: Record<string, string> = {
   'Énergie': '#f59e0b',
@@ -137,7 +138,7 @@ export default function Trends() {
             >
               <option value="pro">Toutes</option>
               {companies.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>{companyOptionLabel(c)}</option>
               ))}
             </select>
           )}
