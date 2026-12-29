@@ -2,6 +2,7 @@
 
 import type { Generation, InsightScope } from '../lib/insights/types';
 import { isoDate } from './data';
+import { DEMO_GENERATION_DELAY_MS } from './insightsConstants';
 
 const RECORDED: Pick<Generation, 'source' | 'fallback_reason' | 'provider' | 'model' | 'duration_ms' | 'usage' | 'lines' | 'figures'> = {
   source: 'ai',
@@ -48,11 +49,16 @@ function sample(id: number, scope: InsightScope, month: string, now: Date): Gene
   };
 }
 
+// Kept in memory only: the demo page opens empty, so nothing outlives the visit to it.
+let generated: Generation[] = [];
+
+export function resetDemoInsights(): void {
+  generated = [];
+}
+
 /** Undefined when the route is not one of the insights. */
 export function routeDemoInsights(route: string, query: string, method: string, body: any, data: any, now = new Date()): unknown {
   if (route !== '/insights' && route !== '/insights/dismissals') return undefined;
-  // One analysis is already there, as if generated for the whole estate this month.
-  data.insights ??= [sample(1, 'all', isoDate(now).slice(0, 7), now)];
   data.insightDismissals ??= [];
 
   if (route === '/insights/dismissals') {
@@ -60,15 +66,15 @@ export function routeDemoInsights(route: string, query: string, method: string, 
     return { ok: true };
   }
   if (method === 'POST') {
-    const generation = sample(data.insights.length + 1, body.scope, body.month, now);
-    data.insights.unshift(generation);
-    return { generation: withoutDismissed(generation, data) };
+    const generation = sample(generated.length + 1, body.scope, body.month, now);
+    generated.unshift(generation);
+    return { __sandboxResponse: true, status: 200, delayMs: DEMO_GENERATION_DELAY_MS, body: { generation: withoutDismissed(generation, data) } };
   }
   const params = new URLSearchParams(query);
   return {
-    generations: data.insights
-      .filter((g: Generation) => g.scope === params.get('scope') && g.month === params.get('month'))
-      .map((g: Generation) => withoutDismissed(g, data)),
+    generations: generated
+      .filter((g) => g.scope === params.get('scope') && g.month === params.get('month'))
+      .map((g) => withoutDismissed(g, data)),
   };
 }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API } from '../config';
+import { resetDemoInsights } from '../demo/insights';
 import { useAuthFetch } from '../useApi';
 import type { Generation, InsightScope } from '../lib/insights/types';
 
@@ -13,6 +14,11 @@ export function useInsights(scope: InsightScope, month: string) {
   const key = `${scope}|${month}`;
   const current = useRef(key);
   current.current = key;
+  // Set at once, unlike state, so that a double click cannot start a second run.
+  const running = useRef(false);
+
+  // Declared before the first load, so that the demo page opens empty. No effect on real accounts.
+  useEffect(() => resetDemoInsights(), []);
 
   const load = useCallback(async () => {
     const res = await authFetch(`${API}/insights?scope=${scope}&month=${month}`);
@@ -29,6 +35,8 @@ export function useInsights(scope: InsightScope, month: string) {
   }, [load]);
 
   const generate = async () => {
+    if (running.current) return;
+    running.current = true;
     setGeneratingKey(key);
     setError(null);
     try {
@@ -41,6 +49,7 @@ export function useInsights(scope: InsightScope, month: string) {
     } catch {
       if (current.current === key) setError('generic');
     } finally {
+      running.current = false;
       setGeneratingKey(null);
     }
   };
