@@ -1167,6 +1167,31 @@ export async function migrateDatabase() {
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
 
+  // AI insights: one row per generation the user asked for, and the expenses they marked as normal.
+  await db.execute(`CREATE TABLE IF NOT EXISTS ai_insights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    scope TEXT NOT NULL,
+    month TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    fallback_reason TEXT,
+    provider TEXT,
+    model TEXT,
+    duration_ms INTEGER,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    total_tokens INTEGER,
+    payload TEXT NOT NULL
+  )`);
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_ai_insights_user ON ai_insights(user_id, scope, month)');
+  await db.execute(`CREATE TABLE IF NOT EXISTS ai_insight_dismissals (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    transaction_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, transaction_id)
+  )`);
+
   // Generic key-value cache table (survives Vercel cold starts)
   await db.execute(`CREATE TABLE IF NOT EXISTS kv_cache (
     key TEXT PRIMARY KEY,

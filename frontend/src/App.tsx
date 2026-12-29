@@ -37,6 +37,7 @@ import { HomeIntro, HomeInfo } from './components/HomeInfo';
 import KontoMark from './components/KontoMark';
 import { AssistantProvider } from './AssistantContext';
 import Assistant from './pages/Assistant';
+import Insights from './pages/Insights';
 import CookieConsent from './components/CookieConsent';
 import Privacy from './pages/Privacy';
 import Ranking from './pages/Ranking';
@@ -86,6 +87,7 @@ function AppRoutes() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/assistant" element={<Assistant />} />
+        <Route path="/analyses-ia" element={<Insights />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/transactions" element={<Transactions />} />
         <Route path="/fiscal" element={<Fiscal />} />

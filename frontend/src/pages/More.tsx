@@ -29,6 +29,7 @@ const menuGroups: MenuGroup[] = [
     labelKey: '',
     items: [
       { path: '/assistant', icon: PAGE_ICONS['/assistant'], labelKey: 'nav_assistant' },
+      { path: '/analyses-ia', icon: PAGE_ICONS['/analyses-ia'], labelKey: 'nav_insights' },
     ],
   },
   {
