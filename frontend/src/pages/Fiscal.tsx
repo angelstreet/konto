@@ -65,7 +65,9 @@ export default function Fiscal() {
 }
 
 function PersonalFiscal() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const countryName = (code: string) =>
+    /^[A-Z]{2}$/.test(code) ? new Intl.DisplayNames([i18n.language || 'fr'], { type: 'region' }).of(code) : undefined;
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
   const getToken = useAuthToken();
   const [loading, setLoading] = useState(true);
@@ -507,7 +509,7 @@ function PersonalFiscal() {
                 }`}
               >
                 <span>{f.year}</span>
-                <CountryMark code={['FR', 'CH', 'BE', 'DE'].includes(residency) ? residency : 'WORLD'} />
+                <CountryMark code={['FR', 'CH', 'BE', 'DE'].includes(residency) ? residency : 'WORLD'} label={countryName(residency)} />
               </button>
             );
           })}
@@ -631,7 +633,7 @@ function PersonalFiscal() {
 
             {/* Right — Synthèse fiscale */}
             <div className="bg-surface border border-border rounded-xl p-4 h-[330px] flex flex-col">
-              <h3 className="font-medium mb-4 flex-shrink-0 flex items-center gap-2"><CountryMark code={isCH ? 'CH' : 'FR'} /> Synthèse fiscale</h3>
+              <h3 className="font-medium mb-4 flex-shrink-0 flex items-center gap-2"><CountryMark code={isCH ? 'CH' : 'FR'} label={countryName(isCH ? 'CH' : 'FR')} /> Synthèse fiscale</h3>
               <div className="divide-y divide-border text-sm overflow-auto flex-1">
                 {([
                   currentData.revenu_brut_global != null ? { label: 'Revenu brut global', value: fmt(currentData.revenu_brut_global) } : null,
