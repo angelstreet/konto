@@ -63,7 +63,7 @@ export default function Settings() {
   };
 
   // Google Drive global connection
-  const [driveStatus, setDriveStatus] = useState<{ connected: boolean; folder_path?: string } | null>(null);
+  const [driveStatus, setDriveStatus] = useState<{ connected: boolean; folder_path?: string; needs_reconnect?: boolean } | null>(null);
   const [driveLoading, setDriveLoading] = useState(false);
   const [fullResyncLoading, setFullResyncLoading] = useState(false);
   const [fullResyncMsg, setFullResyncMsg] = useState<string | null>(null);
@@ -189,6 +189,11 @@ export default function Settings() {
             <>
               <CloudOff size={18} className="text-muted" />
               <span className="text-sm flex-1">{t('google_drive')}</span>
+              {driveStatus?.needs_reconnect && (
+                <button onClick={disconnectDrive} className="text-xs text-red-400 hover:text-red-300 transition-colors mr-3">
+                  {t('disconnect')}
+                </button>
+              )}
               <button
                 onClick={connectDrive}
                 disabled={driveLoading}

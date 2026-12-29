@@ -348,7 +348,8 @@ export function decryptBinanceConn(row: any): any {
 }
 export function decryptDriveConn(row: any): any {
   if (!row) return row;
-  return { ...row, access_token: decrypt(row.access_token), refresh_token: decrypt(row.refresh_token) };
+  // refresh_token_stored: the value as read, to tell later whether the row was re-authorised meanwhile
+  return { ...row, access_token: decrypt(row.access_token), refresh_token: decrypt(row.refresh_token), refresh_token_stored: row.refresh_token ?? null };
 }
 
 export function calcInvestmentDiff(unitValue: number, unitPrice: number, quantity: number, apiDiff: number, apiDiffPercent: number): { diff: number, diff_percent: number } {
@@ -511,8 +512,12 @@ export async function getDriveAccessToken(driveConn: any): Promise<string> {
       // Google has revoked or expired the grant: only the user signing in again
       // repairs it, so record that instead of failing silently on every call.
       if (tokenData?.error === 'invalid_grant') {
-        await db.execute({ sql: "UPDATE drive_connections SET status = 'expired' WHERE id = ?", args: [driveConn.id] });
-        driveConn.status = 'expired';
+        // Only if nobody signed in again while this refresh was in flight.
+        const marked = await db.execute({
+          sql: "UPDATE drive_connections SET status = 'expired' WHERE id = ? AND refresh_token IS ?",
+          args: [driveConn.id, driveConn.refresh_token_stored ?? null],
+        });
+        if (marked.rowsAffected > 0) driveConn.status = 'expired';
       }
       return driveConn.access_token;
     }

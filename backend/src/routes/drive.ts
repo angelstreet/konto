@@ -5,6 +5,7 @@ import * as fs from 'fs';
 
 import { randomBytes } from 'crypto';
 import { Hono } from 'hono';
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import db from '../db.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
@@ -20,6 +21,8 @@ const router = new Hono();
 // ========== INVOICE MATCHING (Google Drive) ==========
 
 // Get drive connection status
+const DRIVE_STATE_COOKIE = 'konto_drive_state';
+
 // Where Google sends the user back after sign-in.
 function driveRedirectUri(): string {
   if (process.env.GOOGLE_DRIVE_REDIRECT_URI) return process.env.GOOGLE_DRIVE_REDIRECT_URI;
@@ -32,6 +35,7 @@ function driveRedirectUri(): string {
 async function stillUsable(row: any): Promise<boolean> {
   const expiry = row.token_expiry ? new Date(row.token_expiry).getTime() : 0;
   if (expiry - 5 * 60 * 1000 > Date.now()) return true;
+  if (!row.refresh_token) return false; // nothing left to renew it with
   const conn = decryptDriveConn(row);
   await getDriveAccessToken(conn);
   return conn.status !== 'expired';
@@ -96,7 +100,18 @@ router.post('/api/drive/connect', async (c) => {
   // Google returns the user in a plain browser navigation with no session
   // header, so the callback learns who it is from this single-use token.
   const userId = await getUserId(c);
+  if (companyId) {
+    const owned = await db.execute({ sql: 'SELECT id FROM companies WHERE id = ? AND user_id = ?', args: [Number(companyId), userId] });
+    if (owned.rows.length === 0) return c.json({ error: 'Company not found' }, 404);
+  }
   const token = randomBytes(16).toString('hex');
+  // The same token goes into this browser as a cookie: the callback accepts the
+  // return only from the browser that started it, so a sign-in link passed to
+  // someone else cannot attach their Drive to this account.
+  setCookie(c, DRIVE_STATE_COOKIE, token, {
+    httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 600,
+    secure: (c.req.header('x-forwarded-proto') || new URL(c.req.url).protocol).startsWith('https'),
+  });
   await db.execute({ sql: 'INSERT INTO oauth_states (state, user_id) VALUES (?, ?)', args: [token, userId] });
   await db.execute({ sql: "DELETE FROM oauth_states WHERE created_at < datetime('now', '-10 minutes')", args: [] });
 
@@ -235,11 +250,13 @@ router.get('/api/drive-callback', async (c) => {
 
   // This route is reachable without a session, so the token is the only proof
   // of who started the connection. It is consumed on first use.
-  const stateRes = stateToken
-    ? await db.execute({ sql: "SELECT user_id FROM oauth_states WHERE state = ? AND created_at >= datetime('now', '-10 minutes')", args: [stateToken] })
+  const sameBrowser = !!stateToken && getCookie(c, DRIVE_STATE_COOKIE) === stateToken;
+  deleteCookie(c, DRIVE_STATE_COOKIE, { path: '/' });
+  // Read and consume in one statement, so two parallel returns cannot both pass.
+  const stateRes = sameBrowser
+    ? await db.execute({ sql: "DELETE FROM oauth_states WHERE state = ? AND created_at >= datetime('now', '-10 minutes') RETURNING user_id", args: [stateToken] })
     : { rows: [] as any[] };
   if (stateRes.rows.length === 0) return page('Invalid or expired session', 'Please start the Google Drive connection again from Konto.', 403);
-  await db.execute({ sql: 'DELETE FROM oauth_states WHERE state = ?', args: [stateToken] });
   const userId = Number((stateRes.rows[0] as any).user_id);
 
   if (error) return page('Drive connection failed', String(error));
@@ -270,7 +287,7 @@ router.get('/api/drive-callback', async (c) => {
 
     if (companyId) {
       const owned = await db.execute({ sql: 'SELECT id FROM companies WHERE id = ? AND user_id = ?', args: [companyId, userId] });
-      if (owned.rows.length === 0) companyId = null;
+      if (owned.rows.length === 0) return page('Company not found', 'Please start the Google Drive connection again from Konto.', 403);
     }
     // Signing in again repairs the existing connection (its folder choice is
     // kept) rather than adding a second one beside the dead one.
@@ -383,8 +400,15 @@ router.post('/api/invoices/scan', async (c) => {
   const companyId = body.company_id || null;
 
   // Drive connection is global (one per user), folders are per-company
-  const conn = await db.execute({ sql: 'SELECT * FROM drive_connections WHERE user_id = ? AND status = ? ORDER BY company_id IS NULL DESC LIMIT 1', args: [userId, 'active'] });
+  // Never another company's Drive: the general connection, else this company's own.
+  const conn = await db.execute({
+    sql: `SELECT * FROM drive_connections WHERE user_id = ? AND status = ? AND (company_id IS NULL OR company_id = ?)
+          ORDER BY company_id IS NULL DESC LIMIT 1`,
+    args: [userId, 'active', companyId ? Number(companyId) : null],
+  });
   if (conn.rows.length === 0) {
+    const dead = await db.execute({ sql: "SELECT 1 FROM drive_connections WHERE user_id = ? AND status = 'expired' LIMIT 1", args: [userId] });
+    if (dead.rows.length > 0) return c.json({ error: 'Google Drive needs to be connected again.', code: 'drive_expired' }, 409);
     return c.json({ error: 'No active Google Drive connection. Connect in Settings first.' }, 400);
   }
 

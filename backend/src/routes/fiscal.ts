@@ -341,7 +341,11 @@ router.post('/api/fiscal/documents/link', async (c) => {
           ORDER BY CASE WHEN company_id = ? THEN 0 WHEN company_id IS NULL THEN 1 ELSE 2 END`,
     args: [userId, requested],
   });
-  if (conns.rows.length === 0) return c.json({ error: 'Connect Google Drive first, or import the PDF directly.', code: 'no_drive' }, 400);
+  if (conns.rows.length === 0) {
+    const dead = await db.execute({ sql: "SELECT 1 FROM drive_connections WHERE user_id = ? AND status = 'expired' LIMIT 1", args: [userId] });
+    if (dead.rows.length > 0) return c.json({ error: 'Google Drive needs to be connected again.', code: 'drive_expired' }, 409);
+    return c.json({ error: 'Connect Google Drive first, or import the PDF directly.', code: 'no_drive' }, 400);
+  }
 
   let lastStatus = 0;
   let refused = 0;

@@ -49,10 +49,10 @@ export default function DriveReconnectBanner() {
     <div role="alert" className="mb-3 flex items-center gap-3 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20">
       <AlertTriangle size={18} className="text-orange-400 flex-shrink-0" />
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-orange-400 font-medium truncate">
+        <p className="text-sm text-orange-400 font-medium md:truncate">
           {t('drive_reconnect_title')}{first.company_name ? ` · ${first.company_name}` : ''}
         </p>
-        <p className="text-xs text-orange-400/70 truncate">
+        <p className={`text-xs text-orange-400/70 truncate ${failed ? '' : 'hidden md:block'}`}>
           {failed ? t('drive_reconnect_failed') : t('drive_reconnect_desc', { count: expired.length })}
         </p>
       </div>
