@@ -12,8 +12,7 @@ import ScopeSelect from '../components/ScopeSelect';
 import PatrimoineChart, { CHART_RANGES, type ChartRange } from '../components/PatrimoineChart';
 import { TYPE_COLORS } from '../lib/patrimoineRows';
 import DistributionDonut from '../components/DistributionDonut';
-import PatrimoineBreakdown from '../components/PatrimoineBreakdown';
-import PatrimoineTable from '../components/PatrimoineTable';
+import PatrimoineCard from '../components/PatrimoineCard';
 import ExportPdfButton from '../components/ExportPdfButton';
 
 
@@ -279,25 +278,14 @@ export default function Dashboard() {
             </button>
           </div>
 
-          {/* Detailed patrimoine breakdown */}
-          <div className="space-y-4">
-            <PatrimoineBreakdown
-              accountsByType={accountsByType}
-              assets={data.patrimoine.assets}
-              showNet={showNet}
-              hideCrypto={hideCrypto}
-              formatCurrency={formatCurrencyRounded}
-              hideAmounts={hideAmounts}
-            />
-            <PatrimoineTable
-              accountsByType={accountsByType}
-              assets={data.patrimoine.assets}
-              showNet={showNet}
-              hideCrypto={hideCrypto}
-              formatCurrency={formatCurrencyRounded}
-              hideAmounts={hideAmounts}
-            />
-          </div>
+          <PatrimoineCard
+            accountsByType={accountsByType}
+            assets={data.patrimoine.assets}
+            showNet={showNet}
+            hideCrypto={hideCrypto}
+            formatCurrency={formatCurrencyRounded}
+            hideAmounts={hideAmounts}
+          />
         </>
       ) : null}
     </div>

@@ -1,6 +1,5 @@
-// Shared row model for the Synthèse patrimoine breakdown (donut + detailed table).
-// Flattens the /api/dashboard payload into one line per holding so the donut,
-// the legend and the table all agree on names, colours and percentages.
+// Row model for the Synthèse patrimoine card: flattens the /api/dashboard payload
+// into one line per holding, with the type names and colours used on that page.
 
 export const TYPE_COLORS: Record<string, string> = {
   checking: '#8fb4ff',
@@ -35,20 +34,11 @@ const PROPERTY_USAGE_LABELS: Record<string, string> = {
 
 export const DEFAULT_COLOR = '#6b7280';
 
-/** Sentinel colour key meaning "assign a distinct palette colour by position". */
-export const AUTO_COLOR = '__auto__';
-
-/** Distinct hues for per-holding slices, ordered to avoid adjacent collisions. */
-const PALETTE = [
-  '#7aa2f7', '#f7a8c4', '#8fb8f0', '#b39ddb', '#e59a87',
-  '#c98b6b', '#e8c48a', '#9ed3a7', '#4db6a0', '#c1666b',
-];
-
 export type Side = 'actif' | 'passif';
-export type GroupBy = 'asset' | 'type' | 'institution';
 
 export interface PatrimoineRow {
   id: string;
+  kind: 'asset' | 'account' | 'loan';
   /** Matches holding_snapshots.holding_key, or null for synthetic rows. */
   holdingKey: string | null;
   name: string;
@@ -125,6 +115,7 @@ export function buildPatrimoineRows({
 
       rows.push({
         id: `account-${a.id}`,
+        kind: isLoan ? 'loan' : 'account',
         holdingKey: `account:${a.id}`,
         name: a.name,
         subtitle: a.bankName || TYPE_LABELS[typeKey] || null,
@@ -148,6 +139,7 @@ export function buildPatrimoineRows({
     if (value !== 0) {
       rows.push({
         id: `asset-${asset.id}`,
+        kind: 'asset',
         holdingKey: `asset:${asset.id}`,
         name: asset.address || asset.name,
         subtitle: asset.propertyUsage
@@ -169,6 +161,7 @@ export function buildPatrimoineRows({
     if (!showNet && asset.loanBalance) {
       rows.push({
         id: `asset-loan-${asset.id}`,
+        kind: 'loan',
         holdingKey: null,
         name: `Emprunt — ${asset.address || asset.name}`,
         subtitle: TYPE_LABELS.loan,
@@ -188,64 +181,20 @@ export function buildPatrimoineRows({
   return rows;
 }
 
-export interface GroupedSlice {
-  key: string;
-  label: string;
-  value: number;
-  colorKey: string;
-  /** Rows folded into this slice, for the "Par actif" drill-down. */
+export interface PatrimoineSection {
+  kind: PatrimoineRow['kind'];
   rows: PatrimoineRow[];
+  total: number;
 }
 
-/** Collapse rows into donut slices according to the selected grouping. */
-export function groupRows(rows: PatrimoineRow[], groupBy: GroupBy): GroupedSlice[] {
-  if (groupBy === 'asset') {
-    // Per-holding view: every slice gets its own colour rather than its type's,
-    // so neighbouring properties stay distinguishable.
-    return rows
-      .map(r => ({ key: r.id, label: r.name, value: r.value, colorKey: AUTO_COLOR, rows: [r] }))
-      .sort((a, b) => b.value - a.value);
-  }
-
-  const buckets = new Map<string, GroupedSlice>();
-  for (const r of rows) {
-    const key = groupBy === 'type' ? r.typeKey : (r.institution || 'other');
-    const label = groupBy === 'type' ? r.typeLabel : (r.institution || 'Non rattaché');
-    const existing = buckets.get(key);
-    if (existing) {
-      existing.value += r.value;
-      existing.rows.push(r);
-    } else {
-      buckets.set(key, { key, label, value: r.value, colorKey: groupBy === 'type' ? r.typeKey : key, rows: [r] });
-    }
-  }
-  return [...buckets.values()].sort((a, b) => b.value - a.value);
-}
-
-/**
- * Keep the chart readable: show the biggest slices individually and fold the
- * long tail into a single "Autre" slice, as in the reference design.
- */
-export function withOtherBucket(slices: GroupedSlice[], maxSlices: number): GroupedSlice[] {
-  if (slices.length <= maxSlices) return slices;
-  const head = slices.slice(0, maxSlices - 1);
-  const tail = slices.slice(maxSlices - 1);
-  const rest = tail.reduce((s, x) => s + x.value, 0);
-  if (rest <= 0) return head;
-  return [
-    ...head,
-    { key: '__other__', label: 'Autre', value: rest, colorKey: 'other', rows: tail.flatMap(t => t.rows) },
-  ];
-}
-
-/** Colour for a slice: its type colour when grouped, else a distinct palette hue. */
-export function sliceColor(colorKey: string, index: number): string {
-  if (colorKey !== AUTO_COLOR && TYPE_COLORS[colorKey]) return TYPE_COLORS[colorKey];
-  return PALETTE[index % PALETTE.length] || DEFAULT_COLOR;
-}
-
-/** Holding type shared by every row of a slice, or 'other' for a mix. */
-export function sliceType(slice: GroupedSlice): string {
-  const types = new Set(slice.rows.map(r => r.typeKey));
-  return types.size === 1 ? [...types][0] : 'other';
+/** Split rows into assets, accounts and loans, largest first, keeping only rows that match the search. */
+export function sectionRows(rows: PatrimoineRow[], search = ''): PatrimoineSection[] {
+  const q = search.trim().toLowerCase();
+  const matches = rows.filter(r => !q || `${r.name} ${r.subtitle ?? ''}`.toLowerCase().includes(q));
+  return (['asset', 'account', 'loan'] as const)
+    .map(kind => {
+      const list = matches.filter(r => r.kind === kind).sort((a, b) => b.value - a.value);
+      return { kind, rows: list, total: list.reduce((sum, r) => sum + r.value, 0) };
+    })
+    .filter(section => section.rows.length > 0);
 }

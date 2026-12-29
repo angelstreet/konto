@@ -1,0 +1,133 @@
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Car, CircleDashed, CreditCard, Gem, Bitcoin, Home, Landmark, PiggyBank, Search, TrendingUp, type LucideIcon } from 'lucide-react';
+import {
+  buildPatrimoineRows, sectionRows, DEFAULT_COLOR, TYPE_COLORS,
+  type Side, type BuildOptions,
+} from '../lib/patrimoineRows';
+
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  checking: Landmark, savings: PiggyBank, investment: TrendingUp, crypto: Bitcoin, loan: CreditCard,
+  real_estate: Home, vehicle: Car, valuable: Gem,
+};
+
+const SECTION_LABELS = { asset: 'patrimoine_section_assets', account: 'nav_accounts' } as const;
+
+interface Props extends BuildOptions {
+  formatCurrency: (n: number, from?: string) => string;
+  hideAmounts: boolean;
+}
+
+/** Every holding on one line, assets and accounts in separate sections, with Actifs / Passifs tabs. */
+export default function PatrimoineCard({
+  accountsByType, assets, showNet, hideCrypto, formatCurrency, hideAmounts,
+}: Props) {
+  const { t } = useTranslation();
+  const [selectedSide, setSelectedSide] = useState<Side>('actif');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const allRows = useMemo(
+    () => buildPatrimoineRows({ accountsByType, assets, showNet, hideCrypto }).filter(r => r.value > 0),
+    [accountsByType, assets, showNet, hideCrypto],
+  );
+  const hasPassif = allRows.some(r => r.side === 'passif');
+  // Switching to net can empty the passif tab while it is selected.
+  const side: Side = hasPassif ? selectedSide : 'actif';
+
+  const rows = useMemo(() => allRows.filter(r => r.side === side), [allRows, side]);
+  const total = rows.reduce((s, r) => s + r.value, 0);
+  const sections = useMemo(() => sectionRows(rows, search), [rows, search]);
+
+  const fc = (n: number) =>
+    hideAmounts ? <span className="amount-masked">{formatCurrency(n)}</span> : formatCurrency(n);
+
+  const closeSearch = () => { setSearchOpen(false); setSearch(''); };
+
+  return (
+    <div className="card px-4 pb-2 sm:px-7">
+      <div className="flex items-center gap-3.5 sm:gap-6 h-14 border-b border-border">
+        {(['actif', 'passif'] as Side[]).map(s => {
+          const active = side === s;
+          const disabled = s === 'passif' && !hasPassif;
+          return (
+            <button
+              key={s}
+              onClick={() => { setSelectedSide(s); closeSearch(); }}
+              disabled={disabled}
+              aria-pressed={active}
+              className={`relative h-14 flex items-center gap-2 text-sm sm:text-base font-medium whitespace-nowrap transition-colors ${
+                active ? 'text-accent-400' : disabled ? 'text-muted/40 cursor-not-allowed' : 'text-muted hover:text-white'
+              }`}
+            >
+              {t(s === 'actif' ? 'patrimoine_assets' : 'patrimoine_liabilities')}
+              {active && <span className="num text-white">{fc(total)}</span>}
+              {active && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-accent-400 rounded-full" />}
+            </button>
+          );
+        })}
+
+        <div className="relative ml-auto" onKeyDown={e => { if (e.key === 'Escape') closeSearch(); }}>
+          <button
+            onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+            aria-expanded={searchOpen}
+            aria-label={t('patrimoine_search')}
+            title={t('patrimoine_search')}
+            className="icon-btn"
+          >
+            <Search size={16} aria-hidden />
+          </button>
+          {searchOpen && (
+            <div className="absolute right-0 top-full z-20 w-52 p-1.5 bg-surface border border-border rounded-xl shadow-xl">
+              <input
+                autoFocus
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder={t('patrimoine_search')}
+                aria-label={t('patrimoine_search')}
+                className="w-full h-9 px-3.5 text-sm bg-background border border-border rounded-full text-white placeholder:text-muted focus:outline-none focus:border-accent-500"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {sections.length === 0 && (
+        <p className="text-sm text-muted text-center py-8">{t('patrimoine_empty')}</p>
+      )}
+
+      {sections.map(({ kind, rows: list, total: subtotal }) => (
+        <section key={kind} className="border-b border-border last:border-0 pb-2 last:pb-0">
+          {/* Loans are the whole Passifs tab, so they need no heading. */}
+          {kind !== 'loan' && (
+            <h3 className="flex justify-between pt-4 pb-1 text-[13px] font-semibold text-muted">
+              {t(SECTION_LABELS[kind])}
+              {list.length > 1 && <span className="num font-medium">{fc(subtotal)}</span>}
+            </h3>
+          )}
+          {list.map(r => {
+            const Icon = TYPE_ICONS[r.typeKey] || CircleDashed;
+            const showGain = kind !== 'loan' && !!r.gain;
+            return (
+              <div key={r.id} className="flex items-center gap-2.5 sm:gap-3.5 h-12 text-sm border-b border-white/5 last:border-0">
+                <span className="icon-tile w-8 h-8" style={{ color: TYPE_COLORS[r.typeKey] || DEFAULT_COLOR }}>
+                  <Icon size={16} strokeWidth={1.6} aria-hidden />
+                </span>
+                <span className="truncate font-medium flex-1 min-w-0" title={r.name}>
+                  {r.name}
+                  {r.subtitle && <span className="max-sm:hidden ml-2 text-[13px] font-normal text-muted">{r.subtitle}</span>}
+                </span>
+                {showGain && (
+                  <span className={`max-sm:hidden text-[13px] whitespace-nowrap ${r.gain! > 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    <span className="num">{r.gain! > 0 && '+'}{fc(r.gain!)}</span> {t('patrimoine_since_purchase')}
+                  </span>
+                )}
+                <span className="num text-right font-medium text-[15px] sm:min-w-[104px]">{fc(r.value)}</span>
+              </div>
+            );
+          })}
+        </section>
+      ))}
+    </div>
+  );
+}

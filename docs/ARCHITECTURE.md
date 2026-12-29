@@ -48,6 +48,7 @@ All routes are under the `/konto` base path.
 - **ScopeSelect** — Dropdown to switch scope
 - **PatrimoineChart** — Recharts line chart for patrimoine history
 - **DistributionDonut** — Personal vs professional split donut
+- **PatrimoineCard** — Every holding on one line, assets and accounts in separate sections
 
 ### Auth (Current)
 
