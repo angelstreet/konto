@@ -940,7 +940,7 @@ export default function Accounts() {
                     </p>
                   </div>
                   <div>
-                    <label className="text-xs text-muted mb-1 block">Account Name</label>
+                    <label className="text-xs text-muted mb-1 block">{t('account_name')}</label>
                     <input
                       value={binanceForm.accountName}
                       onChange={e => setBinanceForm(f => ({ ...f, accountName: e.target.value }))}

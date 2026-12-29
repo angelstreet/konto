@@ -1,8 +1,10 @@
 import { UserButton } from '@clerk/clerk-react';
+import { useTranslation } from 'react-i18next';
 import { ACCOUNT_BUTTON_APPEARANCE } from './AccountButton.constants';
 import type { AccountButtonProps } from './AccountButton.types';
 
 export default function AccountButton({ collapsed }: AccountButtonProps) {
+  const { t } = useTranslation();
   return (
     <div
       className={`relative flex items-center rounded-xl text-muted hover:text-white hover:bg-surface-hover transition-colors ${
@@ -10,7 +12,7 @@ export default function AccountButton({ collapsed }: AccountButtonProps) {
       }`}
     >
       <UserButton afterSignOutUrl="/konto/" appearance={ACCOUNT_BUTTON_APPEARANCE} />
-      {!collapsed && <span className="text-sm">Account</span>}
+      {!collapsed && <span className="text-sm">{t('account')}</span>}
     </div>
   );
 }

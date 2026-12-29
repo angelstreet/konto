@@ -434,7 +434,7 @@ export default function Sidebar({ onLogout }: Props) {
         )}
         <button
           onClick={() => navigate('/privacy')}
-          title={collapsed ? 'Privacy Policy' : undefined}
+          title={collapsed ? t('privacy_policy') : undefined}
           className={`w-full flex items-center gap-3.5 rounded-xl text-sm font-medium transition-colors ${
             collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5 short:py-1.5'
           } ${
@@ -444,7 +444,7 @@ export default function Sidebar({ onLogout }: Props) {
           }`}
         >
           <Shield size={16} strokeWidth={1.5} />
-          {!collapsed && <span className="text-xs">Privacy</span>}
+          {!collapsed && <span className="text-xs">{t('privacy')}</span>}
         </button>
       </div>
     </aside>
