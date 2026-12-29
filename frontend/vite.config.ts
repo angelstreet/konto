@@ -14,7 +14,7 @@ export default defineConfig({
         name: 'Konto - Finance Dashboard',
         short_name: 'Konto',
         description: 'Personal finance dashboard',
-        theme_color: '#2563EB',
+        theme_color: '#0f0f0f',
         background_color: '#0f0f0f',
         display: 'standalone',
         orientation: 'portrait',

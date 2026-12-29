@@ -339,9 +339,9 @@ export default function Sidebar({ onLogout }: Props) {
         {!collapsed && (
           <div className="flex items-center gap-2 min-w-0">
             <img
-              src={`${BASE_PATH}/konto-logo.jpg`}
+              src={`${BASE_PATH}/konto-logo.svg`}
               alt="Konto logo"
-              className="w-[26px] h-[26px] rounded-[7px] object-cover flex-shrink-0"
+              className="w-[26px] h-[26px] flex-shrink-0"
             />
             <h1 className="wordmark text-lg truncate">Konto</h1>
             {sandbox && (
