@@ -23,12 +23,19 @@ export function todayIso(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** The tax page has no combined view: it shows personal taxes or one company. */
+/**
+ * The tax page has no combined view: it shows personal taxes or one company.
+ * `picked` is the choice made on that page; it wins over the global scope while it is valid.
+ */
 export function fiscalScope(
   scope: 'all' | 'personal' | 'pro' | number,
   companies: (Ceasable & { id: number })[],
+  picked: string | null = null,
 ): 'personal' | number {
   if (companies.length === 0) return 'personal';
+  if (picked === 'personal') return 'personal';
+  const company = companies.find(c => String(c.id) === picked);
+  if (company) return company.id;
   if (typeof scope === 'number') return scope;
   return scope === 'pro' ? activeFirst(companies)[0].id : 'personal';
 }

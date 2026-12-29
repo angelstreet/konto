@@ -58,14 +58,22 @@ function useAuthToken() {
   return getToken;
 }
 
-// Personal taxes, or a company's year-end documents, depending on the scope.
+const FISCAL_SCOPE_KEY = 'konto_fiscal_scope';
+
+// Personal taxes, or a company's year-end documents. The choice stays on this page: it has
+// no "All" option, so writing it to the global scope would leave every other page filtered.
 export default function Fiscal() {
   const { scope, companies } = useFilter();
-  const shown = fiscalScope(scope, companies);
-  return shown === 'personal' ? <PersonalFiscal /> : <CompanyFiscal companyId={shown} />;
+  const [picked, setPicked] = useState(() => localStorage.getItem(FISCAL_SCOPE_KEY));
+  const pick = (v: 'personal' | number) => {
+    localStorage.setItem(FISCAL_SCOPE_KEY, String(v));
+    setPicked(String(v));
+  };
+  const shown = fiscalScope(scope, companies, picked);
+  return shown === 'personal' ? <PersonalFiscal onScope={pick} /> : <CompanyFiscal companyId={shown} onScope={pick} />;
 }
 
-function PersonalFiscal() {
+function PersonalFiscal({ onScope }: { onScope: (v: 'personal' | number) => void }) {
   const { t, i18n } = useTranslation();
   const countryName = (code: string) =>
     /^[A-Z]{2}$/.test(code) ? new Intl.DisplayNames([i18n.language || 'fr'], { type: 'region' }).of(code) : undefined;
@@ -327,7 +335,7 @@ function PersonalFiscal() {
             <Plus size={18} />
             {t('manual_entry') || 'Saisie manuelle'}
           </button>
-          <ScopeSelect single="personal" />
+          <ScopeSelect single="personal" onSingle={onScope} />
         </div>
       </div>
 

@@ -17,6 +17,12 @@ describe('fiscalScope', () => {
     expect(fiscalScope('pro', companies)).toBe(2);
   });
 
+  it('prefers the choice made on the tax page, unless that company is gone', () => {
+    expect(fiscalScope('all', companies, '1')).toBe(1);
+    expect(fiscalScope(1, companies, 'personal')).toBe('personal');
+    expect(fiscalScope('all', companies, '9')).toBe('personal');
+  });
+
   it('stays personal without a company', () => {
     expect(fiscalScope('pro', [])).toBe('personal');
     expect(fiscalScope(1, [])).toBe('personal');

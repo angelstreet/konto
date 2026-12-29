@@ -147,4 +147,36 @@ describe('Sandbox demo mode', () => {
     );
     expect(crashLike).toBe(false);
   });
+
+  it('keeps a way back when the saved filter is a company without any account', async () => {
+    await page.goto(`${url()}?demo=1`, { waitUntil: 'networkidle2' });
+    await page.evaluate(async () => {
+      const res = await fetch('/konto/api/companies', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'EMPTY SAS' }),
+      });
+      localStorage.setItem('konto_scope', String((await res.json()).id));
+      sessionStorage.removeItem('konto_api_cache'); // still lists the companies without the new one
+    });
+    await page.goto(url(), { waitUntil: 'networkidle2' }); // `?demo=1` would reset the demo data
+    await page.waitForFunction(() => document.body.innerText.includes('EMPTY SAS'), { timeout: 10_000 });
+
+    const button = await page.waitForSelector('::-p-xpath(//button[contains(., "Voir tous les comptes") or contains(., "Show all accounts")])', { timeout: 10_000 });
+    await button!.click();
+    await page.waitForFunction(() => !!document.querySelector('a[href$="/loans"].card'), { timeout: 10_000 });
+    expect(await page.evaluate(() => localStorage.getItem('konto_scope'))).toBe('all');
+  });
+
+  it('does not filter the other pages when a company is picked on the tax page', async () => {
+    await page.goto(url('fiscal?demo=1'), { waitUntil: 'networkidle2' });
+    await page.evaluate(() => localStorage.setItem('konto_scope', 'all'));
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForSelector('select option[value="2"]', { timeout: 10_000 });
+    const picker = 'select:has(option[value="personal"])';
+    await page.select(picker, '2');
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForFunction(
+      (sel) => (document.querySelector(sel) as HTMLSelectElement | null)?.value === '2', { timeout: 10_000 }, picker,
+    );
+    expect(await page.evaluate(() => localStorage.getItem('konto_scope'))).toBe('all');
+  });
 });

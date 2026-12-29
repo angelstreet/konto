@@ -58,7 +58,12 @@ function useAuthToken() {
   return getToken;
 }
 
-export default function CompanyFiscal({ companyId }: { companyId: number }) {
+interface Props {
+  companyId: number;
+  onScope: (v: 'personal' | number) => void;
+}
+
+export default function CompanyFiscal({ companyId, onScope }: Props) {
   const { t } = useTranslation();
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
   const { companies } = useFilter();
@@ -256,7 +261,7 @@ export default function CompanyFiscal({ companyId }: { companyId: number }) {
             <Link2 size={18} />
             {t('fiscal_docs_drive_link')}
           </button>
-          <ScopeSelect single={companyId} />
+          <ScopeSelect single={companyId} onSingle={onScope} />
         </div>
       </div>
 

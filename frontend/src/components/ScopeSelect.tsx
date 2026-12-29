@@ -3,8 +3,14 @@ import { ChevronDown } from 'lucide-react';
 import { useFilter } from '../FilterContext';
 import { companyOptionLabel } from '../lib/company';
 
-/** `single` replaces the global scope on pages without a combined view: no "All", no "Pro". */
-export default function ScopeSelect({ single }: { single?: 'personal' | number }) {
+interface Props {
+  /** Current choice on a page without a combined view: no "All", no "Pro". */
+  single?: 'personal' | number;
+  /** Receives that page's choice instead of the global scope. */
+  onSingle?: (v: 'personal' | number) => void;
+}
+
+export default function ScopeSelect({ single, onSingle }: Props) {
   const { t } = useTranslation();
   const { scope, setScope, companies } = useFilter();
 
@@ -17,6 +23,10 @@ export default function ScopeSelect({ single }: { single?: 'personal' | number }
       value={String(single ?? scope)}
       onChange={e => {
         const v = e.target.value;
+        if (onSingle) {
+          onSingle(v === 'personal' ? 'personal' : Number(v));
+          return;
+        }
         setScope(v === 'all' ? 'all' : v === 'personal' ? 'personal' : v === 'pro' ? 'pro' : Number(v));
       }}
       className="pill appearance-none bg-transparent max-sm:pl-3.5 pr-9 max-w-[104px] sm:max-w-[150px] truncate text-white cursor-pointer focus:outline-none focus:border-accent-500"
