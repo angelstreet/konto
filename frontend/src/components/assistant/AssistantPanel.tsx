@@ -77,7 +77,7 @@ export default function AssistantPanel() {
       onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
       className={`${open ? 'flex' : 'hidden'} fixed z-[55] flex-col bg-background inset-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:inset-auto md:right-4 md:bottom-4 md:w-[28rem] md:h-[min(44rem,calc(100dvh-2rem))] md:p-0 md:border md:border-border md:rounded-2xl md:shadow-2xl md:overflow-hidden`}
     >
-    <div ref={scroller} onScroll={onScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+    <div ref={scroller} onScroll={onScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
     <div className="flex flex-col min-h-full px-3">
       <header className="sticky top-0 z-20 pt-3 pb-6 grid grid-cols-[1fr_auto_1fr] items-center pointer-events-none">
         <div aria-hidden="true" className="absolute inset-0 -z-10 backdrop-blur-md [mask-image:linear-gradient(#000_60%,transparent)]" />
