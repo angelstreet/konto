@@ -338,6 +338,17 @@ export default function Sidebar({ onLogout }: Props) {
           const isOpen = openGroup === gi;
           const hasActiveItem = childContainsActive(group.children, pathname);
 
+          // A group with a single page is a direct link: opening it first would cost a useless click.
+          const [only] = group.children;
+          if (group.labelKey && group.children.length === 1 && only.kind === 'leaf') {
+            return (
+              <div key={gi}>
+                {collapsed && <div className="border-t border-border/50 mx-2 my-1" />}
+                {renderLeaf({ ...only, icon: group.icon ?? only.icon, labelKey: group.labelKey }, 0)}
+              </div>
+            );
+          }
+
           return (
             <div key={gi}>
               {/* Group header */}
