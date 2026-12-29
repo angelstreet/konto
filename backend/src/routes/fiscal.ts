@@ -266,6 +266,7 @@ async function storeDocument(userId: number, requested: number | null, filename:
   try {
     text = await extractPdfText(buffer);
   } catch (e: any) {
+    console.error('[fiscal documents] PDF not readable:', e?.message);
     return { error: 'unreadable_pdf' as const };
   }
   if (text.replace(/\s/g, '').length < 200) return { error: 'no_text' as const };

@@ -413,7 +413,30 @@ export function parseFiscalDocument(input: string): ParsedFiscalDocument {
   return out;
 }
 
+// The PDF library expects a browser's DOMMatrix. Locally a native canvas module
+// supplies it; the serverless host has none, and reading text needs no real one.
+function ensureDomMatrix() {
+  const g = globalThis as any;
+  if (typeof g.DOMMatrix !== 'undefined') return;
+  g.DOMMatrix = class DOMMatrix {
+    a = 1; b = 0; c = 0; d = 1; e = 0; f = 0;
+    isIdentity = true;
+    constructor(init?: unknown) {
+      if (Array.isArray(init) && init.length >= 6) [this.a, this.b, this.c, this.d, this.e, this.f] = init;
+    }
+    multiplySelf() { return this; }
+    preMultiplySelf() { return this; }
+    translateSelf() { return this; }
+    scaleSelf() { return this; }
+    invertSelf() { return this; }
+    translate() { return this; }
+    scale() { return this; }
+    toFloat64Array() { return new Float64Array([this.a, this.b, this.c, this.d, this.e, this.f]); }
+  };
+}
+
 export async function extractPdfText(buffer: Uint8Array): Promise<string> {
+  ensureDomMatrix();
   const { PDFParse } = await import('pdf-parse');
   const parser = new PDFParse(new Uint8Array(buffer));
   const result = await parser.getText();
