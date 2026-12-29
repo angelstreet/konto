@@ -1,8 +1,10 @@
+import { Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthFetch } from '../useApi';
 import { API } from '../config';
 import { usePreferences } from '../PreferencesContext';
+import CountryMark from '../components/CountryMark';
 
 type RankingScope = 'konto' | 'country' | 'world';
 
@@ -32,11 +34,11 @@ type RankingResponse = {
 };
 
 const COUNTRIES = [
-  { value: 'FR', flag: '🇫🇷', label: 'France' },
-  { value: 'DE', flag: '🇩🇪', label: 'Germany' },
-  { value: 'CH', flag: '🇨🇭', label: 'Switzerland' },
-  { value: 'US', flag: '🇺🇸', label: 'United States' },
-  { value: 'CN', flag: '🇨🇳', label: 'China' },
+  { value: 'FR', label: 'France' },
+  { value: 'DE', label: 'Germany' },
+  { value: 'CH', label: 'Switzerland' },
+  { value: 'US', label: 'United States' },
+  { value: 'CN', label: 'China' },
 ];
 
 const METRICS = [
@@ -186,7 +188,7 @@ export default function Ranking() {
               : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
           }`}
         >
-          <span>🏠</span>
+          <Users size={16} aria-hidden />
           <span>Konto</span>
         </button>
         <button
@@ -197,7 +199,7 @@ export default function Ranking() {
               : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
           }`}
         >
-          <span>🌍</span>
+          <CountryMark code="WORLD" />
           <span>World</span>
         </button>
         {COUNTRIES.map((c) => (
@@ -210,7 +212,7 @@ export default function Ranking() {
                 : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
             }`}
           >
-            <span>{c.flag}</span>
+            <CountryMark code={c.value} />
             <span>{c.label}</span>
           </button>
         ))}

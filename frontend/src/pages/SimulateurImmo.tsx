@@ -317,7 +317,7 @@ export default function SimulateurImmo() {
 
 <h2>6. Vision banquier — ${bankerVerdict}</h2>
 <table>
-${bankerCriteria.map(c => `  <tr><td>${c.label}</td><td style="color:${c.ok === 'green' ? '#059669' : c.ok === 'amber' ? '#d97706' : '#dc2626'}">${c.value} ${c.ok === 'green' ? '✓' : c.ok === 'amber' ? '⚠' : '✗'}</td></tr>`).join('\n')}
+${bankerCriteria.map(c => `  <tr><td>${c.label}</td><td style="color:${c.ok === 'green' ? '#059669' : c.ok === 'amber' ? '#d97706' : '#dc2626'}">${c.value} ${c.ok === 'green' ? '(OK)' : c.ok === 'amber' ? '(à surveiller)' : '(hors critère)'}</td></tr>`).join('\n')}
 </table>
 ${dvfEstimate ? `<p style="font-size:12px;color:#888">Estimation DVF: ${formatAmount(dvfEstimate.pricePerM2, {}, 'fr-FR')} €/m² (${dvfEstimate.comparables} ventes comparables)</p>` : ''}
 ${rentEstimate ? `<p style="font-size:12px;color:#888">Loyer estimé: ${fmt(rentEstimate.estimated_rent)}/mois (${fmt(rentEstimate.range.low)} – ${fmt(rentEstimate.range.high)})</p>` : ''}

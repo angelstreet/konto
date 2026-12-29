@@ -6,6 +6,9 @@ import { usePreferences } from '../PreferencesContext';
 import { useAuthFetch } from '../useApi';
 import { API } from '../config';
 import { useCategoryLabel, CADENCE_KEYS } from '../categoryI18n';
+import CategoryIcon from '../components/CategoryIcon';
+import IconTile from '../components/IconTile';
+import { categoryIcon } from '../lib/icons';
 
 interface RecurringSeries {
   id: number;
@@ -359,7 +362,7 @@ export default function Subscriptions() {
                   <div key={group.category}>
                     <div className="flex items-center justify-between px-1 mb-1.5">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-base">{group.items[0]?.icon || '❓'}</span>
+                        <span className="text-muted"><CategoryIcon category={group.category} size={16} /></span>
                         <span className="text-xs font-semibold uppercase tracking-wide text-muted truncate">
                           {categoryLabel(group.category)}
                         </span>
@@ -378,13 +381,13 @@ export default function Subscriptions() {
                           <div key={s.id} className={`px-4 py-3 ${ignored ? 'opacity-60' : ''}`}>
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-lg flex-shrink-0">{s.icon || '❓'}</span>
+                                <IconTile icon={categoryIcon(s.category)} small />
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 min-w-0">
                                     <span className="font-semibold text-sm truncate">{s.display_name}</span>
                                     {s.user_confirmed && (
                                       <span title={t('recurring_confirmed', 'Confirmed')} className="text-green-400 flex-shrink-0">
-                                        <Check size={13} />
+                                        <Check size={14} />
                                       </span>
                                     )}
                                     {s.missed && (
@@ -392,7 +395,7 @@ export default function Subscriptions() {
                                         title={t('recurring_missed', 'Missed payment')}
                                         className="text-amber-400 flex items-center gap-0.5 text-[10px] font-medium flex-shrink-0"
                                       >
-                                        <AlertTriangle size={11} />
+                                        <AlertTriangle size={12} />
                                         {t('recurring_missed_short', 'Missed')}
                                       </span>
                                     )}
@@ -536,7 +539,7 @@ export default function Subscriptions() {
                                       {categories.length === 0 && <option value={editCategory}>{categoryLabel(editCategory)}</option>}
                                       {categories.map((c) => (
                                         <option key={c.name} value={c.name}>
-                                          {c.icon} {categoryLabel(c.name)}
+                                          {categoryLabel(c.name)}
                                         </option>
                                       ))}
                                     </select>

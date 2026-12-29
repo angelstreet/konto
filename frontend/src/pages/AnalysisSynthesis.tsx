@@ -5,6 +5,7 @@ import EyeToggle from '../components/EyeToggle';
 import { useAuthFetch } from '../useApi';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { API } from '../config';
+import { PAGE_ICONS } from '../lib/icons';
 
 function getTier(pct: number): string {
   if (pct >= 90) return 'Tier S';
@@ -88,20 +89,20 @@ export default function AnalysisSynthesis() {
       {/* Grid 3-col desktop, 2-col tablet, 1-col mobile */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Row 1 */}
-        <AnalysisCard icon="💰" title="Budget" metric={data.budget.metric} subtitle={data.budget.subtitle} to="/budget" hideAmount={hideAmounts} />
-        <AnalysisCard icon="🔄" title="Abonnements" metric={data.subscriptions.metric} subtitle={data.subscriptions.subtitle} to="/subscriptions" hideAmount={hideAmounts} />
-        <AnalysisCard icon="📅" title="Cashflow" metric={data.cashflow.metric} subtitle={data.cashflow.subtitle} to="/cashflow" hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/budget']} title="Budget" metric={data.budget.metric} subtitle={data.budget.subtitle} to="/budget" hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/subscriptions']} title="Abonnements" metric={data.subscriptions.metric} subtitle={data.subscriptions.subtitle} to="/subscriptions" hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/cashflow']} title="Cashflow" metric={data.cashflow.metric} subtitle={data.cashflow.subtitle} to="/cashflow" hideAmount={hideAmounts} />
 
         {/* Row 2 */}
-        <AnalysisCard icon="📊" title="Bilan" metric={data.bilan.metric} subtitle={data.bilan.subtitle} to="/bilan" hideAmount={hideAmounts} />
-        <AnalysisCard icon="📈" title="Tendances" metric={data.trends.metric} subtitle={data.trends.subtitle} to="/trends" hideAmount={hideAmounts} />
-        <AnalysisCard icon="🏆" title="Classement" metric={rankingMetric} subtitle={rankingSubtitle} to="/ranking" hideAmount={hideAmounts}>
+        <AnalysisCard icon={PAGE_ICONS['/bilan']} title="Bilan" metric={data.bilan.metric} subtitle={data.bilan.subtitle} to="/bilan" hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/trends']} title="Tendances" metric={data.trends.metric} subtitle={data.trends.subtitle} to="/trends" hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/ranking']} title="Classement" metric={rankingMetric} subtitle={rankingSubtitle} to="/ranking" hideAmount={hideAmounts}>
           <PercentileBar value={rankingPct} />
         </AnalysisCard>
 
         {/* Row 3 */}
-        <AnalysisCard icon="💶" title="Revenus passifs" metric={data.income.metric} subtitle={data.income.subtitle} to="/income" hideAmount={hideAmounts} />
-        <AnalysisCard icon="📈" title="Simulateur" metric={data.simulators.metric} subtitle={data.simulators.subtitle} to="/simulators" hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/income']} title="Revenus passifs" metric={data.income.metric} subtitle={data.income.subtitle} to="/income" hideAmount={hideAmounts} />
+        <AnalysisCard icon={PAGE_ICONS['/simulators']} title="Simulateur" metric={data.simulators.metric} subtitle={data.simulators.subtitle} to="/simulators" hideAmount={hideAmounts} />
       </div>
     </div>
   );

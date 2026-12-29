@@ -1,6 +1,9 @@
 import { API } from '../config';
 import { useTranslation } from 'react-i18next';
-import { Building2, Plus, Pencil, Trash2, Link, Unlink, Search, ChevronDown, ChevronRight, Info, X, MoreVertical, RefreshCw, Cloud, CalendarX, RotateCcw } from 'lucide-react';
+import {
+  Building2, Plus, Pencil, Trash2, Link, Unlink, Search, ChevronDown, ChevronRight, Info, X, MoreVertical,
+  RefreshCw, Cloud, CalendarX, RotateCcw, FolderOpen,
+} from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useApi, invalidateApi, useAuthFetch } from '../useApi';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -828,15 +831,15 @@ export default function CompanyPage() {
                       <div className="flex gap-2">
                         <button
                           onClick={() => setShowFolderPickerFor(c.id)}
-                          className="text-xs px-2.5 py-1.5 bg-white/5 hover:bg-white/10 text-muted hover:text-white rounded border border-border transition-colors disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 bg-white/5 hover:bg-white/10 text-muted hover:text-white rounded border border-border transition-colors disabled:opacity-50"
                         >
-                          {`📂 ${t('choose_folder')}`}
+                          <FolderOpen size={14} aria-hidden /> {t('choose_folder')}
                         </button>
                         <button
                           onClick={() => disconnectDrive(c.id)}
-                          className="text-xs px-2.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded border border-red-500/20 transition-colors"
+                          className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded border border-red-500/20 transition-colors"
                         >
-                          🔌 {t('disconnect')}
+                          <Unlink size={14} aria-hidden /> {t('disconnect')}
                         </button>
                       </div>
                       {showFolderPickerFor === c.id && (

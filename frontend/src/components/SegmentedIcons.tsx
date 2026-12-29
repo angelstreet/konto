@@ -21,7 +21,7 @@ export default function SegmentedIcons<T extends string>({ options, value, onCha
             value === id ? 'bg-white/10 text-accent-400' : 'text-muted hover:text-white'
           }`}
         >
-          <Icon size={17} strokeWidth={1.6} />
+          <Icon size={18} />
         </button>
       ))}
     </div>

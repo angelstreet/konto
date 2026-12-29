@@ -123,7 +123,7 @@ export default function DriveFolderPickerModal({ onSelect, onClose, authFetch, c
           <div className="flex items-center gap-1 text-xs text-muted overflow-x-auto flex-1 min-w-0">
             {breadcrumbs.map((crumb, i) => (
               <div key={crumb.id ?? 'root'} className="flex items-center gap-0.5 shrink-0">
-                {i > 0 && <ChevronRight size={11} className="text-muted/40" />}
+                {i > 0 && <ChevronRight size={12} className="text-muted/40" />}
                 <button
                   onClick={() => navigateFolder(crumb.id, crumb.name)}
                   className={i === breadcrumbs.length - 1 ? 'text-white font-medium' : 'hover:text-white transition-colors'}
@@ -147,7 +147,7 @@ export default function DriveFolderPickerModal({ onSelect, onClose, authFetch, c
                 onClick={() => handleSelect(currentFolderId, breadcrumbs[breadcrumbs.length - 1].name)}
                 className="w-full text-left px-2 py-2 rounded-lg hover:bg-accent-500/10 text-accent-400 text-xs font-medium transition-colors flex items-center gap-2"
               >
-                <CheckCircle size={13} className="shrink-0" />
+                <CheckCircle size={14} className="shrink-0" />
                 Sélectionner ce dossier
               </button>
             ) : (
@@ -155,7 +155,7 @@ export default function DriveFolderPickerModal({ onSelect, onClose, authFetch, c
                 onClick={() => handleSelect(null, null)}
                 className="w-full text-left px-2 py-2 rounded-lg hover:bg-white/5 text-xs text-muted hover:text-white transition-colors flex items-center gap-2"
               >
-                <Folder size={13} className="shrink-0" />
+                <Folder size={14} className="shrink-0" />
                 Tous les dossiers (scan complet)
               </button>
             )
@@ -200,7 +200,7 @@ export default function DriveFolderPickerModal({ onSelect, onClose, authFetch, c
               className="w-full text-left px-2 py-2 rounded-lg hover:bg-white/5 transition-colors flex items-center justify-between group"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <FolderOpen size={13} className="shrink-0 text-muted group-hover:text-accent-400 transition-colors" />
+                <FolderOpen size={14} className="shrink-0 text-muted group-hover:text-accent-400 transition-colors" />
                 <span className="text-xs truncate">{f.name}</span>
               </div>
               <ChevronRight size={12} className="text-muted/30 group-hover:text-muted shrink-0 transition-colors" />

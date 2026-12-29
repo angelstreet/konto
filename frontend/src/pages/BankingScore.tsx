@@ -2,7 +2,7 @@ import { API } from '../config';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuthFetch } from '../useApi';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Landmark, TrendingUp } from 'lucide-react';
+import { ArrowLeft, Gauge, TrendingUp } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
 import { usePreferences } from '../PreferencesContext';
 
@@ -416,7 +416,7 @@ export default function BankingScore() {
             <ArrowLeft size={20} />
           </button>
           <h1 className="text-xl font-semibold whitespace-nowrap flex items-center gap-2">
-            <Landmark size={20} />
+            <Gauge size={20} />
             Score Bancaire <span className="text-sm text-muted font-normal">{refYear}</span>
           </h1>
         </div>
@@ -593,7 +593,7 @@ export default function BankingScore() {
                 <>
                   <div className="text-sm text-white mb-2">Cible : <span className="text-accent-400">{focusBank.bank}</span></div>
                   <div className="text-sm text-muted">Montant suggéré : {fmtCurrency(focusBank.lowLoan)} - {fmtCurrency(focusBank.highLoan)}</div>
-                  <div className="text-xs text-muted mt-2 flex items-center gap-1.5"><TrendingUp size={13} /> Consolidez la relation : transférez épargne stable + flux récurrents avant de demander.</div>
+                  <div className="text-xs text-muted mt-2 flex items-center gap-1.5"><TrendingUp size={14} /> Consolidez la relation : transférez épargne stable + flux récurrents avant de demander.</div>
                 </>
               ) : (
                 <div className="text-sm text-muted">Aucune donnée bancaire disponible.</div>

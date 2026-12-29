@@ -2,7 +2,7 @@ import { API } from '../config';
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { ArrowLeft, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { ArrowLeft, TrendingUp, TrendingDown, Minus, BarChart3, CalendarDays } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthFetch } from '../useApi';
 import { useAmountVisibility } from '../AmountVisibilityContext';
@@ -13,6 +13,8 @@ import CalendarHeatmap from '../components/CalendarHeatmap';
 import CategoryBreakdown from '../components/CategoryBreakdown';
 import { usePreferences } from '../PreferencesContext';
 import { useCategoryLabel, CADENCE_KEYS } from '../categoryI18n';
+import IconTile from '../components/IconTile';
+import { categoryIcon } from '../lib/icons';
 
 const RANGES = [
   { key: 'all', label: 'Tout', days: 0 },
@@ -236,7 +238,7 @@ export default function Budget() {
                     .map(item => (
                       <div key={item.id} className="flex items-center justify-between gap-2 py-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-base flex-shrink-0">{item.icon || '❓'}</span>
+                          <IconTile icon={categoryIcon(item.category)} small />
                           <div className="min-w-0">
                             <p className="text-sm text-white truncate">{item.display_name}</p>
                             <p className="text-[11px] text-muted truncate">
@@ -266,19 +268,19 @@ export default function Budget() {
           <div className="flex gap-2 mb-4">
             <button
               onClick={() => setViewMode('graph')}
-              className={`px-4 py-2 text-sm rounded-lg font-medium transition-colors ${
+              className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg font-medium transition-colors ${
                 viewMode === 'graph' ? 'bg-accent-500/20 text-accent-400' : 'text-muted hover:text-white hover:bg-surface-hover'
               }`}
             >
-              📊 Graphique
+              <BarChart3 size={16} aria-hidden /> Graphique
             </button>
             <button
               onClick={() => setViewMode('calendar')}
-              className={`px-4 py-2 text-sm rounded-lg font-medium transition-colors ${
+              className={`flex items-center gap-2 px-4 py-2 text-sm rounded-lg font-medium transition-colors ${
                 viewMode === 'calendar' ? 'bg-accent-500/20 text-accent-400' : 'text-muted hover:text-white hover:bg-surface-hover'
               }`}
             >
-              📅 Calendrier
+              <CalendarDays size={16} aria-hidden /> Calendrier
             </button>
           </div>
 

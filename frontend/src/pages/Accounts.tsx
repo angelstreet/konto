@@ -1,6 +1,9 @@
 import { API } from '../config';
 import { useTranslation } from 'react-i18next';
-import { Landmark, Plus, RefreshCw, Pencil, Trash2, Eye, EyeOff, Check, X, Wallet, Bitcoin, Building2, CircleDollarSign, MoreVertical, Search, AlertTriangle, Upload, FileText, ChevronDown, ChevronRight } from 'lucide-react';
+import {
+  Landmark, Plus, RefreshCw, Pencil, Trash2, Eye, EyeOff, Check, X, Wallet, Bitcoin, Building2, CircleDollarSign,
+  MoreVertical, Search, AlertTriangle, Upload, FileText, ChevronDown, ChevronRight, Blocks, type LucideIcon,
+} from 'lucide-react';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { useApi } from '../useApi';
 import { useFilter } from '../FilterContext';
@@ -79,11 +82,11 @@ function cleanCryptoName(name: string): string {
   return name.replace(/\s*Wallet$/i, '').replace(/^Portefeuille en\s*/i, '').replace(/\s*staké$/i, '').replace(/\s*Staked\s*/i, '').trim();
 }
 
-function providerBadge(provider: string): { color: string; label: string } {
-  if (provider === 'blockchain') return { color: 'bg-amber-500/20 text-amber-400', label: '⛓️' };
-  if (provider === 'manual') return { color: 'bg-gray-500/20 text-gray-400', label: '✏️' };
-  if (provider === 'coinbase') return { color: 'bg-blue-600/20 text-blue-400', label: '🪙' };
-  return { color: 'bg-green-500/20 text-green-400', label: '🏦' };
+function providerBadge(provider: string): { color: string; icon: LucideIcon } {
+  if (provider === 'blockchain') return { color: 'bg-amber-500/20 text-amber-400', icon: Blocks };
+  if (provider === 'manual') return { color: 'bg-gray-500/20 text-gray-400', icon: Pencil };
+  if (provider === 'coinbase') return { color: 'bg-blue-600/20 text-blue-400', icon: CircleDollarSign };
+  return { color: 'bg-green-500/20 text-green-400', icon: Landmark };
 }
 
 interface BankConnection {
@@ -433,7 +436,7 @@ export default function Accounts() {
         window.location.href = `https://metamask.app.link/dapp/${currentUrl}`;
         return;
       }
-      setMetamaskError('🦊 Aucun wallet détecté. Installez l\'extension MetaMask depuis metamask.io/download puis rechargez la page.');
+      setMetamaskError('Aucun wallet détecté. Installez l\'extension MetaMask depuis metamask.io/download puis rechargez la page.');
       return;
     }
     setMetamaskError('');
@@ -739,10 +742,10 @@ export default function Accounts() {
                   </button>
                   {/* Crypto section */}
                   <div className="mt-2 pt-2 border-t border-border">
-                    <p className="text-xs text-muted mb-2 uppercase tracking-wider">⛓️ Crypto</p>
+                    <p className="text-xs text-muted mb-2 uppercase tracking-wider">Crypto</p>
                     <div className="space-y-2">
                       <button onClick={connectMetaMask} className="w-full flex items-center gap-4 p-4 rounded-xl bg-white/5 hover:bg-white/10 transition-colors text-left">
-                        <div className="w-10 h-10 rounded-full bg-orange-500/20 flex items-center justify-center text-lg">🦊</div>
+                        <div className="w-10 h-10 rounded-full bg-orange-500/20 flex items-center justify-center"><Wallet size={20} className="text-orange-400" /></div>
                         <div>
                           <p className="font-medium">{detectedWallet || 'MetaMask / Wallet'}</p>
                           <p className="text-xs text-muted">{detectedWallet ? `Connect ${detectedWallet} — auto-scan all EVM chains` : 'Auto-scan all EVM chains (ETH, Base, Polygon, BNB...)'}</p>
@@ -768,7 +771,7 @@ export default function Accounts() {
                         </div>
                       </button>
                       <button onClick={() => setAddMode('binance')} className="w-full flex items-center gap-4 p-4 rounded-xl bg-white/5 hover:bg-white/10 transition-colors text-left">
-                        <div className="w-10 h-10 rounded-full bg-yellow-500/20 flex items-center justify-center"><span className="text-yellow-400 text-lg">₿</span></div>
+                        <div className="w-10 h-10 rounded-full bg-yellow-500/20 flex items-center justify-center"><CircleDollarSign size={20} className="text-yellow-400" /></div>
                         <div>
                           <p className="font-medium">{t('add_binance') || 'Connect Binance'}</p>
                           <p className="text-xs text-muted">Read-only API — {t('add_blockchain_desc')}</p>
@@ -864,7 +867,7 @@ export default function Accounts() {
             {/* MetaMask scanning */}
             {addMode === 'metamask-scanning' && (
               <div className="text-center py-8">
-                <div className="text-4xl mb-2">🦊</div>
+                <Wallet size={40} className="mx-auto mb-3 text-orange-400" aria-hidden />
                 <div className="animate-pulse text-sm text-muted">{metamaskStatus}</div>
               </div>
             )}
@@ -1067,7 +1070,7 @@ export default function Accounts() {
               {activeFilterCount > 0 && (
                 <span className="bg-accent-500 text-black rounded-full w-4 h-4 text-[10px] flex items-center justify-center font-bold">{activeFilterCount}</span>
               )}
-              <span className="text-[10px]">▾</span>
+              <ChevronDown size={14} aria-hidden />
             </button>
             {mobileFiltersOpen && (
               <div className="absolute top-full left-0 right-0 mt-1 bg-surface border border-border rounded-xl p-3 z-30 space-y-2 shadow-lg">
@@ -1269,7 +1272,7 @@ export default function Accounts() {
               return next;
             });
 
-            const providerLabel: Record<string, string> = { coinbase: '🪙 Coinbase', binance: '🟡 Binance' };
+            const providerLabel: Record<string, string> = { coinbase: 'Coinbase', binance: 'Binance' };
             const syncProviderEndpoint: Record<string, string> = { coinbase: `${API}/coinbase/sync`, binance: `${API}/binance/sync` };
 
             const syncProviderGroup = async (provider: string, e: React.MouseEvent) => {
@@ -1419,7 +1422,7 @@ export default function Accounts() {
                       </div>
                     ) : (
                       <div className="flex items-center gap-1.5 sm:gap-2">
-                        <span className="text-sm flex-shrink-0">{prov.label}</span>
+                        <prov.icon size={16} className="text-muted flex-shrink-0" aria-hidden />
                         <p className="font-medium truncate text-sm sm:text-base">{acc.custom_name || acc.name}</p>
                       </div>
                     )}
@@ -1741,7 +1744,7 @@ export default function Accounts() {
                           onClick={() => undoCsvBatch(b.batch_id)}
                           className="ml-auto text-red-400 hover:text-red-300"
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     ))}

@@ -2,40 +2,15 @@ import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import AccountButton from './AccountButton';
+import KontoMark from './KontoMark';
+import { PAGE_ICONS, SCOPE_ICONS } from '../lib/icons';
 import { isSandbox } from '../sandbox';
 import { usePreferences } from '../PreferencesContext';
 
 const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 import {
-  LayoutDashboard,
-  Landmark,
-  Building2,
-  Home,
-  ArrowLeftRight,
-  BookOpen,
-  Receipt,
-  Calculator,
-  BarChart3,
-  Banknote,
-  FileSpreadsheet,
-  FileBarChart,
-  GitCompareArrows,
-  Settings,
-  LogOut,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  LucideIcon,
-  Lock,
-  Shield,
-  User,
-  Briefcase,
-  TrendingUp,
-  Trophy,
-  Bitcoin,
-  FileText,
-  Scale,
-  Wallet,
+  ArrowLeftRight, Calculator, BarChart3, Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown, LucideIcon,
+  Lock, Shield, FileText, Wallet,
 } from 'lucide-react';
 
 /* ── Navigation data structure ──────────────────────────────────────── */
@@ -67,34 +42,34 @@ const navGroups: NavGroup[] = [
   {
     labelKey: '',
     children: [
-      { kind: 'leaf', path: '/', icon: LayoutDashboard, labelKey: 'nav_dashboard' },
+      { kind: 'leaf', path: '/', icon: PAGE_ICONS['/'], labelKey: 'nav_dashboard' },
     ],
   },
   {
     labelKey: 'nav_group_patrimoine',
     icon: Wallet,
     children: [
-      { kind: 'leaf', path: '/accounts', icon: Landmark, labelKey: 'nav_accounts' },
-      { kind: 'leaf', path: '/companies', icon: Building2, labelKey: 'nav_companies' },
-      { kind: 'leaf', path: '/assets', icon: Home, labelKey: 'nav_assets' },
-      { kind: 'leaf', path: '/loans', icon: Banknote, labelKey: 'nav_loans' },
-      { kind: 'leaf', path: '/crypto', icon: Bitcoin, labelKey: 'nav_crypto' },
-      { kind: 'leaf', path: '/actions-fonds', icon: TrendingUp, labelKey: 'nav_actions_funds' },
-      { kind: 'leaf', path: '/property-roi', icon: TrendingUp, labelKey: 'nav_property_roi' },
+      { kind: 'leaf', path: '/accounts', icon: PAGE_ICONS['/accounts'], labelKey: 'nav_accounts' },
+      { kind: 'leaf', path: '/companies', icon: PAGE_ICONS['/companies'], labelKey: 'nav_companies' },
+      { kind: 'leaf', path: '/assets', icon: PAGE_ICONS['/assets'], labelKey: 'nav_assets' },
+      { kind: 'leaf', path: '/loans', icon: PAGE_ICONS['/loans'], labelKey: 'nav_loans' },
+      { kind: 'leaf', path: '/crypto', icon: PAGE_ICONS['/crypto'], labelKey: 'nav_crypto' },
+      { kind: 'leaf', path: '/actions-fonds', icon: PAGE_ICONS['/actions-fonds'], labelKey: 'nav_actions_funds' },
+      { kind: 'leaf', path: '/property-roi', icon: PAGE_ICONS['/property-roi'], labelKey: 'nav_property_roi' },
     ],
   },
   {
     labelKey: 'nav_group_transactions',
     icon: ArrowLeftRight,
     children: [
-      { kind: 'leaf', path: '/transactions', icon: ArrowLeftRight, labelKey: 'nav_transactions' },
+      { kind: 'leaf', path: '/transactions', icon: PAGE_ICONS['/transactions'], labelKey: 'nav_transactions' },
     ],
   },
   {
     labelKey: 'nav_group_fiscal',
     icon: FileText,
     children: [
-      { kind: 'leaf', path: '/fiscal', icon: FileText, labelKey: 'nav_fiscal' },
+      { kind: 'leaf', path: '/fiscal', icon: PAGE_ICONS['/fiscal'], labelKey: 'nav_fiscal' },
     ],
   },
   {
@@ -104,27 +79,27 @@ const navGroups: NavGroup[] = [
       {
         kind: 'subgroup',
         labelKey: 'nav_scope_perso',
-        icon: User,
+        icon: SCOPE_ICONS.personal,
         children: [
-          { kind: 'leaf', path: '/analyse/perso', icon: LayoutDashboard, labelKey: 'nav_synthesis' },
-          { kind: 'leaf', path: '/income', icon: Banknote, labelKey: 'nav_income' },
-          { kind: 'leaf', path: '/budget', icon: BarChart3, labelKey: 'nav_budget' },
-          { kind: 'leaf', path: '/bilan', icon: FileBarChart, labelKey: 'nav_bilan' },
-          { kind: 'leaf', path: '/trends', icon: TrendingUp, labelKey: 'nav_trends' },
-          { kind: 'leaf', path: '/ranking', icon: Trophy, labelKey: 'nav_ranking' },
+          { kind: 'leaf', path: '/analyse/perso', icon: PAGE_ICONS['/analyse'], labelKey: 'nav_synthesis' },
+          { kind: 'leaf', path: '/income', icon: PAGE_ICONS['/income'], labelKey: 'nav_income' },
+          { kind: 'leaf', path: '/budget', icon: PAGE_ICONS['/budget'], labelKey: 'nav_budget' },
+          { kind: 'leaf', path: '/bilan', icon: PAGE_ICONS['/bilan'], labelKey: 'nav_bilan' },
+          { kind: 'leaf', path: '/trends', icon: PAGE_ICONS['/trends'], labelKey: 'nav_trends' },
+          { kind: 'leaf', path: '/ranking', icon: PAGE_ICONS['/ranking'], labelKey: 'nav_ranking' },
         ],
       },
       {
         kind: 'subgroup',
         labelKey: 'nav_scope_pro',
-        icon: Briefcase,
+        icon: SCOPE_ICONS.pro,
         children: [
-          { kind: 'leaf', path: '/analyse/pro', icon: LayoutDashboard, labelKey: 'nav_synthesis' },
-          { kind: 'leaf', path: '/analysis', icon: BarChart3, labelKey: 'nav_budget' },
-          { kind: 'leaf', path: '/bilan-pro', icon: FileBarChart, labelKey: 'nav_bilan_pro' },
-          { kind: 'leaf', path: '/trends-pro', icon: TrendingUp, labelKey: 'nav_trends' },
-          { kind: 'leaf', path: '/ledger', icon: BookOpen, labelKey: 'nav_ledger', disabled: true },
-          { kind: 'leaf', path: '/vat', icon: Receipt, labelKey: 'nav_vat', disabled: true },
+          { kind: 'leaf', path: '/analyse/pro', icon: PAGE_ICONS['/analyse'], labelKey: 'nav_synthesis' },
+          { kind: 'leaf', path: '/analysis', icon: PAGE_ICONS['/budget'], labelKey: 'nav_budget' },
+          { kind: 'leaf', path: '/bilan-pro', icon: PAGE_ICONS['/bilan'], labelKey: 'nav_bilan_pro' },
+          { kind: 'leaf', path: '/trends-pro', icon: PAGE_ICONS['/trends'], labelKey: 'nav_trends' },
+          { kind: 'leaf', path: '/ledger', icon: PAGE_ICONS['/ledger'], labelKey: 'nav_ledger', disabled: true },
+          { kind: 'leaf', path: '/vat', icon: PAGE_ICONS['/vat'], labelKey: 'nav_vat', disabled: true },
         ],
       },
     ],
@@ -133,12 +108,12 @@ const navGroups: NavGroup[] = [
     labelKey: 'nav_group_outils',
     icon: Calculator,
     children: [
-      { kind: 'leaf', path: '/rapport-patrimoine', icon: FileSpreadsheet, labelKey: 'nav_rapport_patrimoine' },
-      { kind: 'leaf', path: '/reconciliation', icon: GitCompareArrows, labelKey: 'nav_reconciliation' },
-      { kind: 'leaf', path: '/simulators', icon: Calculator, labelKey: 'nav_simulators' },
-      { kind: 'leaf', path: '/simulateur-immo', icon: Building2, labelKey: 'nav_simulateur_immo' },
-      { kind: 'leaf', path: '/property-arbitrage', icon: Scale, labelKey: 'nav_property_arbitrage' },
-      { kind: 'leaf', path: '/banking-score', icon: Landmark, labelKey: 'nav_banking_score' },
+      { kind: 'leaf', path: '/rapport-patrimoine', icon: PAGE_ICONS['/rapport-patrimoine'], labelKey: 'nav_rapport_patrimoine' },
+      { kind: 'leaf', path: '/reconciliation', icon: PAGE_ICONS['/reconciliation'], labelKey: 'nav_reconciliation' },
+      { kind: 'leaf', path: '/simulators', icon: PAGE_ICONS['/simulators'], labelKey: 'nav_simulators' },
+      { kind: 'leaf', path: '/simulateur-immo', icon: PAGE_ICONS['/simulateur-immo'], labelKey: 'nav_simulateur_immo' },
+      { kind: 'leaf', path: '/property-arbitrage', icon: PAGE_ICONS['/property-arbitrage'], labelKey: 'nav_property_arbitrage' },
+      { kind: 'leaf', path: '/banking-score', icon: PAGE_ICONS['/banking-score'], labelKey: 'nav_banking_score' },
     ],
   },
 ];
@@ -266,7 +241,7 @@ export default function Sidebar({ onLogout }: Props) {
             : `${indent === 0 ? 'text-white/80' : 'text-muted'} hover:text-white hover:bg-white/5`
         }`}
       >
-        {(indent === 0 || collapsed) && <item.icon size={20} strokeWidth={1.6} className="flex-shrink-0" />}
+        {(indent === 0 || collapsed) && <item.icon size={20} className="flex-shrink-0" />}
         {!collapsed && (
           <span className="flex-1 text-left truncate">{t(item.labelKey)}</span>
         )}
@@ -297,7 +272,7 @@ export default function Sidebar({ onLogout }: Props) {
             hasActive ? 'bg-accent-500/10 text-accent-400' : 'text-muted hover:text-white hover:bg-surface-hover'
           }`}
         >
-          <sg.icon size={18} strokeWidth={hasActive ? 2 : 1.6} />
+          <sg.icon size={18} />
         </button>
       );
     }
@@ -311,7 +286,7 @@ export default function Sidebar({ onLogout }: Props) {
             hasActive ? 'text-accent-400/80' : 'text-muted hover:text-white hover:bg-surface-hover'
           }`}
         >
-          <sg.icon size={16} strokeWidth={hasActive ? 2 : 1.5} />
+          <sg.icon size={16} />
           <span className="flex-1 text-left truncate">{t(sg.labelKey)}</span>
           <ChevronDown
             size={14}
@@ -337,11 +312,7 @@ export default function Sidebar({ onLogout }: Props) {
       <div className="pl-5 pr-3 pt-4 pb-3 flex items-center justify-between min-h-[56px]">
         {!collapsed && (
           <div className="flex items-center gap-2 min-w-0">
-            {/* Inline and without the icon's dark tile: as an <img>, the tile could show up white. */}
-            <svg viewBox="118 112 284 284" aria-hidden="true" className="w-[22px] h-[22px] flex-shrink-0">
-              <path d="M172 143V369M240 256L342 369" fill="none" stroke="#F5F5F4" strokeWidth="54" strokeLinecap="round" />
-              <circle cx="334" cy="154" r="42" fill="#E8BE24" />
-            </svg>
+            <KontoMark className="w-[22px] h-[22px] flex-shrink-0" />
             <h1 className="wordmark text-lg truncate">Konto</h1>
             {sandbox && (
               <span className="ml-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300 whitespace-nowrap">
@@ -376,7 +347,7 @@ export default function Sidebar({ onLogout }: Props) {
                     hasActiveItem ? 'text-accent-400' : 'text-white/80 hover:text-white'
                   }`}
                 >
-                  {group.icon && <group.icon size={20} strokeWidth={1.6} className="flex-shrink-0" />}
+                  {group.icon && <group.icon size={20} className="flex-shrink-0" />}
                   <span className="flex-1 text-left truncate">{t(group.labelKey)}</span>
                   <ChevronDown
                     size={16}
@@ -417,7 +388,7 @@ export default function Sidebar({ onLogout }: Props) {
               : 'text-muted hover:text-white hover:bg-surface-hover'
           }`}
         >
-          <Settings size={20} strokeWidth={pathname === '/settings' ? 2.5 : 1.5} />
+          <Settings size={20} />
           {!collapsed && <span>{t('settings')}</span>}
         </button>
         {!clerkEnabled && (
@@ -428,7 +399,7 @@ export default function Sidebar({ onLogout }: Props) {
               collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5 short:py-1.5'
             }`}
           >
-            <LogOut size={20} strokeWidth={1.5} />
+            <LogOut size={20} />
             {!collapsed && <span>{t('logout')}</span>}
           </button>
         )}
@@ -443,7 +414,7 @@ export default function Sidebar({ onLogout }: Props) {
               : 'text-muted/50 hover:text-muted hover:bg-surface-hover'
           }`}
         >
-          <Shield size={16} strokeWidth={1.5} />
+          <Shield size={16} />
           {!collapsed && <span className="text-xs">{t('privacy')}</span>}
         </button>
       </div>

@@ -1,3 +1,4 @@
+import { PlayCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useUser, useClerk as useClerkHook, SignIn } from '@clerk/clerk-react';
@@ -192,8 +193,8 @@ function ClerkApp() {
               <span className="text-xs text-muted uppercase">ou</span>
               <div className="flex-1 h-px bg-border" />
             </div>
-            <button onClick={() => { enableSandbox(); window.location.reload(); }} className="w-full border border-accent-500/30 text-accent-400 hover:bg-accent-500/10 font-medium rounded-lg py-3 transition-colors text-sm">
-              🎮 Essayer en mode démo
+            <button onClick={() => { enableSandbox(); window.location.reload(); }} className="w-full flex items-center justify-center gap-2 border border-accent-500/30 text-accent-400 hover:bg-accent-500/10 font-medium rounded-lg py-3 transition-colors text-sm">
+              <PlayCircle size={18} aria-hidden /> Essayer en mode démo
             </button>
           </div>
           <HomeInfo />

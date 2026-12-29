@@ -12,6 +12,11 @@ body {
   background-attachment: fixed;
 }
 
+/* One line weight for every icon. */
+.lucide {
+  stroke-width: 1.75;
+}
+
 @layer components {
   .card {
     @apply border border-border rounded-[20px];

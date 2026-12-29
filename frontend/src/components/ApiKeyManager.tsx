@@ -282,7 +282,7 @@ export default function ApiKeyManager() {
                     disabled={renewingId === key.id}
                     className="flex items-center gap-1 text-xs text-muted hover:text-foreground transition-colors px-2 py-1 bg-surface-hover rounded-lg disabled:opacity-40"
                   >
-                    <RefreshCw size={11} className={renewingId === key.id ? 'animate-spin' : ''} />
+                    <RefreshCw size={12} className={renewingId === key.id ? 'animate-spin' : ''} />
                     Renouveler
                   </button>
                   <button
@@ -290,7 +290,7 @@ export default function ApiKeyManager() {
                     disabled={deletingId === key.id}
                     className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300 transition-colors px-2 py-1 bg-red-500/10 rounded-lg disabled:opacity-40"
                   >
-                    <Trash2 size={11} />
+                    <Trash2 size={12} />
                     Supprimer
                   </button>
                 </div>

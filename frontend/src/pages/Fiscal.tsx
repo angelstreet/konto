@@ -11,6 +11,7 @@ import AlertDialog from '../components/AlertDialog';
 import ScopeSelect from '../components/ScopeSelect';
 import CompanyFiscal from '../components/CompanyFiscal';
 import { useFilter } from '../FilterContext';
+import CountryMark from '../components/CountryMark';
 
 const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -64,7 +65,9 @@ export default function Fiscal() {
 }
 
 function PersonalFiscal() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const countryName = (code: string) =>
+    /^[A-Z]{2}$/.test(code) ? new Intl.DisplayNames([i18n.language || 'fr'], { type: 'region' }).of(code) : undefined;
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
   const getToken = useAuthToken();
   const [loading, setLoading] = useState(true);
@@ -358,11 +361,11 @@ function PersonalFiscal() {
                     onChange={e => setFormData({ ...formData, fiscalResidency: e.target.value })}
                     className="w-full px-3 py-2 bg-background border border-border rounded-lg"
                   >
-                    <option value="FR">🇫🇷 France</option>
-                    <option value="CH">🇨🇭 Suisse</option>
-                    <option value="BE">🇧🇪 Belgique</option>
-                    <option value="DE">🇩🇪 Allemagne</option>
-                    <option value="OTHER">🌍 Autre</option>
+                    <option value="FR">France</option>
+                    <option value="CH">Suisse</option>
+                    <option value="BE">Belgique</option>
+                    <option value="DE">Allemagne</option>
+                    <option value="OTHER">Autre</option>
                   </select>
                 </div>
               </div>
@@ -493,10 +496,7 @@ function PersonalFiscal() {
       {fiscalData.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {fiscalData.map(f => {
-            const flag = f.fiscal_residency === 'FR' ? '🇫🇷'
-              : f.fiscal_residency?.startsWith('CH') ? '🇨🇭'
-              : f.fiscal_residency === 'BE' ? '🇧🇪'
-              : f.fiscal_residency === 'DE' ? '🇩🇪' : '🌍';
+            const residency = f.fiscal_residency?.slice(0, 2).toUpperCase() ?? '';
             const isActive = selectedId === f.id;
             return (
               <button
@@ -509,7 +509,7 @@ function PersonalFiscal() {
                 }`}
               >
                 <span>{f.year}</span>
-                <span>{flag}</span>
+                <CountryMark code={['FR', 'CH', 'BE', 'DE'].includes(residency) ? residency : 'WORLD'} label={countryName(residency)} />
               </button>
             );
           })}
@@ -633,7 +633,7 @@ function PersonalFiscal() {
 
             {/* Right — Synthèse fiscale */}
             <div className="bg-surface border border-border rounded-xl p-4 h-[330px] flex flex-col">
-              <h3 className="font-medium mb-4 flex-shrink-0">{isCH ? '🇨🇭 Synthèse fiscale' : '🇫🇷 Synthèse fiscale'}</h3>
+              <h3 className="font-medium mb-4 flex-shrink-0 flex items-center gap-2"><CountryMark code={isCH ? 'CH' : 'FR'} label={countryName(isCH ? 'CH' : 'FR')} /> Synthèse fiscale</h3>
               <div className="divide-y divide-border text-sm overflow-auto flex-1">
                 {([
                   currentData.revenu_brut_global != null ? { label: 'Revenu brut global', value: fmt(currentData.revenu_brut_global) } : null,

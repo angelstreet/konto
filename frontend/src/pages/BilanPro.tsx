@@ -1,6 +1,6 @@
 import { API } from '../config';
 import { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown, Building2, ArrowLeft } from 'lucide-react';
+import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown, Building2, ArrowLeft, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApi } from '../useApi';
 import { useAmountVisibility } from '../AmountVisibilityContext';
@@ -381,7 +381,7 @@ export default function BilanPro() {
                   </div>
                   {detailData.tva.from_invoices && (
                     <div className="mt-2 text-xs text-muted text-center">
-                      📄 TVA depuis factures: {mask(fmt(detailData.tva.from_invoices.tva))} (sur {mask(fmt(detailData.tva.from_invoices.ht))} HT)
+                      <FileText size={14} className="inline align-[-2px] mr-1" aria-hidden />TVA depuis factures: {mask(fmt(detailData.tva.from_invoices.tva))} (sur {mask(fmt(detailData.tva.from_invoices.ht))} HT)
                     </div>
                   )}
                 </div>

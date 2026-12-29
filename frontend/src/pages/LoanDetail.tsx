@@ -573,7 +573,7 @@ function LoanDetailView({ loanId }: { loanId: string }) {
             className="ld-tab"
             onClick={() => setTab(id)}
           >
-            <Icon size={15} aria-hidden />
+            <Icon size={16} aria-hidden />
             {t(labelKey)}
           </button>
         ))}
@@ -888,7 +888,7 @@ function LoanDetailView({ loanId }: { loanId: string }) {
                   <div className="ld-asset" key={asset.asset_id}>
                     <div className="ld-asset-id">
                       <div className="ld-asset-icon" aria-hidden="true">
-                        <House size={19} />
+                        <House size={20} />
                       </div>
                       <div>
                         <div className="ld-asset-name">{asset.name}</div>
@@ -1138,7 +1138,7 @@ function LoanDetailView({ loanId }: { loanId: string }) {
               </button>
               {pdfStatus && (
                 <div className={`ld-dz-status${pdfStatus.ok ? '' : ' is-error'}`}>
-                  {pdfStatus.ok ? <Check size={13} aria-hidden /> : <CircleAlert size={13} aria-hidden />}
+                  {pdfStatus.ok ? <Check size={14} aria-hidden /> : <CircleAlert size={14} aria-hidden />}
                   <span>
                     {pdfStatus.ok ? `${pdfStatus.name} — ${pdfStatus.message}` : pdfStatus.message}
                   </span>
@@ -1157,7 +1157,7 @@ function LoanDetailView({ loanId }: { loanId: string }) {
       >
         {toast && (
           <>
-            {toast.ok ? <Check size={15} aria-hidden /> : <CircleAlert size={15} aria-hidden />}
+            {toast.ok ? <Check size={16} aria-hidden /> : <CircleAlert size={16} aria-hidden />}
             <span>{toast.message}</span>
           </>
         )}

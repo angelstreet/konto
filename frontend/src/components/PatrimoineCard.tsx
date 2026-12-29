@@ -1,15 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Car, CircleDashed, CreditCard, Gem, Bitcoin, Home, Landmark, PiggyBank, Search, TrendingUp, type LucideIcon } from 'lucide-react';
+import { CircleDashed, Search, type LucideIcon } from 'lucide-react';
 import {
   buildPatrimoineRows, sectionRows, DEFAULT_COLOR, TYPE_COLORS,
   type Side, type BuildOptions,
 } from '../lib/patrimoineRows';
+import { HOLDING_ICONS } from '../lib/icons';
 
-const TYPE_ICONS: Record<string, LucideIcon> = {
-  checking: Landmark, savings: PiggyBank, investment: TrendingUp, crypto: Bitcoin, loan: CreditCard,
-  real_estate: Home, vehicle: Car, valuable: Gem,
-};
+const TYPE_ICONS: Record<string, LucideIcon> = HOLDING_ICONS;
 
 const SECTION_LABELS = { asset: 'patrimoine_section_assets', account: 'nav_accounts' } as const;
 
@@ -122,7 +120,7 @@ export default function PatrimoineCard({
             return (
               <div key={r.id} className="flex items-center gap-2.5 sm:gap-3.5 h-8 text-sm border-b border-white/5 last:border-0">
                 <span className="icon-tile w-[22px] h-[22px]" style={{ color: TYPE_COLORS[r.typeKey] || DEFAULT_COLOR }}>
-                  <Icon size={12} strokeWidth={1.6} aria-hidden />
+                  <Icon size={12} aria-hidden />
                 </span>
                 <span className="truncate font-medium flex-1 min-w-0" title={r.name}>
                   {r.name}

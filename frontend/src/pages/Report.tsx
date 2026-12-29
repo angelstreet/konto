@@ -1,17 +1,18 @@
 import { API } from '../config';
 import { useEffect, useRef, useState } from 'react';
-import { Printer, ExternalLink, FileText, Check, ArrowLeft } from 'lucide-react';
+import { Printer, ExternalLink, FileSpreadsheet, Check, ArrowLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthFetch } from '../useApi';
 import { useFilter } from '../FilterContext';
 import { usePreferences } from '../PreferencesContext';
 import { companyOptionLabel } from '../lib/company';
+import { HOLDING_ICONS, SCOPE_ICONS } from '../lib/icons';
 
 const CATEGORIES = [
-  { key: 'bank', label: 'Comptes bancaires', icon: '🏦' },
-  { key: 'immobilier', label: 'Immobilier', icon: '🏠' },
-  { key: 'crypto', label: 'Crypto', icon: '₿' },
-  { key: 'stocks', label: 'Actions & Fonds', icon: '📈' },
+  { key: 'bank', label: 'Comptes bancaires', icon: HOLDING_ICONS.checking },
+  { key: 'immobilier', label: 'Immobilier', icon: HOLDING_ICONS.real_estate },
+  { key: 'crypto', label: 'Crypto', icon: HOLDING_ICONS.crypto },
+  { key: 'stocks', label: 'Actions & Fonds', icon: HOLDING_ICONS.investment },
 ];
 
 interface ReportSection {
@@ -158,7 +159,7 @@ export default function Report() {
             <ArrowLeft size={20} />
           </button>
           <h1 className="text-xl font-semibold flex items-center gap-2 whitespace-nowrap">
-            <FileText size={20} />
+            <FileSpreadsheet size={20} />
             Rapport de patrimoine
           </h1>
         </div>
@@ -178,7 +179,7 @@ export default function Report() {
                 onClick={openLastInNewTab}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border text-xs text-muted hover:text-white hover:border-border/80 transition-colors"
               >
-                <ExternalLink size={13} />
+                <ExternalLink size={14} />
                 Ouvrir
               </button>
               <button
@@ -186,7 +187,7 @@ export default function Report() {
                 disabled={!report}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-accent-500/20 text-accent-400 text-xs hover:bg-accent-500/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
-                <Printer size={13} />
+                <Printer size={14} />
                 Imprimer
               </button>
             </div>
@@ -213,7 +214,7 @@ export default function Report() {
                   : 'border-border text-muted hover:border-border/80'
               }`}
             >
-              <span>{cat.icon}</span>
+              <cat.icon size={16} className="flex-shrink-0" aria-hidden />
               <span className="flex-1 text-left">{cat.label}</span>
               {selected.has(cat.key) && <Check size={14} />}
             </button>
@@ -236,7 +237,7 @@ export default function Report() {
                   : 'border-border text-muted hover:border-border/80'
               }`}
             >
-              <span>👤</span>
+              <SCOPE_ICONS.personal size={16} className="flex-shrink-0" aria-hidden />
               <span className="flex-1 text-left">Personnel</span>
               {selectedScopes.has('personal') && <Check size={14} />}
             </button>
@@ -248,7 +249,7 @@ export default function Report() {
                   : 'border-border text-muted hover:border-border/80'
               }`}
             >
-              <span>💼</span>
+              <SCOPE_ICONS.pro size={16} className="flex-shrink-0" aria-hidden />
               <span className="flex-1 text-left">Professionnel</span>
               {selectedScopes.has('pro') && <Check size={14} />}
             </button>
@@ -262,7 +263,7 @@ export default function Report() {
                     : 'border-border text-muted hover:border-border/80'
                 }`}
               >
-                <span>🏢</span>
+                <SCOPE_ICONS.company size={16} className="flex-shrink-0" aria-hidden />
                 <span className="flex-1 text-left truncate">{companyOptionLabel(c)}</span>
                 {selectedScopes.has(`company_${c.id}`) && <Check size={14} />}
               </button>

@@ -1,7 +1,7 @@
 import { API } from '../config';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthFetch } from '../useApi';
 
@@ -223,7 +223,7 @@ export default function CreditSimulator() {
               itemStyle={{ color: '#e5e5e5' }}
               formatter={(value: any, name: any) => [
                 formatCurrency(value as number),
-                name === 'capital' ? '🟢 Capital remboursé' : name === 'interest' ? '🟠 Intérêts payés' : '⬜ Restant dû',
+                name === 'capital' ? 'Capital remboursé' : name === 'interest' ? 'Intérêts payés' : 'Restant dû',
               ]}
               labelFormatter={(label: any) => `Année ${label}`}
             />
@@ -238,9 +238,10 @@ export default function CreditSimulator() {
       {/* Amortization table toggle */}
       <button
         onClick={() => setShowTable(!showTable)}
-        className="text-sm text-accent-400 hover:text-accent-300 mb-3 transition-colors py-3 min-h-[44px]"
+        className="flex items-center gap-1.5 text-sm text-accent-400 hover:text-accent-300 mb-3 transition-colors py-3 min-h-[44px]"
       >
-        {showTable ? '▼ Masquer' : '▶ Voir'} le tableau d'amortissement
+        <ChevronDown size={16} className={`transition-transform ${showTable ? '' : '-rotate-90'}`} aria-hidden />
+        {showTable ? 'Masquer' : 'Voir'} le tableau d'amortissement
       </button>
 
       {showTable && (

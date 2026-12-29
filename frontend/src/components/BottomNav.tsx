@@ -1,13 +1,14 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, LayoutDashboard, Landmark, Menu } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { useState, useEffect } from 'react';
+import { PAGE_ICONS } from '../lib/icons';
 
 // Mobile: 4 items max with hamburger for more
 const mobileItems = [
-  { path: '/', icon: LayoutDashboard, labelKey: 'nav_dashboard' },
-  { path: '/accounts', icon: Landmark, labelKey: 'nav_accounts' },
-  { path: '/transactions', icon: ArrowLeftRight, labelKey: 'nav_transactions' },
+  { path: '/', icon: PAGE_ICONS['/'], labelKey: 'nav_dashboard' },
+  { path: '/accounts', icon: PAGE_ICONS['/accounts'], labelKey: 'nav_accounts' },
+  { path: '/transactions', icon: PAGE_ICONS['/transactions'], labelKey: 'nav_transactions' },
   { path: 'more', icon: Menu, labelKey: 'more', isHamburger: true },
 ];
 
@@ -82,7 +83,7 @@ export default function BottomNav() {
                   active ? 'text-accent-400' : 'text-muted hover:text-white'
                 }`}
               >
-                <Icon size={22} strokeWidth={active ? 2.5 : 1.5} />
+                <Icon size={20} />
                 <span className="mt-1">{isHamburger ? t('more') : t(labelKey)}</span>
               </button>
             );

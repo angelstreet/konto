@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, User, Mail, Phone, MapPin, Save, Loader2, Globe } from 'lucide-react';
+import { ArrowLeft, User, Mail, Phone, MapPin, Save, Loader2, Globe, Check } from 'lucide-react';
 import { API } from '../config';
 import { useAuthFetch } from '../useApi';
 
@@ -136,7 +136,7 @@ export default function Profile() {
               <User size={14} />
               {t('name')}
             </span>
-            {localSaved.name && <span className="text-green-400 text-[10px]">✓ {t('saved_locally')}</span>}
+            {localSaved.name && <span className="text-green-400 text-[10px] inline-flex items-center gap-1"><Check size={12} aria-hidden /> {t('saved_locally')}</span>}
           </label>
           <input
             type="text"
@@ -154,7 +154,7 @@ export default function Profile() {
               <Phone size={14} />
               {t('phone')}
             </span>
-            {localSaved.phone && <span className="text-green-400 text-[10px]">✓ {t('saved_locally')}</span>}
+            {localSaved.phone && <span className="text-green-400 text-[10px] inline-flex items-center gap-1"><Check size={12} aria-hidden /> {t('saved_locally')}</span>}
           </label>
           <input
             type="tel"
@@ -172,7 +172,7 @@ export default function Profile() {
               <MapPin size={14} />
               {t('address')}
             </span>
-            {localSaved.address && <span className="text-green-400 text-[10px]">✓ {t('saved_locally')}</span>}
+            {localSaved.address && <span className="text-green-400 text-[10px] inline-flex items-center gap-1"><Check size={12} aria-hidden /> {t('saved_locally')}</span>}
           </label>
           <textarea
             value={form.address}
@@ -241,7 +241,7 @@ export default function Profile() {
         {saving ? (
           <Loader2 size={16} className="animate-spin" />
         ) : saved ? (
-          <>✓ {t('saved')}</>
+          <><Check size={16} aria-hidden /> {t('saved')}</>
         ) : (
           <><Save size={16} /> {t('save')}</>
         )}

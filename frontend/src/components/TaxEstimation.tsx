@@ -56,8 +56,8 @@ export default function TaxEstimation({ defaultOpen = false }: { defaultOpen?: b
             <label className="text-xs text-muted mb-1 block">{t('country')}</label>
             <select value={taxInput.country} onChange={e => setTaxInput({ ...taxInput, country: e.target.value })}
               className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm">
-              <option value="FR">🇫🇷 France</option>
-              <option value="CH">🇨🇭 Suisse</option>
+              <option value="FR">France</option>
+              <option value="CH">Suisse</option>
             </select>
           </div>
           {taxInput.country === 'CH' && (
