@@ -3,6 +3,7 @@
 
 import { answerDemoQuestion } from './demo/assistant';
 import { routeDemoInsights } from './demo/insights';
+import { demoAssetHistory } from './demo/assetHistory';
 import { CRYPTO_EUR, generateDemoData, isoDate } from './demo/data';
 import { accountsIn, demoTotals, euroBalance, routeDemoRequest } from './demo/routes';
 
@@ -527,6 +528,7 @@ function buildDashboardHistory(data: any, query: string) {
     max: 730,
   };
   const days = daysByRange[range] ?? 180;
+  if (params.get('asset_class')) return demoAssetHistory(data, params, days);
 
   const dashboard = buildDashboard(data, query);
   const targetValue = useNet ? Number(dashboard?.totals?.net || 0) : Number(dashboard?.totals?.brut || 0);

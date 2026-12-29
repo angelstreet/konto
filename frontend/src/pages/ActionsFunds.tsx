@@ -6,6 +6,7 @@ export default function ActionsFunds() {
   return (
     <AssetClassShell
       title="Actions & Fonds"
+      assetClass="funds"
       accountFilter={filter}
       emptyHint="Aucun compte Actions & Fonds trouvé. Synchronisez vos comptes d'investissement."
     />

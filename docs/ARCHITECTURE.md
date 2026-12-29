@@ -129,7 +129,7 @@ All endpoints are prefixed with `/api/`.
 |--------|------|-------------|
 | GET | `/api/dashboard` | Aggregated dashboard (balances, patrimoine, distribution) |
 | POST | `/api/dashboard/snapshot` | Save daily patrimoine snapshot |
-| GET | `/api/dashboard/history` | Patrimoine history (filter: `range`, `category`, `net`, `usage`, `company_id`, `exclude_crypto`) |
+| GET | `/api/dashboard/history` | Patrimoine history (filter: `range`, `category`, `net`, `usage`, `company_id`, `exclude_crypto`, `asset_class` = `crypto` or `funds`) |
 
 #### Budget & Cashflow
 | Method | Path | Description |
