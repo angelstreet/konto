@@ -60,7 +60,7 @@ export default function Trends() {
   const { t } = useTranslation();
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
   const { scope, appendScope: globalAppendScope, setScope, companies } = useFilter();
-  const [monthRange, setMonthRange] = useState(6);
+  const [monthRange, setMonthRange] = useState(12);
   const [selectedCompany, setSelectedCompany] = useState<number | 'pro'>('pro');
   const animatedCategories = useRef<Set<string>>(new Set());
 

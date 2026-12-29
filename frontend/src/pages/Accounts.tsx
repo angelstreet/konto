@@ -10,7 +10,7 @@ import { useFilter } from '../FilterContext';
 import ScopeSelect from '../components/ScopeSelect';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { usePreferences } from '../PreferencesContext';
-import { formatAmount, formatCurrencyAmount } from '../lib/money';
+import { formatAmount, formatCurrencyAmount, formatQuantity } from '../lib/money';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import { useAuth } from '@clerk/clerk-react';
@@ -101,7 +101,7 @@ type AddMode = null | 'choose' | 'manual' | 'blockchain' | 'metamask-scanning' |
 export default function Accounts() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language?.slice(0, 2) || 'fr';
-  const { prefs, convertToDisplay, formatCurrency } = usePreferences();
+  const { prefs, convertToDisplay, formatCurrency, rates } = usePreferences();
   const hideCrypto = !!prefs?.hide_crypto;
   let getTokenAcc: (() => Promise<string | null>) | undefined;
   if (clerkEnabledAcc) { try { const auth = useAuth(); getTokenAcc = auth.getToken; } catch {} }
@@ -488,6 +488,20 @@ export default function Accounts() {
     }
   };
 
+  const isCryptoAccount = (acc: BankAccount) =>
+    acc.subtype === 'crypto' || acc.provider === 'blockchain' || acc.provider === 'coinbase' || acc.provider === 'binance';
+
+  /** EUR value of an account, using the same rates as the dashboard. */
+  const accountEurValue = (acc: BankAccount) => {
+    const bal = Number(acc.balance || 0);
+    const cur = (acc.currency || 'EUR').toUpperCase();
+    if (cur === 'EUR') return bal;
+    const rate = rates?.[cur];
+    if (rate) return bal / rate;
+    if (acc.balance_native != null && Number.isFinite(Number(acc.balance_native))) return Number(acc.balance_native);
+    return convertToDisplay(bal, cur);
+  };
+
   const maskNumber = (num: string) => {
     if (num.length <= 4) return num;
     return '••••' + num.slice(-4);
@@ -700,7 +714,10 @@ export default function Accounts() {
           )}
           {!loading && filteredAccounts.length > 0 && (
             <span className="text-sm font-semibold text-accent-400 truncate">
-              {allBalancesHidden ? <span className="amount-masked">{formatBalance(filteredAccounts.filter(a => !a.hidden).reduce((sum, a) => sum + convertToDisplay(a.balance || 0, a.currency || 'EUR'), 0), prefs?.display_currency)}</span> : formatBalance(filteredAccounts.filter(a => !a.hidden).reduce((sum, a) => sum + convertToDisplay(a.balance || 0, a.currency || 'EUR'), 0), prefs?.display_currency)}
+              {(() => {
+                const totalEur = filteredAccounts.filter(a => !a.hidden).reduce((sum, a) => sum + accountEurValue(a), 0);
+                return allBalancesHidden ? <span className="amount-masked">{formatCurrency(totalEur)}</span> : formatCurrency(totalEur);
+              })()}
               <span className="text-muted font-normal text-xs ml-1">· {filteredAccounts.filter(a => !a.hidden).length}</span>
             </span>
           )}
@@ -1306,7 +1323,7 @@ export default function Accounts() {
                 .sort((a, b) => (b.balance_native || 0) - (a.balance_native || 0));
               if (accs.length === 0) return null;
               const expanded = expandedGroups.has(provider);
-              const totalEur = accs.reduce((s, a) => s + (a.balance_native || 0), 0);
+              const totalEur = accs.reduce((s, a) => s + accountEurValue(a), 0);
               return (
                 <div key={`group-${provider}`} className="bg-surface rounded-xl border border-border overflow-hidden">
                   <button
@@ -1353,7 +1370,7 @@ export default function Accounts() {
                                   </span>
                                 )}
                                 <span className="text-[10px] text-muted whitespace-nowrap ml-1">
-                                  {acc.hidden || allBalancesHidden ? <span className="amount-masked">{formatBalance(acc.balance, acc.currency)}</span> : formatBalance(acc.balance, acc.currency)}
+                                  {acc.hidden || allBalancesHidden ? <span className="amount-masked">{formatQuantity(Number(acc.balance || 0))} {acc.currency}</span> : `${formatQuantity(Number(acc.balance || 0))} ${acc.currency || ''}`.trim()}
                                 </span>
                               </div>
                               <div className="hidden sm:flex items-center gap-0">
@@ -1434,7 +1451,18 @@ export default function Accounts() {
                         onClick={() => acc.provider === 'manual' && startEdit(acc)}
                         title={acc.provider === 'manual' ? t('update_balance') : undefined}
                       >
-                        {acc.hidden || allBalancesHidden ? <span className="amount-masked">{formatBalance(acc.balance, acc.currency)}</span> : formatBalance(acc.balance, acc.currency)}
+                        {isCryptoAccount(acc) ? (
+                          <>
+                            <span className="block">
+                              {acc.hidden || allBalancesHidden ? <span className="amount-masked">{formatCurrency(accountEurValue(acc))}</span> : formatCurrency(accountEurValue(acc))}
+                            </span>
+                            <span className="block text-[10px] text-muted font-normal">
+                              {acc.hidden || allBalancesHidden ? <span className="amount-masked">{formatQuantity(Number(acc.balance || 0))} {acc.currency}</span> : `${formatQuantity(Number(acc.balance || 0))} ${acc.currency || ''}`.trim()}
+                            </span>
+                          </>
+                        ) : (
+                          acc.hidden || allBalancesHidden ? <span className="amount-masked">{formatBalance(acc.balance, acc.currency)}</span> : formatBalance(acc.balance, acc.currency)
+                        )}
                       </span>
                     )}
                     {/* Desktop: inline action icons */}

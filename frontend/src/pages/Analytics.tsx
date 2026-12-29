@@ -4,6 +4,7 @@ import { useApi } from '../useApi';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { TrendingUp, TrendingDown, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownRight, ArrowLeft } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import { useFilter } from '../FilterContext';
@@ -34,6 +35,7 @@ function monthLabel(period: string) {
 }
 
 export default function Analytics() {
+  const { t } = useTranslation();
   // Amounts are stored in EUR; show them in the user's display currency.
   const { formatCurrencyRounded } = usePreferences();
   
@@ -197,7 +199,7 @@ export default function Analytics() {
       <div className="grid lg:grid-cols-2 gap-2.5">
         {/* Spending trends bar chart */}
         <div className="bg-surface rounded-xl p-3 border border-border">
-          <h3 className="text-sm font-semibold text-white mb-3">Tendances (6 mois)</h3>
+          <h3 className="text-sm font-semibold text-white mb-3">{t('analytics_trends_12m')}</h3>
           {d.trends.length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={d.trends.map(t => ({ ...t, label: monthLabel(t.period) }))}>
