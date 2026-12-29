@@ -12,7 +12,7 @@ import { netWorthEur } from '../money.js';
 import { parseSmoobuCredentials, smoobuFetch } from '../smoobu-client.js';
 import { estimatePropertyPrice } from '../services/propertyEstimation.js';
 import { createPatrimoineSnapshot, MAX_PLAUSIBLE_EUR } from '../services/snapshots.js';
-import { scopedHistoryQuery } from '../services/patrimoineHistory.js';
+import { assetClassBaselineQuery, assetClassHistoryQuery, scopedHistoryQuery } from '../services/patrimoineHistory.js';
 import { fetchClassifiedTransactions, getPersistedRecurringSeries } from '../classificationService.js';
 import { categoryMeta } from '../categorizer.js';
 import {
@@ -892,6 +892,16 @@ router.get('/api/dashboard/history', async (c) => {
   const usage = c.req.query('usage');
   const companyId = c.req.query('company_id');
   const excludeCrypto = c.req.query('exclude_crypto') === '1';
+  const assetClass = c.req.query('asset_class');
+  if (assetClass === 'crypto' || assetClass === 'funds') {
+    const filter = { userId, usage, companyId, assetClass } as const;
+    const today = new Date().toISOString().slice(0, 10);
+    const [days, since] = await Promise.all([
+      db.execute(assetClassHistoryQuery({ ...filter, fromDate })),
+      db.execute(assetClassBaselineQuery({ ...filter, today })),
+    ]);
+    return c.json({ history: days.rows, range, category, baselineDate: (since.rows[0]?.baseline as string) || null });
+  }
   let result;
   if (category === 'all' && (usage || companyId || excludeCrypto)) {
     result = await db.execute(scopedHistoryQuery({ userId, fromDate, net: isNet, usage, companyId, excludeCrypto }));

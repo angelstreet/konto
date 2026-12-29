@@ -6,6 +6,7 @@ export default function Crypto() {
   return (
     <AssetClassShell
       title="Crypto"
+      assetClass="crypto"
       accountFilter={filter}
       emptyHint="Aucun compte crypto trouvé. Connectez un wallet/exchange ou synchronisez vos comptes."
     />

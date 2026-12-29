@@ -8,6 +8,7 @@ import { ChevronDown } from 'lucide-react';
 import { usePreferences } from '../../PreferencesContext';
 import { useTranslation } from 'react-i18next';
 import { formatQuantity } from '../../lib/money';
+import { axisLabel, ChartPoint, niceAxis, withLivePoint } from '../../lib/patrimoineChart';
 
 type AccountRow = {
   id: number;
@@ -52,17 +53,17 @@ type TxRow = {
 
 type RangeKey = '1M' | '3M' | '1A' | 'TOUT';
 
-const RANGES: { key: RangeKey; days: number | null }[] = [
-  { key: '1M', days: 30 },
-  { key: '3M', days: 90 },
-  { key: '1A', days: 365 },
-  { key: 'TOUT', days: null },
+const RANGES: { key: RangeKey; days: number | null; api: string }[] = [
+  { key: '1M', days: 30, api: '1m' },
+  { key: '3M', days: 90, api: '3m' },
+  { key: '1A', days: 365, api: '1y' },
+  { key: 'TOUT', days: null, api: 'max' },
 ];
 
 function shortDate(d: string) {
   const dt = new Date(d);
   if (Number.isNaN(dt.getTime())) return d;
-  return dt.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+  return dt.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
 }
 
 // Accept both the backend shape ({ BTC: 61200 }) and the older demo shape
@@ -94,12 +95,14 @@ function accountValueEur(
   const fx = fxRates[cur];
   if (fx) return bal / fx;
   if (a.balance_native != null && Number.isFinite(Number(a.balance_native))) return Number(a.balance_native);
-  return bal;
+  // A coin count is not an amount in euros: a coin without a price counts as 0, as on the server.
+  return a.subtype === 'crypto' ? 0 : bal;
 }
 
 
 type Props = {
   title: string;
+  assetClass: 'crypto' | 'funds';
   accountFilter: (a: AccountRow) => boolean;
   emptyHint: string;
 };
@@ -122,17 +125,16 @@ function setShellCache(key: string, data: any) {
   try { sessionStorage.setItem(SHELL_CACHE_KEY, JSON.stringify(_shellCache)); } catch {}
 }
 
-export default function AssetClassShell({ title, accountFilter, emptyHint }: Props) {
+export default function AssetClassShell({ title, assetClass, accountFilter, emptyHint }: Props) {
   // Values are stored in EUR; render them in the user's display currency.
-  const { formatCurrencyRounded: fmtCurrency, formatCurrency } = usePreferences();
-  const { t } = useTranslation();
+  const { formatCurrencyRounded: fmtCurrency, formatCurrency, convertToDisplay } = usePreferences();
+  const { t, i18n } = useTranslation();
   const authFetch = useAuthFetch();
   const { scope, appendScope } = useFilter();
   const authFetchRef = useRef(authFetch);
   authFetchRef.current = authFetch;
   const appendScopeRef = useRef(appendScope);
   appendScopeRef.current = appendScope;
-  const [isMobile, setIsMobile] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<RangeKey>('1A');
@@ -146,13 +148,25 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
   const [fxRates, setFxRates] = useState<Record<string, number>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
+  /** Daily values saved by the server. Null while they load. */
+  const [history, setHistory] = useState<ChartPoint[] | null>(null);
+  const [historyFailed, setHistoryFailed] = useState(false);
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    const update = () => setIsMobile(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
+    let current = true;
+    setHistory(null);
+    setHistoryFailed(false);
+    const api = RANGES.find(r => r.key === range)!.api;
+    authFetchRef.current(appendScopeRef.current(`${API}/dashboard/history?range=${api}&asset_class=${assetClass}`))
+      .then(async res => { if (!res.ok) throw new Error(String(res.status)); return res.json(); })
+      .then(body => {
+        if (!current) return;
+        // Before the baseline an account was not followed yet: its arrival would look like a gain.
+        const since = body?.baselineDate || '';
+        setHistory((body?.history || []).filter((p: ChartPoint) => p.date >= since).map((p: ChartPoint) => ({ date: p.date, value: Number(p.value) })));
+      })
+      .catch(() => { if (current) { setHistory([]); setHistoryFailed(true); } });
+    return () => { current = false; };
+  }, [range, scope, assetClass]);
 
   useEffect(() => {
     let mounted = true;
@@ -248,6 +262,13 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
     return () => { mounted = false; };
   }, [accountFilter, scope]);
 
+  /** A wallet's transactions are in coins, not euros. */
+  const txAmount = (tx: TxRow) => {
+    const amount = Number(tx.amount || 0);
+    const currency = (accountById.get(tx.bank_account_id)?.currency || 'EUR').toUpperCase();
+    return `${amount >= 0 ? '+' : ''}${currency === 'EUR' ? fmtCurrency(amount) : `${formatQuantity(amount)} ${currency}`}`;
+  };
+
   const accountById = useMemo(() => {
     const m = new Map<number, AccountRow>();
     for (const a of accounts) m.set(a.id, a);
@@ -329,38 +350,18 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
   const totalValue = useMemo(() => grouped.reduce((s, g) => s + g.total, 0), [grouped]);
   const filteredTxByRange = useMemo(() => {
     const selected = RANGES.find(r => r.key === range)!;
-    const effectiveDays = isMobile ? 180 : selected.days;
-    if (!effectiveDays) return txs;
-    const cutoff = Date.now() - (effectiveDays * 24 * 60 * 60 * 1000);
+    if (!selected.days) return txs;
+    const cutoff = Date.now() - (selected.days * 24 * 60 * 60 * 1000);
     return txs.filter(t => new Date(t.date).getTime() >= cutoff);
-  }, [txs, range, isMobile]);
+  }, [txs, range]);
 
-  const chartData = useMemo(() => {
-    if (totalValue <= 0) return [] as { date: string; value: number }[];
-
-    const selected = RANGES.find(r => r.key === range)!;
-    const days = isMobile ? 180 : (selected.days || 365);
-    const startTs = Date.now() - (days * 24 * 60 * 60 * 1000);
-
-    const netByDate = new Map<string, number>();
-    for (const t of filteredTxByRange) {
-      const d = (t.date || '').slice(0, 10);
-      netByDate.set(d, (netByDate.get(d) || 0) + Number(t.amount || 0));
-    }
-
-    const totalNet = Array.from(netByDate.values()).reduce((a, b) => a + b, 0);
-    let running = Math.max(0, totalValue - totalNet);
-
-    const out: { date: string; value: number }[] = [];
-    for (let i = 0; i <= days; i++) {
-      const d = new Date(startTs + (i * 24 * 60 * 60 * 1000));
-      const key = d.toISOString().slice(0, 10);
-      running += (netByDate.get(key) || 0);
-      out.push({ date: key, value: Math.max(0, running) });
-    }
-
-    return out;
-  }, [filteredTxByRange, totalValue, range, isMobile]);
+  // Account balances only, like the saved days: positions are a breakdown of them.
+  const accountsTotal = useMemo(() => grouped.reduce((s, g) => s + g.accountValue, 0), [grouped]);
+  const chartData = useMemo(
+    () => (history?.length ? withLivePoint(history, accountsTotal, new Date().toISOString().slice(0, 10)) : []),
+    [history, accountsTotal],
+  );
+  const ticks = useMemo(() => niceAxis(chartData.length ? chartData.map(p => convertToDisplay(p.value)) : [0]), [chartData, convertToDisplay]);
 
   const chartPerf = useMemo(() => {
     if (chartData.length < 2) return { diff: 0, pct: 0 };
@@ -377,7 +378,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
 
   return (
     <div className="space-y-4 max-w-7xl overflow-x-hidden">
-      <div className="flex items-center justify-between gap-2 mb-2 h-10">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2 sm:h-10">
         <div className="flex items-center gap-1 min-w-0">
           <h1 className="text-xl font-semibold whitespace-nowrap">{title}</h1>
           <ScopeSelect />
@@ -417,33 +418,39 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
             <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-4">
               <div className="bg-surface border border-border rounded-xl p-4">
                 <div className="h-[260px] sm:h-[320px]">
+                  {chartData.length < 2 ? (
+                    <p className="h-full grid place-items-center text-center text-sm text-muted">{t(!history ? 'loading' : historyFailed ? 'asset_history_error' : 'asset_history_none')}</p>
+                  ) : (
                   <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
-                    <LineChart data={chartData} margin={{ top: 8, right: 8, left: 8, bottom: 8 }}>
+                    <LineChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                       <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: '#9ca3af', fontSize: 11 }} minTickGap={24} />
-                      <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} tickFormatter={(v) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(v))} />
+                      <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} ticks={ticks} domain={[ticks[0], ticks[ticks.length - 1]]} tickFormatter={(v) => axisLabel(Number(v), ticks)} />
                       <Tooltip
-                        formatter={(v: any) => fmtCurrency(Number(v))}
-                        labelFormatter={(v: any) => new Date(v).toLocaleDateString('fr-FR')}
+                        formatter={(_v: any, _n: any, item: any) => [fmtCurrency(Number(item.payload.value)), t('asset_history_value')]}
+                        labelFormatter={(v: any) => new Date(v).toLocaleDateString('fr-FR', { timeZone: 'UTC' })}
                         cursor={{ fill: 'rgba(120,120,120,0.22)' }}
                         contentStyle={{ backgroundColor: '#1f1f1f', border: '1px solid #3a3a3a', borderRadius: 8, color: '#e5e5e5' }}
                         itemStyle={{ color: '#e5e5e5' }}
                       />
-                      <Line type="monotone" dataKey="value" stroke="#d4a812" strokeWidth={2} dot={false} />
+                      <Line type="monotone" dataKey={(p: ChartPoint) => convertToDisplay(p.value)} stroke="#d4a812" strokeWidth={2} dot={false} />
                     </LineChart>
                   </ResponsiveContainer>
+                  )}
                 </div>
               </div>
 
               <div className="bg-surface border border-border rounded-xl p-4">
-                <div className="text-2xl font-semibold mb-1">Performance</div>
+                <div className="text-2xl font-semibold mb-1">{t('asset_history_title')}</div>
+                {chartData.length > 1 && <>
                 <div className={`text-2xl sm:text-3xl font-semibold ${chartPerf.diff >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                   {chartPerf.diff >= 0 ? '+' : ''}{fmtCurrency(chartPerf.diff)}
                 </div>
                 <div className={`inline-block mt-2 text-xs px-2 py-1 rounded ${chartPerf.diff >= 0 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'}`}>
                   {chartPerf.diff >= 0 ? '+' : ''}{chartPerf.pct.toFixed(2)}%
                 </div>
-                <p className="text-sm text-muted mt-4">Variation estimée sur la période sélectionnée, basée sur les flux et valorisations disponibles.</p>
+                <p className="text-sm text-muted mt-4">{t('asset_history_since', { date: new Date(chartData[0].date).toLocaleDateString(i18n.language, { timeZone: 'UTC' }) })}</p>
+                </>}
               </div>
             </div>
           )}
@@ -625,7 +632,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                                 <div className="text-xs text-muted mt-0.5">{new Date(t.date).toLocaleDateString('fr-FR')} • {acc?.custom_name || acc?.name || 'Compte'}</div>
                               </div>
                               <div className={`text-sm font-medium ${Number(t.amount || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                                {Number(t.amount || 0) >= 0 ? '+' : ''}{fmtCurrency(Number(t.amount || 0))}
+                                {txAmount(t)}
                               </div>
                             </div>
                           </button>
@@ -640,7 +647,7 @@ export default function AssetClassShell({ title, accountFilter, emptyHint }: Pro
                       <div className="space-y-2 text-sm">
                         <div className="text-muted">{selectedTx.label || 'Transaction'}</div>
                         <div className={`text-2xl font-semibold ${Number(selectedTx.amount || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                          {Number(selectedTx.amount || 0) >= 0 ? '+' : ''}{fmtCurrency(Number(selectedTx.amount || 0))}
+                          {txAmount(selectedTx)}
                         </div>
                         <div className="pt-2 border-t border-border/60" />
                         <div className="flex items-center justify-between gap-3"><span className="text-muted">Date</span><span className="text-right">{new Date(selectedTx.date).toLocaleDateString('fr-FR')}</span></div>
