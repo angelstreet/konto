@@ -110,6 +110,12 @@ function routeSandboxRequest(path: string, method: string, body: any, data: any)
   // Health
   if (route === '/health') return { status: 'ok', mode: 'sandbox' };
 
+  // Assistant: needs a real provider, and a demo is no place to type a key
+  if (route.startsWith('/assistant/')) {
+    if (route === '/assistant/settings' && method === 'GET') return { configured: false, demo: true };
+    return { __sandboxResponse: true, status: 409, body: { error: 'demo' } };
+  }
+
   // Preferences
   if (route === '/preferences' && method === 'GET') {
     return data.preferences || { onboarded: 1, display_currency: 'EUR', crypto_display: 'native', kozy_enabled: 0 };

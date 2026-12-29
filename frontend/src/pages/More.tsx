@@ -26,6 +26,12 @@ interface MenuGroup {
 
 const menuGroups: MenuGroup[] = [
   {
+    labelKey: '',
+    items: [
+      { path: '/assistant', icon: PAGE_ICONS['/assistant'], labelKey: 'nav_assistant' },
+    ],
+  },
+  {
     labelKey: 'nav_group_analyse',
     subGroups: [
       {

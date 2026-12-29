@@ -2,7 +2,7 @@ import {
   ArrowLeftRight, Banknote, Bitcoin, BookOpen, Briefcase, Building2, Calculator, CalendarRange, Car, CircleHelp,
   Clapperboard, ClipboardList, CloudUpload, CreditCard, Droplet, FileBarChart, FileSpreadsheet, FileText, Flame, Gauge,
   Gem, GitCompareArrows, HandCoins, Home, HousePlus, KeyRound, Landmark, Laptop, LayoutDashboard, LayoutGrid, LineChart,
-  Package, Palmtree, Percent, PieChart, PiggyBank, Receipt, Repeat, Scale, ScanLine, Server, Settings, ShieldCheck,
+  MessageCircle, Package, Palmtree, Percent, PieChart, PiggyBank, Receipt, Repeat, Scale, ScanLine, Server, Settings, ShieldCheck,
   ShoppingBag, ShoppingCart, Smartphone, Stethoscope, TrainFront, TrendingUp, Trophy, Upload, User, Wallet, Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -15,6 +15,7 @@ import {
 /** Icon of each page, by route. */
 export const PAGE_ICONS = {
   '/': LayoutDashboard,
+  '/assistant': MessageCircle,
   '/accounts': Landmark,
   '/companies': Building2,
   '/assets': Home,

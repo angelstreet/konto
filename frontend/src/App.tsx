@@ -34,6 +34,8 @@ import { PreferencesProvider, usePreferences } from './PreferencesContext';
 import { AmountVisibilityProvider } from './AmountVisibilityContext';
 import { LogoutProvider } from './LogoutContext';
 import { HomeIntro, HomeInfo } from './components/HomeInfo';
+import { AssistantProvider } from './AssistantContext';
+import Assistant from './pages/Assistant';
 import CookieConsent from './components/CookieConsent';
 import Privacy from './pages/Privacy';
 import Ranking from './pages/Ranking';
@@ -82,6 +84,7 @@ function AppRoutes() {
 
       <Routes>
         <Route path="/" element={<Dashboard />} />
+        <Route path="/assistant" element={<Assistant />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/transactions" element={<Transactions />} />
         <Route path="/fiscal" element={<Fiscal />} />
@@ -230,7 +233,9 @@ function ClerkAppInner({ onLogout }: { onLogout: () => void }) {
       <AmountVisibilityProvider>
         <FilterProvider>
           <Layout onLogout={onLogout}>
-            <AppRoutes />
+            <AssistantProvider>
+              <AppRoutes />
+            </AssistantProvider>
           </Layout>
           {import.meta.env.PROD && <CookieConsent />}
         </FilterProvider>
@@ -298,7 +303,9 @@ function LegacyAppInner({ onLogout }: { onLogout: () => void }) {
       <AmountVisibilityProvider>
         <FilterProvider>
           <Layout onLogout={onLogout}>
-            <AppRoutes />
+            <AssistantProvider>
+              <AppRoutes />
+            </AssistantProvider>
           </Layout>
           {import.meta.env.PROD && <CookieConsent />}
         </FilterProvider>
