@@ -36,7 +36,11 @@ interface Col { x0: number; x1: number; kind: ColKind; /** closing date printed 
 
 // "du 01/01/31" opens a period: only a closing date tells which year a column is.
 function headerDate(text: string): string | undefined {
-  const m = plain(text).match(/(?:^|au |net )(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/);
+  const p = plain(text).trim();
+  // "Exercice N-1 | Exercice N" has no date but says which is which.
+  if (/^(exercice )?n-1$/.test(p)) return '0';
+  if (/^(exercice )?n$/.test(p)) return '1';
+  const m = p.match(/(?:^|au |net )(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/);
   if (!m) return undefined;
   return `${m[3].length === 2 ? `20${m[3]}` : m[3]}${m[2]}${m[1]}`;
 }
@@ -128,7 +132,7 @@ function columnOf(cell: LayoutCell, cols: Col[]): Col | null {
 }
 
 type FigureKey = keyof KeyFigures | 'totalPassif' | 'resultatPassif'
-  | 'produitsFinanciers' | 'chargesFinancieres' | 'produitsExceptionnels' | 'chargesExceptionnelles' | 'ventes' | 'participation';
+  | 'produitsFinanciers' | 'chargesFinancieres' | 'produitsExceptionnels' | 'chargesExceptionnelles' | 'ventes' | 'participation' | 'dettesTotal';
 
 // Tax-form boxes, by form. A figure listed for several boxes is their sum.
 const BOXES: Record<string, Record<string, FigureKey>> = {
@@ -155,7 +159,7 @@ const LABELS: Record<Statement, [RegExp, FigureKey][]> = {
   ],
   passif: [
     [/^(total )?capitaux propres$/, 'capitauxPropres'],
-    [/^emprunts et dettes assimilees$/, 'dettesFinancieres'],
+    [/^emprunts et dettes assimilees$/, 'dettesTotal'],
     [/^emprunts et dettes aupres des etablissements de credits?$/, 'dettesFinancieres'],
     [/^emprunts obligataires convertibles$/, 'dettesFinancieres'],
     [/^autres emprunts obligataires$/, 'dettesFinancieres'],
@@ -207,9 +211,11 @@ function formOf(page: LayoutPage): string | null {
 function codeCells(row: LayoutRow): { code: string; x0: number; x1: number }[] {
   const out: { code: string; x0: number; x1: number }[] = [];
   for (const c of row) {
+    if (c.text.length > 40) continue;
     const t = c.text.trim();
+    if (/^[IVX]+$/.test(t)) continue; // "II", "VI": the numeral of a total, not a box
     const whole = t.match(/^(\d{3}|[A-Z]{2}|[A-Z] [A-Z])$/);
-    const last = whole ? null : t.match(/[^\d\s]\S*\s+(\d{3}|[A-Z]{2})$/);
+    const last = whole ? null : t.match(/[^\d\s]\S*\s+(\d{3})$/);
     const code = whole ? whole[1].replace(' ', '') : last ? last[1] : null;
     if (code) out.push({ code, x0: c.x0, x1: c.x1 });
   }
@@ -242,7 +248,13 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
   // The side of a detailed balance sheet carries over to its following pages.
   let detailedSide: Statement | null = null;
 
+  // Figures with a line that could not be read for sure: left out, never
+  // summed, subtracted or taken for zero.
+  const badName = new Set<FigureKey>();
+  const badBox = new Set<FigureKey>();
+  let unsure = false;
   const record = (sums: Map<FigureKey, Pair>, key: FigureKey, source: string, pair: Pair) => {
+    if (unsure) { (sums === byBox ? badBox : badName).add(key); return; }
     const id = `${key}:${source}`;
     if (used.has(id)) return; // a page printed twice counts once
     used.add(id);
@@ -250,7 +262,9 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
     sums.set(key, have ? { current: round2(have.current + pair.current), previous: round2(have.previous + pair.previous) } : pair);
   };
 
-  for (const page of pages) {
+  // Amounts in thousands are not the amounts of the accounts.
+  const inThousands = pages.some(page => page.some(row => row.some(c => c.text.length < 200 && /en (milliers|k) ?d.euros|\bk€|\bkeur\b/i.test(c.text))));
+  for (const page of inThousands ? [] : pages) {
     const form = formOf(page);
     let above = ''; // the line before, when it carries words only
     let section: Section | null = null;
@@ -290,6 +304,8 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
       else if (/^bilan ?-? ?passif\b/.test(title)) { detailedBilan = false; open('passif', false, i); continue; }
       else if (/^compte de resultat\b/.test(title) && !/detail/.test(title)) { detailedBilan = false; open('resultat', false, i); continue; }
       else if (/^(detail|annexe|soldes intermediaires|tableau)/.test(title)) { section = null; detailedBilan = false; continue; }
+      // A forecast is not the accounts of the year.
+      if (section && /previsionnel|budget/.test(title) && !row.some(isAmount)) { section = null; continue; }
 
       const s = section as Section | null;
       const labelAbove = above;
@@ -322,35 +338,47 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
       let prev: number | null = null;
       let curCell: LayoutCell | null = null;
       let prevCell: LayoutCell | null = null;
-      let unsure = false;
+      unsure = false;
       const loose: LayoutCell[] = [];
+      const isYear = (c: Col | null) => c !== null && (c === s.current || c === s.previous);
       for (const cell of row) {
         const n = amountOf(cell.text);
+        const text = cell.text.trim();
+        const where = cell.x0 >= HEADER_MIN_X ? columnOf(cell, s.cols) : null;
         // Statements without account lines are in whole euros: a figure with
-        // decimals there is a percentage.
-        const decimals = /[.,]\d{1,2}\)?$/.test(cell.text.trim());
-        const col = n !== null && (s.detailed || !decimals) ? columnOf(cell, s.cols) : null;
-        if (n === null && /\d/.test(cell.text) && !/%/.test(cell.text)) {
-          // Digits that do not read as an amount, where an amount is expected.
-          const where = columnOf(cell, s.cols);
-          if (where && (where === s.current || where === s.previous) && overlaps(cell, where)) unsure = true;
-        }
+        // decimals there is a percentage, in a column of its own.
+        const decimals = /[.,]\d{1,2}\)?$/.test(text);
+        const col = n !== null && (s.detailed || !decimals) ? where : null;
+        // Digits that do not read as an amount where an amount is expected, a
+        // sign or bracket left on its own, a figure with decimals in a year
+        // column, a figure under no heading at all.
+        if (n === null && /\d/.test(text) && !/%/.test(text) && text.length < 30 && isYear(where)) unsure = true;
+        if (/^[-\u2212()]+$/.test(text)) unsure = true;
+        if (n !== null && !s.detailed && decimals && where && isYear(where) && overlaps(cell, where)) unsure = true;
+        if (n !== null && where === null && (s.detailed || !decimals) && cell.x0 >= HEADER_MIN_X && !/^\d{1,3}$/.test(text)) unsure = true;
         if (col && col === s.current) {
           if (cur === null) { cur = n; curCell = cell; } else unsure = true; // two figures for one column
         } else if (col && col === s.previous) {
           if (prev === null) { prev = n; prevCell = cell; } else unsure = true;
         } else loose.push(cell);
       }
-      if (unsure) continue; // a wrong figure is worse than none
-      if (cur === null && prev === null) continue;
+      // A wrong figure is worse than none: an unsure line is not stored, and
+      // record() marks the figure it belongs to.
+      if (cur === null && prev === null && !unsure) continue;
       const pair: Pair = { current: cur ?? 0, previous: prev ?? 0 };
       // The name is what stands left of the first figure; a "100,00%" further right is not part of it.
       const firstFigure = Math.min(...row.filter(isAmount).map(c => c.x0));
-      const label = loose.filter(c => !isAmount(c) && c.x0 < firstFigure).map(c => c.text).join(' ').trim();
+      // nor is an unreadable figure standing in a column.
+      const inColumn = (c: LayoutCell) => /\d/.test(c.text) && c.x0 >= HEADER_MIN_X && isYear(columnOf(c, s.cols as Col[]));
+      const label = loose.filter(c => !isAmount(c) && c.x0 < firstFigure && !inColumn(c)).map(c => c.text).join(' ').trim();
+      // A few digits touching an amount are the start of that amount, cut off.
+      for (const value of [curCell, prevCell]) {
+        if (value && loose.some(c => isAmount(c) && c.x1 <= value.x0 && value.x0 - c.x1 < 15)) unsure = true;
+      }
 
       if (s.detailed) {
         const m = label.match(ACCOUNT_RE);
-        if (!m) continue;
+        if (!m || unsure) continue;
         const key = `${s.statement}:${m[1]}:${m[2]}`;
         if (!accounts.has(key)) accounts.set(key, { number: m[1], label: m[2].trim(), statement: s.statement, ...pair });
         continue;
@@ -358,15 +386,14 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
       if (s.form) {
         const boxes = BOXES[`${s.form}:${s.statement}`];
         if (!boxes) continue;
-        const valueCell = (curCell ?? prevCell) as LayoutCell;
+        const valueCell = curCell ?? prevCell;
         const allCodes = codeCells(row.filter(c => c !== curCell && c !== prevCell));
-        // "TOTAL II" ends on a numeral, not on a box.
-        const codes = allCodes.filter(c => boxes[c.code]);
-        // Assets: the box stands at the start of the line, before the gross
-        // amount. Elsewhere it stands just left of the amount.
-        const code = s.statement === 'actif'
-          ? (codes[0] && codes[0].x1 <= firstFigureAfter(row, codes[0]) ? codes[0].code : undefined)
-          : codes.filter(c => c.x1 <= valueCell.x0 + 1).pop()?.code;
+        // Assets: the box is the first code of the line, before the gross
+        // amount (a gross amount of "110" is not box 110). Elsewhere it is the
+        // code just left of the amount.
+        const code = s.statement === 'actif' || !valueCell
+          ? allCodes[0]?.code
+          : allCodes.filter(c => c.x1 <= valueCell.x0 + 1).pop()?.code;
         if (code && boxes[code]) { record(byBox, boxes[code], code, pair); continue; }
         if (allCodes.length > 0) continue;
         // The official form prints one amount between the two lines of a brace
@@ -378,6 +405,7 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
             const r = page[j];
             if (!r) return null;
             const found = codeCells(r).map(c => c.code).filter(c => boxes[c]);
+            if (r.some(c => /^[-\u2212()]+$/.test(c.text.trim()))) return null;
             if (found.length === 0) continue;
             return r.some(c => isAmount(c) && s.current !== null && overlaps(c, s.current)) ? null : found[found.length - 1];
           }
@@ -390,12 +418,21 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
       // A total whose name is printed on the line just above its amounts.
       const clean = cleanLabel(label || labelAbove);
       for (const [re, key] of LABELS[s.statement]) {
-        if (re.test(clean)) { record(byName, key, re.source, pair); break; }
+        // Goods and services sold are two lines under one name pattern.
+        if (re.test(clean)) { record(byName, key, key === 'ventes' ? clean : re.source, pair); break; }
       }
     }
   }
 
-  const sums = byBox.size > byName.size ? byBox : byName;
+  const sums = byBox.size + badBox.size > byName.size + badName.size ? byBox : byName;
+  const bad = sums === byBox ? badBox : badName;
+  for (const k of bad) sums.delete(k);
+  // The parent line already holds its sub-lines.
+  if (sums.get('dettesTotal') || bad.has('dettesTotal')) {
+    sums.delete('dettesFinancieres');
+    const all = sums.get('dettesTotal');
+    if (all && !bad.has('dettesTotal')) sums.set('dettesFinancieres', all); else bad.add('dettesFinancieres');
+  }
   const figures: Partial<KeyFigures> = {};
   const keys: (keyof KeyFigures)[] = [
     'chiffreAffaires', 'resultatExploitation', 'resultatFinancier', 'resultatExceptionnel', 'impotSocietes', 'resultatNet',
@@ -405,7 +442,7 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
   const zero: Pair = { current: 0, previous: 0 };
   const diff = (a: FigureKey, b: FigureKey): Pair | null => {
     const x = sums.get(a), y = sums.get(b);
-    if (!x && !y) return null;
+    if ((!x && !y) || bad.has(a) || bad.has(b)) return null;
     return { current: round2((x ?? zero).current - (y ?? zero).current), previous: round2((x ?? zero).previous - (y ?? zero).previous) };
   };
   const fromBoxes = sums === byBox;
@@ -419,22 +456,28 @@ export function readLayout(pages: LayoutPage[]): LayoutReading {
   // add up to its net result. Only a tax form, read box by box, does for the rest.
   if (figures.resultatNet && figures.resultatExploitation) {
     const filled: (keyof KeyFigures)[] = [];
+    const parts: Record<string, FigureKey[]> = {
+      resultatFinancier: ['resultatFinancier', 'produitsFinanciers', 'chargesFinancieres'],
+      resultatExceptionnel: ['resultatExceptionnel', 'produitsExceptionnels', 'chargesExceptionnelles'],
+      impotSocietes: ['impotSocietes'],
+    };
     for (const k of ['resultatFinancier', 'resultatExceptionnel', 'impotSocietes'] as const) {
-      if (!figures[k]) { figures[k] = zero; filled.push(k); }
+      if (!figures[k] && !parts[k].some(x => bad.has(x))) { figures[k] = zero; filled.push(k); }
     }
     const part = sums.get('participation') ?? zero;
     const adds = (col: 'current' | 'previous') => near(
       figures.resultatExploitation![col] + figures.resultatFinancier![col] + figures.resultatExceptionnel![col] - figures.impotSocietes![col] - part[col],
       figures.resultatNet![col], 2);
-    if (filled.length > 0 && !adds('current')) for (const k of filled) delete figures[k];
+    const complete = figures.resultatFinancier && figures.resultatExceptionnel && figures.impotSocietes;
+    if (filled.length > 0 && (!complete || !adds('current') || !adds('previous'))) for (const k of filled) delete figures[k];
   }
   if (fromBoxes) {
-    if (figures.resultatNet && figures.resultatExploitation) figures.chiffreAffaires ??= zero;
+    if (figures.resultatNet && figures.resultatExploitation && !bad.has('ventes') && !bad.has('chiffreAffaires')) figures.chiffreAffaires ??= zero;
     if (figures.totalBilan) {
-      figures.immobilisationsNettes ??= zero;
-      figures.tresorerie ??= zero;
+      if (!bad.has('immobilisationsNettes')) figures.immobilisationsNettes ??= zero;
+      if (!bad.has('tresorerie')) figures.tresorerie ??= zero;
     }
-    if (figures.capitauxPropres && sums.get('totalPassif')) figures.dettesFinancieres ??= zero;
+    if (figures.capitauxPropres && sums.get('totalPassif') && !bad.has('dettesFinancieres')) figures.dettesFinancieres ??= zero;
   }
 
   return {
@@ -530,6 +573,9 @@ export function joinLetters(cells: LayoutCell[]): LayoutRow {
 // Longer than any set of accounts seen; keeps a hostile PDF from stalling the reader.
 const MAX_PAGES = 120;
 
+// A page of accounts holds a few hundred pieces of text.
+const MAX_ITEMS = 6000;
+
 export async function extractPdfLayout(buffer: Uint8Array): Promise<LayoutPage[]> {
   ensureDomMatrix();
   const g = globalThis as any;
@@ -545,12 +591,16 @@ export async function extractPdfLayout(buffer: Uint8Array): Promise<LayoutPage[]
     for (let p = 1; p <= Math.min(pdf.numPages, MAX_PAGES); p++) {
       const content = await (await pdf.getPage(p)).getTextContent();
       const lines: { y: number; cells: LayoutCell[] }[] = [];
+      let count = 0;
       for (const item of content.items as any[]) {
         const text = typeof item.str === 'string' ? item.str.trim() : '';
         if (!text) continue;
+        if (++count > MAX_ITEMS) break;
         const x0 = item.transform[4], y = item.transform[5];
         let line = lines.filter(l => Math.abs(l.y - y) < 3).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
         if (!line) { line = { y, cells: [] }; lines.push(line); }
+        // Bold is sometimes drawn as the same text twice, a hair apart.
+        if (line.cells.some(c => c.text === text && Math.abs(c.x0 - x0) < 1.5)) continue;
         line.cells.push({ x0, x1: x0 + (item.width || 0), text });
       }
       lines.sort((a, b) => b.y - a.y);

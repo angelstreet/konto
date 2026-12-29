@@ -276,7 +276,8 @@ export function detectDocType(text: string): FiscalDocType {
   // A tax return on its own opens on its first form. A set of accounts that
   // lists its account lines is read as accounts, whatever its cover page says.
   const detailed = /(bilan actif|bilan passif|compte de resultat) detaille/.test(plain(text.slice(0, 400000)));
-  if (!detailed && /n[°o]\s?20(65|33|50)(?!\d)(?!-\d)/.test(p.slice(0, 2500)) && !/comptes annuels/.test(p.slice(0, 2500))) return 'liasse_fiscale';
+  if (!detailed && /n[°o]\s?20(65|33|50)(?!\d)(?!-\d)/.test(p.slice(0, 2500)) && !/comptes annuels/.test(p.slice(0, 2500))
+    && /cerfa|dgfip|d\.g\.f\.i\.p|impot sur les societes|bilan simplifie|compte de resultat simplifie|formulaire obligatoire|bilan - actif/.test(p)) return 'liasse_fiscale';
   if (/bilan actif/.test(plain(text.slice(0, 40000)))) return 'comptes_annuels';
   return 'autre';
 }
@@ -386,16 +387,32 @@ function readTax(text: string): ParsedFiscalDocument['tax'] {
 function readPeriod(text: string, out: ParsedFiscalDocument) {
   if (out.fiscalYear !== null) return;
   const head = text.slice(0, 20000);
-  const span = head.match(/Exercice du (\d{2}\/\d{2}\/\d{4})\s{0,5}au (\d{2}\/\d{2}\/\d{4})/i);
-  const end = span?.[2]
-    ?? head.match(/Exercice(?: N,?)? clos le\s{0,5}:?\s{0,5}(\d{2}\/\d{2}\/\d{4})/i)?.[1]
-    ?? head.match(/Exercice ouvert le \d{2}\/\d{2}\/\d{4} et clos le (\d{2}\/\d{2}\/\d{4})/i)?.[1]
-    ?? head.match(/Arr[êe]t[ée] au (\d{2}\/\d{2}\/\d{4})/i)?.[1]
-    ?? head.match(/[ÉE]tats de synth[èe]se au (\d{2}\/\d{2}\/\d{4})/i)?.[1];
+  // Several wordings can appear in one document: the first one printed is the
+  // year of the document, later ones often quote the year before.
+  const wordings: [RegExp, number][] = [
+    [/Exercice du (\d{2}\/\d{2}\/\d{4})\s{0,5}au (\d{2}\/\d{2}\/\d{4})/i, 2],
+    [/Exercice ouvert le (\d{2}\/\d{2}\/\d{4}) et clos le (\d{2}\/\d{2}\/\d{4})/i, 2],
+    [/Exercice(?: N,?)? clos le\s{0,5}:?\s{0,5}(\d{2}\/\d{2}\/\d{4})/i, 1],
+    [/Arr[êe]t[ée] au (\d{2}\/\d{2}\/\d{4})/i, 1],
+    [/[ÉE]tats de synth[èe]se au (\d{2}\/\d{2}\/\d{4})/i, 1],
+  ];
+  let found: { at: number; start: string | null; end: string } | null = null;
+  for (const [re, group] of wordings) {
+    const m = head.match(re);
+    if (m && m.index !== undefined && (!found || m.index < found.at)) found = { at: m.index, start: group === 2 ? m[1] : null, end: m[group] };
+  }
+  const end = found?.end;
+  // The opening date may be printed with another wording of the same year.
+  if (found && !found.start) {
+    for (const [re, group] of wordings) {
+      const m = group === 2 ? head.match(re) : null;
+      if (m && m[2] === found.end) found.start = m[1];
+    }
+  }
   if (!end) return;
   const year = Number(end.slice(6));
   if (year < 1990 || year > 2100) return;
-  if (span) out.periodStart = isoFromSlash(span[1]);
+  if (found?.start) out.periodStart = isoFromSlash(found.start);
   out.periodEnd = isoFromSlash(end);
   out.fiscalYear = year;
 }

@@ -258,12 +258,19 @@ describe('year-end documents in other wordings', () => {
     expect(doc.fiscalYear).toBe(2031);
   });
 
+  it('takes the year printed first when a later line quotes the year before', () => {
+    const doc = parseFiscalDocument(`ACME CONSEIL\nN° 2065-SD\nIMPÔT SUR LES SOCIÉTÉS\nExercice ouvert le 01/01/2031 et clos le 31/12/2031\nDéficit de l'exercice clos le 31/12/2030\n${'x '.repeat(200)}`);
+    expect(doc.fiscalYear).toBe(2031);
+    expect(doc.periodStart).toBe('2031-01-01');
+  });
+
   it('does not take for a tax return a document that only mentions one', () => {
     const filler = 'x '.repeat(200);
     // Minutes that approve the accounts and quote the return.
     expect(detectDocType(`ACME CONSEIL\nPROCÈS-VERBAL DES DÉCISIONS DE L'ASSOCIÉ UNIQUE\nvu la déclaration n° 2065 déposée\n${filler}`)).toBe('pv_assemblee');
     // An invoice whose number starts like a form.
     expect(detectDocType(`ACME CONSEIL\nFacture N°20331 du 03/02/2031\n${filler}`)).toBe('autre');
+    expect(detectDocType(`ACME CONSEIL\nFACTURE N° 2033 du 03/02/2031\n${filler}`)).toBe('autre');
     // A set of accounts whose cover lists the return among its contents.
     const set = `ACME CONSEIL\nDossier annuel\nLiasse fiscale N°2065\n${filler}\nBilan Actif détaillé\n${account('512100 Banque', '1 000.00', '950.00', '50.00', '5.26')}`;
     expect(detectDocType(set)).not.toBe('liasse_fiscale');

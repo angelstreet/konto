@@ -372,4 +372,93 @@ describe('figures that must not be read wrong', () => {
     expect(read.figures.tresorerie).toEqual({ current: 0, previous: 0 });
     expect(read.figures.totalBilan).toEqual({ current: 10000, previous: 9000 });
   });
+
+  const assets = (rows: LayoutPage) => readLayout([[
+    [at(40, 'BILAN SIMPLIFIÉ'), at(430, 'N°2033 A - 2032')],
+    [at(40, 'ACTIF')],
+    [at(330, 'Brut'), at(400, 'Amort.'), at(470, 'Net'), at(530, 'Net')],
+    ...rows,
+    [at(40, 'Total général'), at(282, '110'), amount(360, '11 000'), at(385, '112'), amount(430, '1 000'), amount(490, '10 000'), amount(550, '9 000')],
+  ]]).figures;
+
+  it('leaves out a figure when one of its lines cannot be read, instead of zero or a partial sum', () => {
+    const k = assets([
+      [at(40, 'Total I'), at(282, '044'), amount(360, '5 000'), amount(495, '4 000*'), amount(550, '4 500')],
+      [at(40, 'Valeurs mobilières'), at(282, '080'), amount(360, '1 000'), amount(490, '1 000'), amount(550, '1 000')],
+      [at(40, 'Disponibilités'), at(282, '084'), amount(360, '9 000'), amount(495, '9 000*'), amount(550, '4 500')],
+    ]);
+    expect(k).not.toHaveProperty('immobilisationsNettes');
+    expect(k).not.toHaveProperty('tresorerie');
+    expect(k.totalBilan).toEqual({ current: 10000, previous: 9000 });
+
+    const financial = income([
+      [at(38, "RÉSULTAT D'EXPLOITATION"), amount(395, '8 000'), amount(505, '5 000')],
+      [at(38, 'Produits financiers'), amount(395, '1 000'), amount(505, '0')],
+      [at(38, 'Charges financières'), amount(400, '5 000*'), amount(505, '0')],
+      [at(38, 'BÉNÉFICES OU PERTES'), amount(395, '4 000'), amount(505, '5 000')],
+    ]);
+    expect(financial).not.toHaveProperty('resultatFinancier');
+  });
+
+  it('does not take a gross amount of three digits for a box', () => {
+    const k = assets([
+      [at(40, 'Clients'), at(282, '068'), amount(360, '110'), at(385, '070'), amount(490, '110'), amount(550, '90')],
+    ]);
+    expect(k.totalBilan).toEqual({ current: 10000, previous: 9000 });
+  });
+
+  it('adds goods and services sold', () => {
+    expect(income([
+      [at(38, 'Production vendue de biens'), amount(395, '4 000'), amount(505, '3 000')],
+      [at(38, 'Production vendue de services'), amount(395, '9 000'), amount(505, '6 000')],
+    ]).chiffreAffaires).toEqual({ current: 13000, previous: 9000 });
+  });
+
+  it('drops a line with a sign left on its own, a figure under no heading, or decimals in a year column', () => {
+    expect(income([[at(38, "RÉSULTAT D'EXPLOITATION"), at(350, '-'), amount(395, '3 000'), amount(505, '2 000')]])).not.toHaveProperty('resultatExploitation');
+    expect(income([[at(38, "RÉSULTAT D'EXPLOITATION"), amount(366, '12'), amount(395, '345'), amount(505, '2 000')]])).not.toHaveProperty('resultatExploitation');
+    expect(income([[at(38, "RÉSULTAT D'EXPLOITATION"), amount(395, '9 000,00'), amount(505, '8 000')]])).not.toHaveProperty('resultatExploitation');
+  });
+
+  it('orders undated "N-1 | N" columns by their name', () => {
+    const read = readLayout([[
+      [at(250, 'Bilan passif')],
+      [at(440, 'Exercice N-1'), at(520, 'Exercice N')],
+      [at(40, "Résultat de l'exercice"), amount(490, '2 000'), amount(560, '3 500')],
+    ]]);
+    expect(read.figures.resultatNet).toEqual({ current: 3500, previous: 2000 });
+  });
+
+  it('does not assume zero tax when only the earlier year fails to add up', () => {
+    const k = income([
+      [at(38, "RÉSULTAT D'EXPLOITATION"), amount(395, '8 000'), amount(505, '5 000')],
+      [at(38, 'Impôt société'), amount(505, '1 000')],
+      [at(38, 'BÉNÉFICES OU PERTES'), amount(395, '8 000'), amount(505, '4 000')],
+    ]);
+    expect(k).not.toHaveProperty('impotSocietes');
+  });
+
+  it('counts a loan once when the parent line and its sub-line are both printed', () => {
+    const read = readLayout([[
+      [at(250, 'Bilan passif')],
+      [at(440, '31/12/2031'), at(510, '31/12/2030')],
+      [at(40, 'Emprunts et dettes assimilées'), amount(480, '3 000'), amount(550, '3 500')],
+      [at(40, 'Emprunts et dettes auprès des établissements de crédit'), amount(480, '3 000'), amount(550, '3 500')],
+    ]]);
+    expect(read.figures.dettesFinancieres).toEqual({ current: 3000, previous: 3500 });
+  });
+
+  it('reads nothing from amounts in thousands or from a forecast', () => {
+    expect(readLayout([[
+      [at(250, 'Bilan passif'), at(400, "(en milliers d'euros)")],
+      [at(440, '31/12/2031'), at(510, '31/12/2030')],
+      [at(40, 'TOTAL PASSIF'), amount(480, '12 500'), amount(550, '9 000')],
+    ]]).figures).toEqual({});
+    expect(readLayout([[
+      [at(200, 'Compte de résultat')],
+      [at(200, 'Budget prévisionnel')],
+      [at(370, 'Total'), at(480, 'Total')],
+      [at(38, "RÉSULTAT D'EXPLOITATION"), amount(395, '8 000'), amount(505, '5 000')],
+    ]]).figures).toEqual({});
+  });
 });
