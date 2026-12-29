@@ -296,20 +296,22 @@ describe('conversation', () => {
     };
     const choose = (body: unknown) => call('PUT', '/api/assistant/settings', body);
     expect((await effortSent()).output_config).toEqual({ effort: 'medium' });
-    expect(await (await choose({ effort: 'max' })).json()).toMatchObject({ model: 'claude-opus-5-6', effort: 'max' });
+    expect(await (await choose({ model: 'claude-opus-5-6', effort: 'max' })).json()).toMatchObject({ model: 'claude-opus-5-6', effort: 'max' });
     expect(await effortSent()).toMatchObject({ output_config: { effort: 'max' }, max_tokens: 64_000 });
-    expect((await choose({ effort: 'huge' })).status).toBe(400);
+    expect((await choose({ model: 'claude-opus-5-6', effort: 'huge' })).status).toBe(400);
     // Another model may not have that level.
     expect(await (await choose({ model: 'claude-haiku-4-5' })).json()).toMatchObject({ effort: null });
     expect((await effortSent()).output_config).toBeUndefined();
-    await choose({ effort: 'low' });
-    expect(await (await choose({ effort: null })).json()).toMatchObject({ effort: null });
+    // A page still showing the previous model.
+    expect((await choose({ model: 'claude-opus-5-6', effort: 'max' })).status).toBe(409);
+    await choose({ model: 'claude-haiku-4-5', effort: 'low' });
+    expect(await (await choose({ model: 'claude-haiku-4-5', effort: null })).json()).toMatchObject({ effort: null });
   });
 
   it('does not run a tool call that was cut short', async () => {
     await connect();
     replies = [claude('', [{ name: 'suggest_asset_update', input: { asset_id: mine, changes: { current_value: 1 } } }], 'max_tokens')];
-    expect((await ask('x')).events).toEqual([{ type: 'error', error: 'too_long' }]);
+    expect((await ask('x')).events).toEqual([{ type: 'error', error: 'answer_too_long' }]);
   });
 
   it('stops a model that never stops calling tools', async () => {

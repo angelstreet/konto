@@ -19,12 +19,14 @@ const BASE_URL: Record<Exclude<ProviderId, 'anthropic'>, string> = {
 const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5-6';
 const MAX_STEPS = 10;
 const MAX_TOKENS = 16_000;
-// Thinking counts as output, so the two highest effort levels need more room.
+// Thinking counts as output, so the higher effort levels need more room.
 const MAX_TOKENS_HIGH_EFFORT = 64_000;
 const REQUEST_TIMEOUT_MS = 120_000;
+// Vercel ends a request after 300 s without a word, so stop before that and say why.
+const HOSTED_LIMIT_MS = 280_000;
 
 export type ProviderErrorCode =
-  | 'invalid_key' | 'no_credit' | 'rate_limited' | 'model_unavailable' | 'request_refused' | 'too_long' | 'invalid_pdf' | 'provider_error';
+  | 'invalid_key' | 'no_credit' | 'rate_limited' | 'model_unavailable' | 'request_refused' | 'too_long' | 'answer_too_long' | 'too_slow' | 'invalid_pdf' | 'provider_error';
 
 /** Carries a code for the interface. The provider's own text may quote the key, so it is never passed on. */
 export class ProviderError extends Error {
@@ -166,6 +168,8 @@ const DEFAULT_EFFORT: Effort = 'medium';
 async function chatAnthropic(req: ChatRequest): Promise<void> {
   const client = anthropicClient(req.apiKey);
   const effort = req.effort ?? (EFFORT_MODELS.test(req.model) ? DEFAULT_EFFORT : null);
+  const deadline = process.env.VERCEL ? AbortSignal.timeout(HOSTED_LIMIT_MS) : null;
+  const signal = deadline ? AbortSignal.any([req.signal, deadline]) : req.signal;
   const pdfAt = pdfMessage(req.history);
   const messages: Anthropic.Beta.BetaMessageParam[] = req.history.map((m, i) => ({
     role: m.role,
@@ -182,21 +186,22 @@ async function chatAnthropic(req: ChatRequest): Promise<void> {
     try {
       const stream = client.beta.messages.stream({
         model: req.model,
-        max_tokens: effort === 'xhigh' || effort === 'max' ? MAX_TOKENS_HIGH_EFFORT : MAX_TOKENS,
+        max_tokens: effort === 'high' || effort === 'xhigh' || effort === 'max' ? MAX_TOKENS_HIGH_EFFORT : MAX_TOKENS,
         system: req.system,
         messages,
         // Without tools there is no second turn to reuse a cache.
         ...(req.tools.length ? { tools: req.tools as Anthropic.Beta.BetaTool[], cache_control: { type: 'ephemeral' as const } } : {}),
         ...(effort ? { output_config: { effort } } : {}),
         ...(FALLBACK_MODELS.test(req.model) ? { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const } : {}),
-      }, { signal: req.signal });
+      }, { signal });
       stream.on('text', req.onText);
       message = await stream.finalMessage();
-    } catch (e) { throw anthropicError(e); }
+    } catch (e) { throw deadline?.aborted ? new ProviderError('too_slow') : anthropicError(e); }
     req.onUsage?.(usageOf(message.usage?.input_tokens, message.usage?.output_tokens, undefined, message.model));
 
     if (message.stop_reason === 'refusal') throw new ProviderError('request_refused');
-    if (message.stop_reason === 'max_tokens' || message.stop_reason === 'model_context_window_exceeded') throw new ProviderError('too_long');
+    if (message.stop_reason === 'max_tokens') throw new ProviderError('answer_too_long');
+    if (message.stop_reason === 'model_context_window_exceeded') throw new ProviderError('too_long');
     // Any stop other than tool_use can leave a call cut short, so nothing runs.
     if (message.stop_reason !== 'tool_use') return;
 

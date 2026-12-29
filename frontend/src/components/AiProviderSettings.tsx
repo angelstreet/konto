@@ -135,7 +135,7 @@ export default function AiProviderSettings() {
       {efforts.length > 0 && (
         <div>
           <label htmlFor="ai-effort" className="text-xs text-muted block mb-1.5">{t('assistant_effort')}</label>
-          <select id="ai-effort" value={settings.effort ?? ''} disabled={busy} onChange={(e) => void call('PUT', { effort: e.target.value || null })} className={FIELD}>
+          <select id="ai-effort" value={settings.effort ?? ''} disabled={busy} onChange={(e) => void call('PUT', { model: settings.model, effort: e.target.value || null })} className={FIELD}>
             <option value="">{t('assistant_effort_default')}</option>
             {efforts.map((level) => <option key={level} value={level}>{t(`assistant_effort_${level}`)}</option>)}
           </select>

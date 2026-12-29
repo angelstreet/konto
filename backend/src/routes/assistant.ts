@@ -77,7 +77,9 @@ router.put('/api/assistant/settings', async (c) => {
 
   if (body.effort !== undefined) {
     if (body.effort !== null && !isEffort(body.effort)) return c.json({ error: 'invalid_effort' }, 400);
-    await db.execute({ sql: "UPDATE ai_settings SET effort = ?, updated_at = datetime('now') WHERE user_id = ?", args: [body.effort, userId] });
+    // The levels differ by model: a page that still shows another model must not set one.
+    const saved = await db.execute({ sql: "UPDATE ai_settings SET effort = ?, updated_at = datetime('now') WHERE user_id = ? AND model = ?", args: [body.effort, userId, String(body.model ?? '')] });
+    if (!saved.rowsAffected) return c.json({ error: 'model_changed' }, 409);
     return c.json(publicSettings(await loadSettings(userId)));
   }
 
