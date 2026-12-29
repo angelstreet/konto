@@ -34,26 +34,31 @@ type RankingResponse = {
 };
 
 const COUNTRIES = [
-  { value: 'FR', label: 'France' },
-  { value: 'DE', label: 'Germany' },
-  { value: 'CH', label: 'Switzerland' },
-  { value: 'US', label: 'United States' },
-  { value: 'CN', label: 'China' },
+  { value: 'FR', labelKey: 'ranking_country_fr' },
+  { value: 'DE', labelKey: 'ranking_country_de' },
+  { value: 'CH', labelKey: 'ranking_country_ch' },
+  { value: 'US', labelKey: 'ranking_country_us' },
+  { value: 'CN', labelKey: 'ranking_country_cn' },
 ];
 
 const METRICS = [
-  { key: 'net_worth' as const, label: 'Net Worth' },
-  { key: 'income' as const, label: 'Income' },
-  { key: 'savings_rate' as const, label: 'Savings Rate' },
+  { key: 'net_worth' as const, labelKey: 'ranking_metric_net_worth' },
+  { key: 'income' as const, labelKey: 'ranking_metric_income' },
+  { key: 'savings_rate' as const, labelKey: 'ranking_metric_savings_rate' },
 ];
+
+type TierKey = 'bronze' | 'silver_2' | 'silver_1' | 'gold_3' | 'gold_2';
+
+const TIER_LABEL_KEYS: Record<TierKey, string> = {
+  bronze: 'ranking_tier_bronze',
+  silver_2: 'ranking_tier_silver_2',
+  silver_1: 'ranking_tier_silver_1',
+  gold_3: 'ranking_tier_gold_3',
+  gold_2: 'ranking_tier_gold_2',
+};
 
 function clamp(v: number, min: number, max: number) { return Math.max(min, Math.min(max, v)); }
 function clampPercentile(v: number) { return clamp(Math.round(v || 0), 1, 99); }
-
-function getRankLabel(key: string, p: number): string {
-  const top = Math.max(1, 100 - p);
-  return key === 'savings_rate' && p < 50 ? `Bottom ${p}%` : `Top ${top}%`;
-}
 
 function getRankColor(p: number) {
   if (p >= 75) return { text: 'text-emerald-400', bg: 'bg-emerald-500', bgLight: 'bg-emerald-500/20' };
@@ -68,26 +73,22 @@ function fmt(key: string, v: number | undefined, formatCurrency: (n: number) => 
   return formatCurrency(v);
 }
 
-function getTopLabel(p: number): string {
-  return `Top ${Math.max(1, 100 - clampPercentile(p))}%`;
-}
-
-function getTier(percentile: number): string {
-  if (percentile >= 95) return 'Gold II';
-  if (percentile >= 90) return 'Gold III';
-  if (percentile >= 75) return 'Silver I';
-  if (percentile >= 50) return 'Silver II';
-  return 'Bronze';
+function getTierKey(percentile: number): TierKey {
+  if (percentile >= 95) return 'gold_2';
+  if (percentile >= 90) return 'gold_3';
+  if (percentile >= 75) return 'silver_1';
+  if (percentile >= 50) return 'silver_2';
+  return 'bronze';
 }
 
 function getTierProgress(percentile: number) {
   const p = clampPercentile(percentile);
   const marks = [50, 75, 90, 95, 99];
   const next = marks.find((m) => p < m) ?? null;
-  if (!next) return { nextTier: 'Legend', progress: 100, nextPercentile: null as number | null };
+  if (!next) return { nextTierKey: null as TierKey | null, progress: 100, nextPercentile: null as number | null };
   const prev = marks.filter((m) => m < next).slice(-1)[0] ?? 1;
   const progress = Math.max(0, Math.min(100, ((p - prev) / (next - prev)) * 100));
-  return { nextTier: getTier(next), progress, nextPercentile: next };
+  return { nextTierKey: getTierKey(next), progress, nextPercentile: next };
 }
 
 function PercentileBar({ percentile, colorClass }: { percentile: number; colorClass: string }) {
@@ -139,7 +140,7 @@ export default function Ranking() {
         if (scope === 'country') params.set('country', country);
         const res = await authFetch(`${API}/ranking?${params.toString()}`);
         const json = await res.json();
-        if (!res.ok) throw new Error(json?.error || 'Failed to load ranking');
+        if (!res.ok) throw new Error(json?.error || 'ranking_load_failed');
         if (!mounted) return;
         if (scope === 'country' && json?.user_country) {
           setCountry(String(json.user_country).toUpperCase());
@@ -147,7 +148,7 @@ export default function Ranking() {
         cacheRef.current[cacheKey] = json;
         setData(json);
       } catch (e: any) {
-        if (mounted) setError(e?.message || 'Failed to load ranking');
+        if (mounted) setError(e?.message || 'ranking_load_failed');
       } finally {
         if (mounted) {
           setLoading(false);
@@ -166,8 +167,8 @@ export default function Ranking() {
   }), [data]);
 
   const overallPercentile = Math.round((percentiles.net_worth + percentiles.income + percentiles.savings_rate) / 3);
-  const tier = getTier(overallPercentile);
-  const rankLabel = getTopLabel(overallPercentile);
+  const tierLabel = t(TIER_LABEL_KEYS[getTierKey(overallPercentile)]);
+  const rankLabel = t('ranking_top', { percent: Math.max(1, 100 - clampPercentile(overallPercentile)) });
   const tierProgress = getTierProgress(overallPercentile);
 
   return (
@@ -189,7 +190,7 @@ export default function Ranking() {
           }`}
         >
           <Users size={16} aria-hidden />
-          <span>Konto</span>
+          <span>{t('ranking_scope_konto')}</span>
         </button>
         <button
           onClick={() => setScope('world')}
@@ -200,7 +201,7 @@ export default function Ranking() {
           }`}
         >
           <CountryMark code="WORLD" />
-          <span>World</span>
+          <span>{t('ranking_scope_world')}</span>
         </button>
         {COUNTRIES.map((c) => (
           <button
@@ -213,16 +214,16 @@ export default function Ranking() {
             }`}
           >
             <CountryMark code={c.value} />
-            <span>{c.label}</span>
+            <span>{t(c.labelKey)}</span>
           </button>
         ))}
       </div>
 
-      {loading && !data && <div className="text-sm text-muted py-8 text-center">Loading…</div>}
-      {error && <div className="text-sm text-red-400 py-4">{error}</div>}
+      {loading && !data && <div className="text-sm text-muted py-8 text-center">{t('ranking_loading')}</div>}
+      {error && <div className="text-sm text-red-400 py-4">{t(error, { defaultValue: error })}</div>}
 
       {data && scope === 'konto' && data?.available === false && (
-        <div className="bg-surface border border-border rounded-xl p-6 text-center text-muted">Not enough users yet</div>
+        <div className="bg-surface border border-border rounded-xl p-6 text-center text-muted">{t('ranking_not_enough_users')}</div>
       )}
 
       {data && (scope !== 'konto' || data?.available !== false) && (
@@ -230,24 +231,27 @@ export default function Ranking() {
           <div className="bg-surface border border-border rounded-xl p-4 mb-4">
             <div className="flex items-end justify-between gap-2">
               <div>
-                <div className="text-xs text-muted mb-1">Rank</div>
+                <div className="text-xs text-muted mb-1">{t('ranking_rank')}</div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-base font-semibold text-white">{tier}</span>
+                  <span className="text-base font-semibold text-white">{tierLabel}</span>
                   <span className="text-sm text-emerald-400 font-semibold">{rankLabel}</span>
                 </div>
-                <div className="text-xs text-muted mt-1">Ahead of {overallPercentile}%</div>
+                <div className="text-xs text-muted mt-1">{t('ranking_ahead_of', { percent: overallPercentile })}</div>
               </div>
             </div>
             <div className="mt-3">
               <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                 <div className="h-full rounded-full bg-accent-400" style={{ width: `${tierProgress.progress}%` }} />
               </div>
-              {tierProgress.nextPercentile ? (
+              {tierProgress.nextPercentile && tierProgress.nextTierKey ? (
                 <div className="text-[11px] text-muted mt-1.5">
-                  Next: {tierProgress.nextTier} · need Top {100 - tierProgress.nextPercentile}%
+                  {t('ranking_next_tier', {
+                    tier: t(TIER_LABEL_KEYS[tierProgress.nextTierKey]),
+                    percent: 100 - tierProgress.nextPercentile,
+                  })}
                 </div>
               ) : (
-                <div className="text-[11px] text-emerald-400 mt-1.5">Top tier reached</div>
+                <div className="text-[11px] text-emerald-400 mt-1.5">{t('ranking_top_tier_reached')}</div>
               )}
             </div>
           </div>
@@ -256,21 +260,23 @@ export default function Ranking() {
             {METRICS.map((m) => {
               const p = percentiles[m.key];
               const color = getRankColor(p);
-              const label = getRankLabel(m.key, p);
+              const label = m.key === 'savings_rate' && p < 50
+                ? t('ranking_bottom', { percent: p })
+                : t('ranking_top', { percent: Math.max(1, 100 - p) });
               const val = fmt(m.key, data?.user?.[m.key], formatCurrencyRounded);
 
               return (
                 <div key={m.key} className="bg-surface border border-border rounded-xl p-4">
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <div>
-                      <div className="text-xs text-muted">{m.label}</div>
+                      <div className="text-xs text-muted">{t(m.labelKey)}</div>
                       <div className="text-sm font-semibold text-white mt-0.5">{val}</div>
                     </div>
                     <div className={`text-xs font-bold px-2 py-0.5 rounded-full inline-block ${color.bgLight} ${color.text}`}>
                       {label}
                     </div>
                   </div>
-                  <div className="text-[11px] text-muted mb-1">Ahead of {p}%</div>
+                  <div className="text-[11px] text-muted mb-1">{t('ranking_ahead_of', { percent: p })}</div>
                   <PercentileBar percentile={p} colorClass={color.bg} />
                 </div>
               );
