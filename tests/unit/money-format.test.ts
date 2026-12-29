@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   formatAmount,
   formatCurrencyAmount,
+  formatQuantity,
   MAX_AMOUNT_FRACTION_DIGITS,
 } from '../../frontend/src/lib/money';
 
@@ -36,5 +37,16 @@ describe('formatCurrencyAmount', () => {
     const formatted = formatCurrencyAmount(12.3456, 'KWD');
     expect(formatted).toContain('12,35');
     expect(formatted).not.toMatch(/,3\d{2}/);
+  });
+});
+
+describe('formatQuantity', () => {
+  test('keeps decimal crypto quantities and never rounds small holdings to zero', () => {
+    expect(formatQuantity(0.847)).toBe('0,847');
+    expect(formatQuantity(3.21)).toBe('3,21');
+    expect(formatQuantity(0.004)).not.toBe('0');
+    expect(formatQuantity(0.004)).toBe('0,004');
+    expect(formatQuantity(42.5)).toBe('42,5');
+    expect(formatQuantity(24640)).toMatch(/^24[.,\s]?640$/);
   });
 });

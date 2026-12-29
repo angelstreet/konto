@@ -63,7 +63,7 @@ describe.each(DAYS)('demo data on %s', now => {
     const filled: [string, (r: any) => unknown][] = [
       ['/recurring', r => r.series.length], ['/recurring?scope=personal', r => r.missed_count], ['/recurring?company_id=2', r => r.count],
       [`/budget/cashflow?from=${year - 1}-01-01&to=${year - 1}-12-31`, r => r.totalIncome && r.byMonth.length === 12],
-      ['/analysis/categories?months=6', r => r.categories.length], ['/analytics', r => r.trends.length === 6],
+      ['/analysis/categories?months=6', r => r.categories.length], ['/analytics', r => r.trends.length === 12],
       ['/analysis/cashflow', r => r.days.length], ['/trends?months=6&usage=personal', r => r.categories.length],
       ['/analysis/passive-income?usage=personal', r => r.monthly], ['/properties/roi?months=12', r => r.properties.length === 2],
       ['/properties/1/arbitrage', r => r.defaults.annual_cost], ['/assets/cashflow/summary?period=12m', r => r.all.actual_inflows && r.professional.asset_count],
@@ -79,12 +79,56 @@ describe.each(DAYS)('demo data on %s', now => {
     expect(filled.filter(([path, ok]) => !ok(call(path))).map(([path]) => path)).toEqual([]);
   });
 
-  test('investments add up to their accounts', () => {
+  test('investments add up to their accounts, with uninvested cash shown apart', () => {
     const { data } = api(now);
     for (const id of [5, 6, 7, 10]) {
       const total = data.investments.filter((i: any) => i.bank_account_id === id).reduce((s: number, i: any) => s + i.valuation, 0);
+      const balance = data.accounts.find((a: any) => a.id === id).balance;
+      expect(total).toBeLessThanOrEqual(balance);
+      expect(balance - total).toBeGreaterThanOrEqual(0);
+    }
+    // PEA Actions: securities valuation plus uninvested cash equals the account balance.
+    const pea = data.investments.filter((i: any) => i.bank_account_id === 5);
+    const peaSecurities = pea.reduce((s: number, i: any) => s + i.valuation, 0);
+    const peaBalance = data.accounts.find((a: any) => a.id === 5).balance;
+    expect(peaSecurities).toBe(17760);
+    expect(Math.round((peaBalance - peaSecurities) * 100) / 100).toBe(660.55);
+    expect(peaBalance).toBe(18420.55);
+    for (const id of [6, 7, 10]) {
+      const total = data.investments.filter((i: any) => i.bank_account_id === id).reduce((s: number, i: any) => s + i.valuation, 0);
       expect(Math.abs(total - data.accounts.find((a: any) => a.id === id).balance)).toBeLessThan(5);
     }
+  });
+
+  test('twelve-month views carry twelve full months', () => {
+    const { call } = api(now);
+    const roi = call('/properties/roi?months=12');
+    expect(roi.properties.length).toBeGreaterThan(0);
+    for (const p of roi.properties) {
+      expect(Object.keys(p.revenueByMonth)).toHaveLength(12);
+      expect(Object.keys(p.costsByMonth)).toHaveLength(12);
+      const sorted = Object.keys(p.revenueByMonth).sort();
+      expect(sorted[0] <= sorted[11]).toBe(true);
+    }
+    for (const scope of ['personal', 'professional']) {
+      const t = call(`/trends?months=12&usage=${scope}`);
+      expect(t.allMonths).toHaveLength(12);
+      expect(t.categories.length).toBeGreaterThan(0);
+      for (const c of t.categories) expect(c.months).toHaveLength(12);
+    }
+    const categories = call('/analysis/categories?months=12');
+    expect(categories.categories.length + categories.uncategorized.count).toBeGreaterThan(0);
+  });
+
+  test('transaction category filter covers every category used in the demo', () => {
+    const { data, call } = api(now);
+    const listed = new Set(call('/categories').categories.map((c: any) => c.name));
+    const used = new Set<string>();
+    for (const t of data.transactions) {
+      for (const name of [t.category, t.category_override]) if (name) used.add(name);
+    }
+    expect(used.size).toBeGreaterThan(0);
+    expect([...used].filter(name => !listed.has(name))).toEqual([]);
   });
 });
 
@@ -193,6 +237,23 @@ describe('stored copy', () => {
     expect((await post('/assistant/actions', { kind: s.kind, asset_id: s.asset_id, changes: s.changes, before: s.before })).status).toBe(200);
     expect((await get('/assets')).find((a: any) => a.id === s.asset_id).current_value).toBe(s.changes.current_value);
     expect((await post('/assistant/actions', { kind: s.kind, asset_id: 999, changes: {} })).status).toBe(404);
+  });
+
+  test('dashboard history is identical after a reload', async () => {
+    const { enableSandbox } = await import('../../frontend/src/sandbox');
+    enableSandbox();
+    const get = (path: string) => window.fetch(`/konto/api${path}`).then(r => r.json());
+    const first = await get('/dashboard/history?range=1y&net=1');
+    const dashboardFirst = await get('/dashboard');
+    expect(first.history.length).toBeGreaterThan(300);
+    enableSandbox();
+    const second = await get('/dashboard/history?range=1y&net=1');
+    expect(second).toEqual(first);
+    expect(await get('/dashboard')).toEqual(dashboardFirst);
+    // Crypto wallets are valued in euros on the dashboard, like on Accounts and Crypto.
+    const crypto = dashboardFirst.financial.accountsByType.investment.filter((a: any) => a.subtype === 'crypto' || ['BTC', 'ETH', 'SOL'].includes(a.nativeCurrency));
+    expect(crypto.reduce((s: number, a: any) => s + a.balance, 0)).toBeCloseTo(60908.6, 2);
+    expect(crypto.find((a: any) => a.nativeCurrency === 'ETH').nativeBalance).toBe(3.21);
   });
 
   test("leaving the demo gives back the visitor's own invoice company", async () => {

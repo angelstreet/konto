@@ -41,3 +41,11 @@ export function formatCurrencyAmount(
 ): string {
   return formatAmount(value, { style: 'currency', currency, ...options }, locale);
 }
+
+/**
+ * Format a native quantity (crypto units, shares) without losing decimals.
+ * Crypto holdings can be tiny — 0.004 ETH must not read "0".
+ */
+export function formatQuantity(value: number, locale = 'de-DE'): string {
+  return new Intl.NumberFormat(locale, { maximumSignificantDigits: 8 }).format(value);
+}
