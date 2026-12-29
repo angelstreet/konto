@@ -18,6 +18,7 @@ import {
 
 // Route modules
 import usersRoutes from './routes/users.js';
+import insightsRoutes from './routes/insights.js';
 import companiesRoutes from './routes/companies.js';
 import accountsRoutes from './routes/accounts.js';
 import transactionsRoutes from './routes/transactions.js';
@@ -388,6 +389,7 @@ app.get('/api/health/cron', (c) => {
 // --- Mount route modules ---
 app.route('', usersRoutes);
 app.route('', assistantRoutes);
+app.route('', insightsRoutes);
 app.route('', companiesRoutes);
 app.route('', accountsRoutes);
 app.route('', transactionsRoutes);

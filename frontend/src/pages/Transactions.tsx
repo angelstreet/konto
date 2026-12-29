@@ -1,4 +1,5 @@
 import { API } from '../config';
+import { useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, SlidersHorizontal, X, RefreshCw, AlertTriangle, TrendingUp, TrendingDown, ChevronDown, Bitcoin, ArrowUp, Repeat, Pencil, Check, Link2 } from 'lucide-react';
@@ -109,6 +110,8 @@ export default function Transactions() {
 
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
   const { scope, appendScope } = useFilter();
+  // Filters a link to this page may ask for.
+  const [linked] = useSearchParams();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [total, setTotal] = useState(0);
@@ -120,9 +123,9 @@ export default function Transactions() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [expandedInvId, setExpandedInvId] = useState<number | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [yearFilter, setYearFilter] = useState('');
-  const [monthFilter, setMonthFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
+  const [yearFilter, setYearFilter] = useState(() => linked.get('year') ?? '');
+  const [monthFilter, setMonthFilter] = useState(() => linked.get('month') ?? '');
+  const [categoryFilter, setCategoryFilter] = useState(() => linked.get('category') ?? '');
   const [assetFilter, setAssetFilter] = useState('');
   const [assets, setAssets] = useState<AssetOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);

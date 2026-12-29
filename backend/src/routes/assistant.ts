@@ -19,17 +19,22 @@ const MAX_BODY_BYTES = 4_500_000;
 
 // The assistant spends the user's money at their provider, so it answers a
 // signed-in person only: not an API key, not the shared API token.
-router.use('/api/assistant/*', async (c: any, next) => {
+export async function requireSignedIn(c: any, next: () => Promise<void>) {
   if (c.apiKeyUserId || (process.env.CLERK_SECRET_KEY && !c.clerkUserId)) {
     return c.json({ error: 'sign_in_required' }, 403);
   }
+  await next();
+}
+
+router.use('/api/assistant/*', requireSignedIn);
+router.use('/api/assistant/*', async (c, next) => {
   if (Number(c.req.header('Content-Length') || 0) > MAX_BODY_BYTES) return c.json({ error: 'too_large' }, 413);
   await next();
 });
 
 interface Settings { provider: ProviderId; model: string | null; api_key: string; key_hint: string }
 
-async function loadSettings(userId: number): Promise<Settings | null> {
+export async function loadSettings(userId: number): Promise<Settings | null> {
   const res = await db.execute({ sql: 'SELECT provider, model, api_key, key_hint FROM ai_settings WHERE user_id = ?', args: [userId] });
   const row = res.rows[0] as any;
   return row && isProvider(row.provider) ? row : null;

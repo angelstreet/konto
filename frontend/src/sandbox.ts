@@ -2,6 +2,7 @@
 // All edits stored in localStorage, never hits real backend
 
 import { answerDemoQuestion } from './demo/assistant';
+import { routeDemoInsights } from './demo/insights';
 import { CRYPTO_EUR, generateDemoData, isoDate } from './demo/data';
 import { accountsIn, demoTotals, euroBalance, routeDemoRequest } from './demo/routes';
 
@@ -137,6 +138,9 @@ export function routeSandboxRequest(path: string, method: string, body: any, dat
 
   const demo = routeDemoRequest(route, query, method, parsed, body, data);
   if (demo !== undefined) return demo;
+
+  const insights = routeDemoInsights(route, query, method, parsed, data);
+  if (insights !== undefined) return insights;
 
   // Health
   if (route === '/health') return { status: 'ok', mode: 'sandbox' };

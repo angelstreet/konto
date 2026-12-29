@@ -44,7 +44,20 @@ export interface ChatRequest {
   runTool: (name: string, input: unknown) => Promise<ToolResult>;
   onText: (delta: string) => void;
   onTool: (name: string) => void;
+  /** Called once per answer the provider sends, with what it says it used. */
+  onUsage?: (usage: ChatUsage) => void;
   signal: AbortSignal;
+}
+
+/** Null where the provider gave no count. */
+export interface ChatUsage { input: number | null; output: number | null; total: number | null; model: string | null }
+
+const tokens = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+function usageOf(input: unknown, output: unknown, total: unknown, model: unknown): ChatUsage {
+  const i = tokens(input);
+  const o = tokens(output);
+  return { input: i, output: o, total: tokens(total) ?? (i !== null && o !== null ? i + o : null), model: typeof model === 'string' && model ? model : null };
 }
 
 function errorFromStatus(status: number | undefined): ProviderError {
@@ -154,15 +167,16 @@ async function chatAnthropic(req: ChatRequest): Promise<void> {
         model: req.model,
         max_tokens: MAX_TOKENS,
         system: req.system,
-        tools: req.tools as Anthropic.Beta.BetaTool[],
         messages,
-        cache_control: { type: 'ephemeral' },
+        // Without tools there is no second turn to reuse a cache.
+        ...(req.tools.length ? { tools: req.tools as Anthropic.Beta.BetaTool[], cache_control: { type: 'ephemeral' as const } } : {}),
         ...(EFFORT_MODELS.test(req.model) ? { output_config: { effort: 'medium' as const } } : {}),
         ...(FALLBACK_MODELS.test(req.model) ? { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const } : {}),
       }, { signal: req.signal });
       stream.on('text', req.onText);
       message = await stream.finalMessage();
     } catch (e) { throw anthropicError(e); }
+    req.onUsage?.(usageOf(message.usage?.input_tokens, message.usage?.output_tokens, undefined, message.model));
 
     if (message.stop_reason === 'refusal') throw new ProviderError('request_refused');
     if (message.stop_reason === 'max_tokens' || message.stop_reason === 'model_context_window_exceeded') throw new ProviderError('too_long');
@@ -203,8 +217,9 @@ async function chatOpenAiCompatible(req: ChatRequest): Promise<void> {
   for (let step = 0; step < MAX_STEPS; step++) {
     const body = await httpJson(`${BASE_URL[provider]}/chat/completions`, req.apiKey, {
       signal: req.signal,
-      body: { model: req.model, messages, tools, [provider === 'openai' ? 'max_completion_tokens' : 'max_tokens']: MAX_TOKENS },
+      body: { model: req.model, messages, ...(tools.length ? { tools } : {}), [provider === 'openai' ? 'max_completion_tokens' : 'max_tokens']: MAX_TOKENS },
     });
+    req.onUsage?.(usageOf(body?.usage?.prompt_tokens, body?.usage?.completion_tokens, body?.usage?.total_tokens, body?.model));
     const choice = body?.choices?.[0];
     const message = choice?.message;
     if (!message) throw new ProviderError('provider_error');

@@ -33,6 +33,7 @@ All routes are under the `/konto` base path.
 | `/bilan` | `Bilan` | Annual balance sheet (bilan annuel) |
 | `/invoices` | `Invoices` | Invoice management with Google Drive scanning & transaction matching |
 | `/assistant` | `Assistant` | Chat over the user's own data, with their own AI provider key |
+| `/analyses-ia` | `Insights` | A few lines about one month, generated on request with the Assistant's provider |
 | `/onboarding` | `Onboarding` | New user onboarding wizard |
 | `/analysis` | ComingSoon | Placeholder |
 | `/cashflow` | ComingSoon | Placeholder |
@@ -208,6 +209,16 @@ All endpoints are prefixed with `/api/`.
 | GET | `/api/assistant/models` | Models the key can use |
 | POST | `/api/assistant/chat` | One answer, streamed as one JSON object per line |
 | POST | `/api/assistant/actions` | Save a change the user confirmed in the form |
+
+#### AI Insights
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/insights?scope=&month=` | Stored generations (`scope`: `personal`, `holding`, `all`); never generates |
+| POST | `/api/insights` | Compute the month's figures and word them; returns time, tokens and model |
+| POST | `/api/insights/dismissals` | Mark an unusual expense as normal |
+
+Konto computes every figure (`backend/src/insights/`). The provider gets topics, directions and placeholders only; an answer holding a number of its own is replaced by fixed templates. Holding means the professional side (companies and SCIs).
 
 #### Export / Import
 | Method | Path | Description |

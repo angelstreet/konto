@@ -246,6 +246,8 @@ async function deleteAccountData(userId: number, clerkUserId?: string): Promise<
   await db.execute({ sql: 'DELETE FROM companies WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'UPDATE user_preferences SET smoobu_api_key = NULL WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM ai_settings WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM ai_insights WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM ai_insight_dismissals WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM user_preferences WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM user_profiles WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [userId] });
@@ -298,6 +300,7 @@ async function exportUserData(userId: number) {
   const fiscal = await db.execute({ sql: 'SELECT year, revenue, tax, category FROM fiscal_data WHERE user_id = ? ORDER BY year DESC', args: [userId] });
   const preferences = await db.execute({ sql: 'SELECT display_currency, crypto_display, kozy_enabled FROM user_preferences WHERE user_id = ?', args: [userId] });
   const aiSettings = await db.execute({ sql: 'SELECT provider, model, updated_at FROM ai_settings WHERE user_id = ?', args: [userId] });
+  const aiInsights = await db.execute({ sql: 'SELECT scope, month, created_at, model, total_tokens, payload FROM ai_insights WHERE user_id = ?', args: [userId] });
   const loans = await db.execute({ sql: 'SELECT name, amount, rate, duration_months, start_date, status FROM loan_details WHERE user_id = ?', args: [userId] });
 
   return {
@@ -307,6 +310,7 @@ async function exportUserData(userId: number) {
     user: user.rows[0] || null,
     preferences: preferences.rows[0] || null,
     ai_settings: aiSettings.rows[0] || null,
+    ai_insights: aiInsights.rows,
     companies: companies.rows,
     fiscal_documents: fiscalDocuments.rows,
     bank_accounts: accounts.rows,
