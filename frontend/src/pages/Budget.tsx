@@ -1,3 +1,4 @@
+import { compactTick } from '../lib/patrimoineChart';
 import { API } from '../config';
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -304,7 +305,7 @@ export default function Budget() {
                           tickLine={false}
                         />
                         <YAxis
-                          tickFormatter={(v: number) => hideAmounts ? '' : `${(v / 1000).toFixed(0)}k`}
+                          tickFormatter={(v: number) => hideAmounts ? '' : compactTick(v)}
                           tick={{ fontSize: 10, fill: '#888' }}
                           axisLine={false}
                           tickLine={false}

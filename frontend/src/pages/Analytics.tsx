@@ -1,3 +1,4 @@
+import { compactTick } from '../lib/patrimoineChart';
 import { API } from '../config';
 import { useState, useEffect, useRef } from 'react';
 import { useApi } from '../useApi';
@@ -204,7 +205,7 @@ export default function Analytics() {
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={d.trends.map(t => ({ ...t, label: monthLabel(t.period) }))}>
                 <XAxis dataKey="label" tick={{ fill: '#9ca3af', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => hideAmounts ? '' : `${(v / 1000).toFixed(0)}k`} />
+                <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => hideAmounts ? '' : compactTick(v)} />
                 <Tooltip cursor={{ fill: 'rgba(255,255,255,0.04)' }} formatter={(v: any) => hideAmounts ? <span className="amount-masked">{formatCurrencyRounded(v)}</span> : formatCurrencyRounded(v)} contentStyle={{ backgroundColor: '#1f2937', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12 }} itemStyle={{ color: '#fff' }} />
                 <Bar dataKey="income" name="Revenus" fill="#22c55e" radius={[4, 4, 0, 0]} isAnimationActive={!barChartAnimated.current} />
                 <Bar dataKey="expenses" name="Dépenses" fill="#ef4444" radius={[4, 4, 0, 0]} isAnimationActive={!barChartAnimated.current} onAnimationEnd={() => { barChartAnimated.current = true; }} />

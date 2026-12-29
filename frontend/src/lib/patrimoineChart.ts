@@ -30,3 +30,9 @@ export function axisLabel(v: number, ticks: number[]): string {
   while (digits < 6 && Math.abs(step * 10 ** digits - Math.round(step * 10 ** digits)) > 1e-6) digits++;
   return (v / unit).toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + suffix;
 }
+
+/** Label of an automatic axis: 450, 1,5k, 12k. Rounding to thousands showed small amounts as "0k". */
+export function compactTick(v: number): string {
+  if (Math.abs(v) < 1000) return String(Math.round(v));
+  return `${(v / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}k`;
+}
