@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { createClient } from '@libsql/client';
+import { encrypt, decrypt } from '../backend/src/crypto.js';
 
 const app = new Hono();
 
@@ -9,21 +10,28 @@ app.get('/api/health', (c) => c.json({ status: 'ok' }));
 // ─── Vercel Cron: Powens token refresh ───────────────────────────────────────
 // Runs daily at 06:00 UTC via vercel.json crons config.
 // Protected by CRON_SECRET env var (set in Vercel project settings).
-const CRON_SECRET = process.env.CRON_SECRET;
-
-async function encryptText(text: string): Promise<string> {
-  const crypto = await import('crypto');
-  const key = Buffer.from(process.env.DB_ENCRYPTION_KEY || '', 'hex');
-  if (key.length !== 32) throw new Error('DB_ENCRYPTION_KEY must be 32 hex chars');
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const enc = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([iv, tag, enc]).toString('base64');
+function isAuthorizedCron(authHeader: string | undefined): boolean {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || !authHeader) return false;
+  return authHeader === `Bearer ${secret}`;
 }
 
+// bank_connections is Powens' table. provider_name holds the bank's display
+// name in production (e.g. "CIC"), while "powens" may also be written there,
+// so treat a row as Powens when either says so or it carries Powens identity.
+function resolveRefreshProvider(row: any): string | null {
+  const declared = String(row?.provider_name ?? '').trim().toLowerCase();
+  if (declared === 'powens') return 'powens';
+  const hasPowensIdentity = [row?.powens_connection_id, row?.powens_token]
+    .some((value) => typeof value === 'string' && value.trim().length > 0);
+  if (hasPowensIdentity) return 'powens';
+  return declared || null;
+}
+
+const REFRESH_SUPPORTED_PROVIDERS = new Set(['powens']);
+
 app.get('/api/cron/refresh-stale-connections', async (c) => {
-  if (!CRON_SECRET || c.req.header('Authorization') !== `Bearer ${CRON_SECRET}`) {
+  if (!isAuthorizedCron(c.req.header('Authorization'))) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
 
@@ -39,54 +47,99 @@ app.get('/api/cron/refresh-stale-connections', async (c) => {
   if (!POWENS_CLIENT_ID || !POWENS_CLIENT_SECRET) return c.json({ error: 'Missing Powens env vars' }, 500);
 
   const db = createClient({ url: tursoUrl, authToken: tursoToken });
-  let refreshed = 0, errors = 0;
+  let refreshed = 0;
+  let skipped = 0;
+  let errors = 0;
+  const skippedReasons: Record<string, number> = {};
+
+  const skip = (reason: string) => {
+    skipped++;
+    skippedReasons[reason] = (skippedReasons[reason] || 0) + 1;
+  };
 
   try {
     const connsRes = await db.execute({
-      sql: 'SELECT id, user_id FROM bank_connections WHERE provider = "powens" AND status = "active"'
+      sql: `SELECT id, user_id, provider_name, powens_connection_id,
+                   powens_token, powens_refresh_token
+            FROM bank_connections
+            WHERE status = 'active'`,
     });
 
     for (const row of (connsRes.rows as any[])) {
       const connId = row.id;
       try {
-        // Get stored tokens
-        const connRes = await db.execute({ sql: 'SELECT powens_token, powens_refresh_token FROM bank_connections WHERE id = ?', args: [connId] });
-        const conn = connRes.rows[0] as any;
-        if (!conn?.powens_refresh_token) { errors++; continue; }
+        const provider = resolveRefreshProvider(row);
+        if (!provider || !REFRESH_SUPPORTED_PROVIDERS.has(provider)) {
+          skip('unsupported_provider');
+          continue;
+        }
+
+        // Tokens are AES-256-GCM encrypted in the same format as
+        // backend/src/crypto.ts (12-byte IV, iv || tag || ciphertext).
+        const refreshToken = decrypt(row.powens_refresh_token);
+        if (!refreshToken || !refreshToken.trim()) {
+          // Active connections without a refresh token are left untouched:
+          // skipping must never mark them expired or disconnect them.
+          skip('no_refresh_token');
+          continue;
+        }
 
         // Refresh via Powens
         const tokenRes = await fetch(`${POWENS_API}/auth/token/refresh`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ client_id: POWENS_CLIENT_ID, client_secret: POWENS_CLIENT_SECRET, refresh_token: conn.powens_refresh_token }),
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            client_id: POWENS_CLIENT_ID,
+            client_secret: POWENS_CLIENT_SECRET,
+            refresh_token: refreshToken,
+          }),
         });
 
         if (!tokenRes.ok) {
+          // Count the failure but keep the connection active: a transient
+          // Powens error must not disconnect a working connection.
           console.error(`[cron] Refresh failed for conn ${connId}: ${tokenRes.status}`);
-          await db.execute({ sql: 'UPDATE bank_connections SET status = "expired" WHERE id = ?', args: [connId] });
           errors++;
           continue;
         }
 
         const data = await tokenRes.json() as any;
         const newAccess = data.access_token || data.token;
-        const newRefresh = data.refresh_token || conn.powens_refresh_token;
+        if (!newAccess) {
+          console.error(`[cron] Refresh for conn ${connId} returned no access token`);
+          errors++;
+          continue;
+        }
+        const newRefresh = data.refresh_token || refreshToken;
 
         await db.execute({
-          sql: 'UPDATE bank_connections SET powens_token = ?, powens_refresh_token = ?, status = "active" WHERE id = ?',
-          args: [await encryptText(newAccess), await encryptText(newRefresh), connId]
+          sql: `UPDATE bank_connections
+                SET powens_token = ?, powens_refresh_token = ?, status = 'active'
+                WHERE id = ?`,
+          args: [encrypt(newAccess), encrypt(newRefresh), connId],
         });
         refreshed++;
       } catch (err: any) {
-        console.error(`[cron] Error conn ${connId}: ${err.message}`);
+        console.error(`[cron] Error conn ${connId}: ${err?.message || err}`);
         errors++;
       }
     }
+  } catch (err: any) {
+    console.error('[cron] Refresh-stale query failed:', err?.message || err);
+    return c.json({ error: 'Database error' }, 500);
   } finally {
     await db.close();
   }
 
   const elapsed = Date.now() - start;
-  const result = { refreshed, errors, elapsed_ms: elapsed, ts: new Date().toISOString() };
+  const result = {
+    refreshed,
+    skipped,
+    errors,
+    skipped_reasons: skippedReasons,
+    elapsed_ms: elapsed,
+    ts: new Date().toISOString(),
+  };
   console.log(`[cron] Powens token refresh: ${JSON.stringify(result)}`);
   return c.json(result);
 });
@@ -94,7 +147,7 @@ app.get('/api/cron/refresh-stale-connections', async (c) => {
 // ─── Vercel Cron: Smoobu booking matching ────────────────────────────────────
 // Independent of bank sync. Runs daily via vercel.json crons config.
 app.get('/api/cron/booking-match', async (c) => {
-  if (!CRON_SECRET || c.req.header('Authorization') !== `Bearer ${CRON_SECRET}`) {
+  if (!isAuthorizedCron(c.req.header('Authorization'))) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
 
