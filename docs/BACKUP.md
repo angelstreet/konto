@@ -3,7 +3,7 @@
 Owner: Pika
 Scope: Disaster recovery for Konto's Turso database
 Canonical: `~/shared/projects/konto/docs/BACKUP.md`
-Last Reviewed: 2026-03-29
+Last Reviewed: 2026-12-29
 
 ---
 
@@ -15,8 +15,24 @@ Daily automated backups of the Konto Turso database (`konto-angelstreet`), store
 
 | File | Purpose |
 |------|---------|
-| `scripts/backup-konto.cjs` | Dump Turso DB to local SQLite file |
-| `scripts/restore-konto.cjs` | List backups / append restore from local file |
+| `scripts/backup-konto.cjs` | Dump Turso DB to local SQL file |
+| `scripts/restore-konto.cjs` | List backups / append restore from local SQL file |
+| `scripts/backup-sql.cjs` | Shared dump/restore ordering and SQL parsing helpers |
+
+## Backup Format and Ordering
+
+A backup file is a plain SQL text dump (`.sqlite` extension kept for
+compatibility). It is written in restore order:
+
+1. `CREATE TABLE` statements, referenced tables first (foreign keys)
+2. `INSERT` rows, parent tables before child tables
+3. `CREATE INDEX` / `CREATE VIEW` / `CREATE TRIGGER` statements, after the rows
+   (so triggers do not fire during a restore)
+
+`restore-konto.cjs` re-orders statements itself before executing them, so
+backup files written before this ordering also restore into an empty database
+in one pass. Internal `sqlite_sequence` statements are ignored.
+
 
 ## Backup Location
 
@@ -60,7 +76,12 @@ node scripts/backup-konto.cjs
 
 ## Restore Modes
 
-**Append mode (default):** SQL statements from the backup are executed against the live DB. Existing data is preserved; duplicates (UNIQUE/FOREIGN KEY violations) are skipped silently.
+**Append mode (default):** SQL statements from the backup are executed against
+the live DB in restore order (schema, rows parents-first, indexes/views/triggers).
+Existing data is preserved; duplicate rows and schema objects (`UNIQUE` /
+`already exists` errors) are skipped. Any other error, including a foreign key
+violation, is reported, counted, and makes the command exit with a non-zero
+status. The summary line is `Done. Executed: N, Skipped: N, Errors: N`.
 
 **Full restore:** Requires manual DB reset via Turso console first, then run append restore. Contact Pika for this.
 
@@ -69,11 +90,14 @@ node scripts/backup-konto.cjs
 After any restore, spot-check key data:
 
 ```bash
-# Verify backup file is valid SQLite
-file backups/konto-2026-03-29.sqlite
+# Backup files are SQL text, not binary SQLite databases
+head -5 backups/konto-2026-03-29.sqlite
 
 # Check it contains expected tables
-node -e "const fs=require('fs'); const sql=fs.readFileSync('backups/konto-2026-03-29.sqlite','utf8'); const tables=sql.match(/CREATE TABLE \w+/g); console.log('Tables:', tables);"
+grep -c '^CREATE TABLE' backups/konto-2026-03-29.sqlite
+
+# Run the dump/restore ordering tests
+npx vitest run tests/unit/backup-restore.test.ts
 ```
 
 ## Secrets Required
@@ -97,4 +121,4 @@ node -e "const fs=require('fs'); const sql=fs.readFileSync('backups/konto-2026-0
 | `TURSO_KONTO_URL or TURSO_KONTO_TOKEN not set` | Source secrets: `source ~/.openclaw/secrets/turso.env` |
 | `MODULE_NOT_FOUND` on `@libsql/client` | Run from konto root: `cd ~/shared/projects/konto && node scripts/...` |
 | Backup file < 1 KB | Check `backups/backup.log` for errors |
-| Restore fails with foreign key errors | Expected if DB schema changed; investigate before re-restore |
+| Restore reports foreign key errors | Should not happen: rows are inserted parents-first and foreign key errors are no longer skipped. Check for a conflicting row added after the backup or a schema change; fix that row before re-restoring. |
