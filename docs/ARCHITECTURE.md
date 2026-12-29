@@ -488,7 +488,7 @@ See `docs/INTEGRATIONS.md` for detailed integration status.
 
 | Schedule | Job | Description |
 |----------|-----|-------------|
-| Daily 3 AM | `backup.sh` | Backup database to `backups/` |
+| Daily 3 AM | `scripts/backup-konto.cjs` | Dump database to ordered SQL in `backups/` |
 | Daily 3 AM | `rotate-turso-token.sh` | Rotate Turso DB token, update `turso.env`, restart PM2 (#810) |
 | Daily | `audit_log` cleanup | Purge audit log entries older than 90 days (#807) |
 | Planned | `POST /api/dashboard/snapshot` | Daily patrimoine snapshot for history charts |
