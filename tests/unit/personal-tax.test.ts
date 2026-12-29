@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parsePersonalTaxItems, isEmptyTaxResult } from '../../backend/src/services/personalTax';
+import { parsePersonalTaxItems, isEmptyTaxResult, mergeColumn } from '../../backend/src/services/personalTax';
 
 // Invented figures only, placed the way the PDF reader returns them:
 // one entry per piece of text with its position on the page.
@@ -118,5 +118,29 @@ describe('personal tax notice reader', () => {
     const r = parsePersonalTaxItems([page([[700, [40, 'Facture'], [500, '120']]])]);
     expect(r.recognised).toBe(false);
     expect(isEmptyTaxResult(r)).toBe(true);
+  });
+});
+
+describe('a provisional statement next to an exact document of the same year', () => {
+  it('flags the stand-alone provisional statement, not the return that prints a provisional block', () => {
+    const alone = parsePersonalTaxItems([page([
+      [796, [141, 'Provisorische'], [515, '2031']],
+      [777, [141, 'Steuerberechnung']],
+      [757, [28, 'Kanton Zürich']],
+      [528, [40, 'Steuerbares Einkommen gesamt'], [536, '80 000']],
+    ])]);
+    const fullReturn = parsePersonalTaxItems([page([
+      [796, [140, 'Steuererklärung 2031'], [400, 'Kanton Zürich 2031']],
+      [528, [40, 'Steuerbares Einkommen'], [290, '398'], [446, '85 000'], [536, '85 000']],
+      [481, [30, 'Provisorische Steuerberechnung']],
+    ])]);
+    expect(alone.provisional).toBe(true);
+    expect(fullReturn.provisional).toBe(false);
+  });
+
+  it('lets a provisional figure fill a gap only, and any other document replace without blanking', () => {
+    expect(mergeColumn('revenu_imposable', true)).toBe('COALESCE(revenu_imposable, excluded.revenu_imposable)');
+    expect(mergeColumn('revenu_imposable', false)).toBe('COALESCE(excluded.revenu_imposable, revenu_imposable)');
+    expect(mergeColumn('parts_fiscales', true, '?')).toBe('COALESCE(parts_fiscales, ?)');
   });
 });
