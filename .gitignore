@@ -50,7 +50,6 @@ frontend/.env.local
 # Internal docs
 SNAPSHOT_IMPLEMENTATION_SUMMARY.md
 TROUBLESHOOTING.md
-CLAUDE.md
 backend/CRON_MONITORING.md
 
 # Internal scripts & test files
@@ -66,6 +65,5 @@ test-*.js
 # Loose screenshots
 *.png
 !frontend/public/*.png
-AGENTS.md
 backup.sh
 .env.prod

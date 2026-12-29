@@ -50,49 +50,67 @@ In short: Konto is a practical money cockpit, not just a technical dashboard.
 
 ## Quick Start
 
+> Installing with an AI coding agent? Ask it to "install Konto locally". It should follow this section; [AGENTS.md](AGENTS.md) has the project rules and commands.
+
 ### Prerequisites
 
-- Node.js 18+
-- npm 9+
+- **Node.js 22 or newer** (CI uses 22) and the npm that ships with it
+- git and openssl
+- Ports **3004** (frontend) and **5004** (backend) free
+- No account, API key or database server is needed
 
-### Install & Run
+### Install and run
 
 ```bash
-# Clone
 git clone https://github.com/angelstreet/konto.git
 cd konto
+npm ci
 
-# Install all dependencies (monorepo workspaces)
-npm install
+# Create backend/.env with a fresh encryption key.
+# Run once: replacing the key later makes already encrypted data unreadable.
+[ -f backend/.env ] || sed "s/^DB_ENCRYPTION_KEY=.*/DB_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env.example > backend/.env
 
-# Copy env template
-cp .env.example backend/.env
-
-# Generate encryption key
-openssl rand -hex 32
-# Paste into backend/.env as DB_ENCRYPTION_KEY=<value>
-
-# Start development servers
+# Start frontend and backend (keeps running, Ctrl+C to stop)
 npm run dev
 ```
 
-Frontend: `http://localhost:3004/konto/`
-Backend API: `http://localhost:5004/api/`
+The SQLite database is created on first start in `backend/db/konto.db`. One `no such table: audit_log` error on that very first start is harmless.
 
-### Default Login (local dev)
+> **Use a trusted network.** The local setup has no real login, and both servers listen on all network interfaces: anyone on the same network can open ports 3004 and 5004 and read or change your data. On shared Wi-Fi, block these ports with your firewall.
 
-Username: `user`
-Password: `user`
+### Check that it works
 
-No Clerk setup needed for local development.
+```bash
+curl http://localhost:5004/api/health              # {"status":"ok",...}
+curl http://localhost:3004/konto/api/preferences   # JSON, through the frontend
+```
 
-### Sandbox Mode
+Then open **http://localhost:3004/konto/** (the `/konto/` part is required).
 
-Konto ships with demo data (bank accounts, investments, transactions, crypto) for the default user. Just log in and explore.
+- **Your own data:** on `localhost` you are signed in automatically, with an empty database, and start at the onboarding. If you log out, sign in with `user` / `user`.
+- **Demo data:** open **http://localhost:3004/konto/?demo=1**. It is sample data kept in your browser only; nothing is written to the database. The browser stays in demo mode until you log out, which erases the demo changes; then sign in with `user` / `user` to see your own data.
+
+### Common problems
+
+| Problem | Fix |
+|---|---|
+| Port already in use | `PORT=5104 APP_URL=http://localhost:5104 VITE_API_TARGET=http://localhost:5104 VITE_DEV_PORT=3104 ALLOWED_ORIGINS=http://localhost:3104 npm run dev` |
+| `Forbidden: invalid Origin header` when saving | Add the address in your browser bar (without the path) to `ALLOWED_ORIGINS` in `backend/.env`, then restart |
+| `DB_ENCRYPTION_KEY is not set` | `backend/.env` is missing or has no key: redo the `.env` step |
+| Blank page or 404 at `http://localhost:3004/` | Use `http://localhost:3004/konto/` |
+| Start again from zero | Stop the app and delete `backend/db/` (**this erases all your Konto data**) |
+
+### Update
+
+```bash
+git pull && npm ci && npm run dev
+```
+
+Database changes are applied at startup. Copy `backend/db/` and `backend/.env` first: a backup is useless without its key.
 
 ## Configuration
 
-All configuration is via environment variables. See [`.env.example`](.env.example) for the full list.
+All configuration is via environment variables. The backend reads `backend/.env`; [`.env.example`](.env.example) is the commented template. Restart after a change.
 
 ### Minimal (works out of the box)
 
@@ -105,7 +123,7 @@ DB_ENCRYPTION_KEY=<generate with openssl rand -hex 32>
 | Integration | Env vars needed | Purpose |
 |-------------|----------------|---------|
 | Powens | `POWENS_CLIENT_ID`, `POWENS_CLIENT_SECRET`, `POWENS_DOMAIN` | Bank account sync |
-| Clerk | `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY` | Production auth |
+| Clerk | `CLERK_SECRET_KEY` in `backend/.env`, `VITE_CLERK_PUBLISHABLE_KEY` in `frontend/.env.local` | Production auth |
 | Coinbase | `COINBASE_CLIENT_ID`, `COINBASE_CLIENT_SECRET` | Coinbase portfolio |
 | Google Drive | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Invoice import |
 | Smoobu | `SMOOBU_API_KEY` | Property management sync |
@@ -126,7 +144,8 @@ konto/
 │       ├── db.ts       # Database schema & migrations
 │       └── jobs/       # Background jobs (sync, rotation)
 ├── docs/               # API & architecture docs (read MONEY.md before touching totals)
-├── tests/              # E2E tests (Vitest + Puppeteer)
+├── tests/              # Unit, API and browser tests (Vitest + Puppeteer)
+├── AGENTS.md           # Guide for AI coding agents (CLAUDE.md points to it)
 └── .env.example        # Environment template
 ```
 
@@ -134,32 +153,35 @@ konto/
 
 | Doc | What it covers |
 |---|---|
+| [AGENTS.md](AGENTS.md) | Commands, rules and pitfalls for AI coding agents |
 | [docs/MONEY.md](docs/MONEY.md) | **Currencies, balances and totals.** Read first before changing anything that sums or converts an amount |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Routes, endpoints, database schema, security |
 | [docs/api.md](docs/api.md) | Public API reference (`/api/v1/*`) and response caching |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Powens, Coinbase, blockchain, Drive — and what has no API |
 | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) | Clerk in production, local fallback |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Push to `main` → Vercel |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | How the hosted app deploys: push to `main` → Vercel |
 
 ## Deployment
 
-### Vercel (recommended)
+**Set up Clerk before putting Konto on a network.** Without `CLERK_SECRET_KEY` the API has no authentication: anyone who can reach it can read and change all the data. The `user` / `user` login is only a screen in the browser, not protection.
+
+### Vercel
+
+Deploy from the repository root: [`vercel.json`](vercel.json) covers the frontend and the API together. Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` (local SQLite does not persist there), `DB_ENCRYPTION_KEY`, `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY`, `APP_URL`, `ALLOWED_ORIGINS`, `CRON_SECRET` (without it the daily jobs are refused) and `VITE_BASE_PATH=/`, then:
 
 ```bash
-# Frontend
-cd frontend && vercel
-
-# Backend (serverless)
-cd backend && vercel
+npx vercel --prod
 ```
 
 ### Self-hosted
 
 ```bash
-npm run build
-# Frontend: serve frontend/dist/ with any static server
-# Backend: node backend/dist/index.js
+npm ci
+npm run build                 # frontend goes to frontend/dist
+npm start -w backend          # API on port 5004, runs the TypeScript directly
 ```
+
+Serve `frontend/dist` under `/konto/` (unknown paths fall back to `index.html`) and proxy `/konto/api/` to `http://localhost:5004/api/`. For a site at `https://example.com/konto/`, set `APP_URL=https://example.com/konto` and `ALLOWED_ORIGINS=https://example.com`.
 
 ## Security & Privacy
 
