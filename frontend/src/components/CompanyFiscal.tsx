@@ -9,6 +9,7 @@ import ConfirmDialog from './ConfirmDialog';
 import AlertDialog from './AlertDialog';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import { useFilter } from '../FilterContext';
+import { joinStatements } from '../lib/fiscalStatements';
 
 const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 // The hosting platform refuses larger request bodies; a Drive link has no such limit.
@@ -394,7 +395,8 @@ function CompanySection({ documents, year, onYear, onDelete, mask }: SectionProp
   const years = [...new Set(documents.map(d => d.fiscal_year).filter((y): y is number => y !== null))].sort((a, b) => b - a);
   const selected = year && years.includes(year) ? year : years[0];
   const ofYear = documents.filter(d => d.fiscal_year === selected || (d.fiscal_year === null && selected === years[0]));
-  const accounts = ofYear.find(d => d.doc_type === 'comptes_annuels')?.extracted ?? null;
+  const read = (type: string) => ofYear.filter(d => d.doc_type === type).flatMap(d => d.extracted ?? []);
+  const accounts = joinStatements(read('comptes_annuels'), read('liasse_fiscale'));
   const has = (type: string) =>
     ofYear.some(d => d.doc_type === type) || (type === 'pv_assemblee' && ofYear.some(d => d.doc_type === 'affectation_resultat'));
   const legal = ofYear.map(d => d.extracted?.legal).find(l => l && (l.meetingDate || l.affectation));
@@ -438,7 +440,7 @@ function CompanySection({ documents, year, onYear, onDelete, mask }: SectionProp
                   {[
                     accounts.periodEnd && `${t('fiscal_docs_closing')} ${fmtDate(accounts.periodEnd)}`,
                     accounts.accountant,
-                    `${accounts.accounts.length} ${t('fiscal_docs_accounts')}`,
+                    accounts.accounts.length > 0 && `${accounts.accounts.length} ${t('fiscal_docs_accounts')}`,
                   ].filter(Boolean).join(' · ')}
                 </span>
               </div>
