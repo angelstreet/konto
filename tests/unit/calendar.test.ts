@@ -182,3 +182,23 @@ describe('demo calendar', () => {
     expect(december().some(e => e.title === 'Visite')).toBe(true);
   });
 });
+
+describe.each([new Date(2026, 11, 29, 12), new Date(2027, 2, 10, 12), new Date(2028, 1, 29, 12)])('demo calendar on %s', now => {
+  const data: any = generateDemoData(now);
+  const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  test.each([-2, -1, 0])('month %i: each settled amount has its own bank movement', offset => {
+    const from = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    const to = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
+    const query = `from=${day(from)}&to=${day(to)}`;
+    const events: any[] = routeDemoRequest('/calendar', query, 'GET', {}, undefined, data, now).events;
+    const free = [...data.transactions];
+    for (const e of events.filter(e => (e.status === 'paid' || e.status === 'received') && !e.done)) {
+      const i = free.findIndex(t => t.date === e.date && Math.abs(t.amount - e.amount) < 0.01);
+      expect(i, e.key).toBeGreaterThanOrEqual(0);
+      free.splice(i, 1);
+    }
+    const categories = events.map(e => e.category);
+    for (const c of ['loan', 'subscription', 'rent', 'stay', 'payout']) expect(categories).toContain(c);
+  });
+});
