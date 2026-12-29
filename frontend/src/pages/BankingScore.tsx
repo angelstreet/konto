@@ -5,6 +5,9 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Gauge, TrendingUp } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
 import { usePreferences } from '../PreferencesContext';
+import { useTranslation } from 'react-i18next';
+import { buildBankingGaps, capScoreForDebt, debtSeverity } from '../lib/bankingScore';
+import type { BankingGap } from '../lib/bankingScore';
 
 type AccountRow = {
   id: number;
@@ -167,6 +170,7 @@ function loanCapacity(m: Omit<BankMetric, 'score' | 'suggestedLoan' | 'lowLoan' 
 export default function BankingScore() {
   // Amounts are stored in EUR; show them in the user's display currency.
   const { formatCurrencyRounded: fmtCurrency } = usePreferences();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const authFetch = useAuthFetch();
 
@@ -388,25 +392,53 @@ export default function BankingScore() {
   const pieData = banksWithLoans.map((m) => ({ name: m.bank, value: m.loans }));
   const stackedData = (selectedBank === 'All' ? metrics : filtered).filter((m) => m.loans > 0 || m.incomeIn > 0 || m.chargesOut > 0);
 
-  const privateGaps = useMemo(() => {
-    if (!focusBank) return [] as string[];
-    const gaps: string[] = [];
-    if (focusBank.riskRatio > 0.35) gaps.push('Le taux d\'endettement est élevé pour cette relation bancaire.');
-    if (focusBank.netFlow < 0) gaps.push('Le flux mensuel net est négatif sur ce périmètre bancaire.');
-    if (focusBank.assets < focusBank.loans * 0.7) gaps.push('La couverture des actifs est faible par rapport aux emprunts en cours.');
-    if (gaps.length === 0) gaps.push('Aucune faiblesse majeure détectée sur la période analysée.');
-    return gaps;
-  }, [focusBank]);
+  // Debt ratio shown in the summary card (monthly loan payments / net monthly income).
+  // The gaps and the score use the same figure so the narrative never contradicts it.
+  const displayedDebtRatio = realMonthlyIncome > 0
+    ? realMonthlyDebt / realMonthlyIncome
+    : global.debtRatio;
+  const displayedDebtPct = Math.round(Math.max(0, displayedDebtRatio) * 100);
+  const globalScore = capScoreForDebt(global.score, displayedDebtRatio);
+  const scoreCappedByDebt = globalScore < global.score;
+
+  const bankingGaps = useMemo(() => buildBankingGaps({
+    debtRatio: displayedDebtRatio,
+    bankRiskRatio: focusBank?.riskRatio,
+    netFlow: focusBank?.netFlow,
+    assets: focusBank?.assets,
+    loans: focusBank?.loans,
+  }), [displayedDebtRatio, focusBank]);
+
+  const gapLabel = (gap: BankingGap): string => {
+    switch (gap.code) {
+      case 'debt_ratio_critical':
+        return t('banking_gap_debt_critical', { ratio: gap.ratioPct });
+      case 'debt_ratio_high':
+        return t('banking_gap_debt_high', { ratio: gap.ratioPct });
+      case 'bank_debt_ratio_high':
+        return t('banking_gap_bank_debt_high', { ratio: gap.ratioPct });
+      case 'negative_net_flow':
+        return t('banking_gap_negative_net_flow');
+      case 'low_asset_coverage':
+        return t('banking_gap_low_asset_coverage');
+    }
+  };
 
   const advice = useMemo(() => {
-    if (!focusBank) return [] as string[];
     const actions: string[] = [];
+    const severity = debtSeverity(displayedDebtRatio);
+    if (severity === 'critical') {
+      actions.push(t('banking_advice_debt_critical', { ratio: displayedDebtPct }));
+    } else if (severity === 'high') {
+      actions.push(t('banking_advice_debt_high', { ratio: displayedDebtPct }));
+    }
+    if (!focusBank) return actions;
     const moveTarget = Math.max(10_000, Math.round(focusBank.loans * 0.2 / 1000) * 1000);
     actions.push(`Transférer environ ${fmtCompact(moveTarget)} d'épargne stable vers ${focusBank.bank} avant la demande.`);
     actions.push('Concentrer le salaire et les dépenses récurrentes sur la banque cible pendant 3 à 6 mois.');
     actions.push('Demander un déblocage progressif : une partie maintenant, le reste après stabilisation des flux.');
     return actions;
-  }, [focusBank]);
+  }, [focusBank, displayedDebtRatio, displayedDebtPct, t]);
 
   return (
     <div className="space-y-4 max-w-6xl overflow-x-hidden">
@@ -444,7 +476,10 @@ export default function BankingScore() {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div className="rounded-lg bg-background border border-border p-3">
                 <div className="text-xs text-muted">Score global</div>
-                <div className="text-lg font-semibold text-accent-400">{global.score}/100</div>
+                <div className="text-lg font-semibold text-accent-400">{globalScore}/100</div>
+                {scoreCappedByDebt && (
+                  <div className="text-[11px] mt-1 text-amber-400">{t('banking_score_capped_debt')}</div>
+                )}
               </div>
               <div className="rounded-lg bg-background border border-border p-3">
                 <div className="text-xs text-muted">Revenus nets /mois</div>
@@ -454,7 +489,7 @@ export default function BankingScore() {
                 <div className="text-xs text-muted">Mensualités crédit</div>
                 <div className="text-lg font-semibold">{fmtCurrency(realMonthlyDebt)}</div>
                 <div className="text-[11px] mt-1 text-muted">
-                  Endettement: {realMonthlyIncome > 0 ? Math.round((realMonthlyDebt / realMonthlyIncome) * 100) : 0}%
+                  Endettement: {displayedDebtPct}%
                 </div>
               </div>
               <div className="rounded-lg bg-background border border-border p-3">
@@ -572,9 +607,11 @@ export default function BankingScore() {
             <div className="bg-surface border border-border rounded-xl p-4">
               <div className="text-sm font-medium mb-3">Points faibles</div>
               <div className="space-y-2">
-                {privateGaps.map((g, i) => (
-                  <div key={i} className="text-sm text-muted">• {g}</div>
-                ))}
+                {bankingGaps.length > 0 ? bankingGaps.map((g, i) => (
+                  <div key={i} className="text-sm text-muted">• {gapLabel(g)}</div>
+                )) : (
+                  <div className="text-sm text-muted">• {t('banking_gap_none')}</div>
+                )}
               </div>
             </div>
 
