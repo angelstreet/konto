@@ -67,4 +67,28 @@ describe('access control', () => {
     const res = await app.request('/api/health', { headers: { Origin: 'https://attacker.vercel.app' } });
     expect(res.headers.get('Access-Control-Allow-Origin')).not.toBe('https://attacker.vercel.app');
   });
+
+  it('issues an app code only to a logged-in user, a known app and its own address', async () => {
+    const callback = 'http://localhost:5006/integrations/konto/connect/callback';
+    const submit = (headers: Record<string, string>, fields: Record<string, string> = {}) => app.request('/api/oauth/authorize', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
+      body: new URLSearchParams({ action: 'authorize', client_id: 'clawbox', redirect_uri: callback, user_id: '999', ...fields }).toString(),
+    });
+    const page = `/api/oauth/authorize?client_id=clawbox&response_type=code&redirect_uri=${encodeURIComponent(callback)}`;
+    expect((await app.request(page)).status).toBe(401);
+    expect((await submit({})).status).toBe(401);
+    expect((await submit(auth, { redirect_uri: 'https://attacker.example' })).status).toBe(400);
+    expect((await submit(auth, { action: 'deny', redirect_uri: 'https://attacker.example' })).status).toBe(400);
+    expect((await submit(auth, { client_id: 'unknown' })).status).toBe(400);
+    const count = async () => (await db.execute('SELECT user_id FROM oauth_authorization_codes')).rows;
+    expect(await count()).toHaveLength(0);
+
+    expect((await app.request(page, { headers: auth })).status).toBe(200);
+    const ok = await submit(auth);
+    expect(ok.status).toBe(302);
+    expect(ok.headers.get('Location')).toContain(`${callback}?code=`);
+    const rows = await count();
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].user_id)).not.toBe(999); // the submitted user is ignored
+  });
 });

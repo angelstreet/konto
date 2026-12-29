@@ -273,8 +273,9 @@ app.use('/api/*', async (c, next) => {
   if (path.startsWith('/api/bank/reconnect-connection/') && c.req.query('t')) return next();
   if (path === '/api/bank/manage' && c.req.query('t')) return next();
 
-  // OAuth endpoints are public (auth is done via the consent flow)
-  if (path.startsWith('/api/oauth/')) return next();
+  // The token exchange authenticates with its one-time code. The consent page
+  // needs a login: it grants access to the data of whoever approves it.
+  if (path === '/api/oauth/token') return next();
 
   const authHeader = c.req.header('Authorization');
 
