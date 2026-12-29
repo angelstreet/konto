@@ -2,7 +2,7 @@ import { API } from '../config';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@clerk/clerk-react';
-import { Upload, Link2, Trash2, CheckCircle, AlertCircle, Circle, FileText, ExternalLink, X } from 'lucide-react';
+import { Upload, Link2, Trash2, CheckCircle, AlertCircle, Circle, FileText, ExternalLink, X, FolderSearch } from 'lucide-react';
 import EyeToggle from './EyeToggle';
 import ScopeSelect from './ScopeSelect';
 import ConfirmDialog from './ConfirmDialog';
@@ -28,6 +28,8 @@ interface Extracted {
   portfolio: { valuationDate: string | null; lines: number } | null;
   checks: { name: string; ok: boolean }[];
 }
+interface DriveFile { id: string; name: string; folder: string; modifiedTime: string | null; likely: boolean; imported: boolean; same_name?: boolean }
+
 interface FiscalDocument {
   id: number;
   company_id: number | null;
@@ -68,6 +70,14 @@ export default function CompanyFiscal() {
   const [busy, setBusy] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
+  // Drive search: null = not asked yet
+  const [found, setFound] = useState<{ folder: string; partial?: boolean; files: DriveFile[] } | null>(null);
+  // Counts searches, so a late answer for another company or a closed dialog is dropped
+  const searchSeq = useRef(0);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const [importingId, setImportingId] = useState<string | null>(null);
   const [yearByCompany, setYearByCompany] = useState<Record<number, number>>({});
   const [toDelete, setToDelete] = useState<number | null>(null);
   const [alert, setAlert] = useState<{ title: string; message: string; variant: 'success' | 'error' } | null>(null);
@@ -150,7 +160,7 @@ export default function CompanyFiscal() {
       });
       const data = await res.json();
       if (res.ok) {
-        setLinkOpen(false);
+        closeLink();
         setLinkUrl('');
         await load();
         report([data.document], []);
@@ -163,6 +173,51 @@ export default function CompanyFiscal() {
       setBusy(false);
     }
   };
+
+  const searchDrive = async () => {
+    const seq = ++searchSeq.current;
+    setSearching(true);
+    setSearchError('');
+    try {
+      const res = await apiFetch(`${API}/fiscal/documents/drive-search?company_id=${companyId}`);
+      const data = await res.json();
+      if (seq !== searchSeq.current) return;
+      if (res.ok) setFound(data);
+      else setSearchError(t(`fiscal_docs_error_${data.code}`, { defaultValue: t('fiscal_docs_error_generic') }));
+    } catch {
+      if (seq === searchSeq.current) setSearchError(t('fiscal_docs_error_network'));
+    } finally {
+      if (seq === searchSeq.current) setSearching(false);
+    }
+  };
+
+  const importFound = async (file: DriveFile) => {
+    setImportingId(file.id);
+    setSearchError('');
+    try {
+      const res = await apiFetch(`${API}/fiscal/documents/link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: `https://drive.google.com/file/d/${file.id}/view`, company_id: companyId }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setFound(prev => prev && { ...prev, files: prev.files.map(f => (f.id === file.id ? { ...f, imported: true } : f)) });
+        await load();
+      } else {
+        setSearchError(`${file.name} : ${t(`fiscal_docs_error_${data.code}`, { defaultValue: t('fiscal_docs_error_generic') })}`);
+      }
+    } catch {
+      setSearchError(t('fiscal_docs_error_network'));
+    } finally {
+      setImportingId(null);
+    }
+  };
+
+  const resetSearch = () => { searchSeq.current++; setFound(null); setSearching(false); setSearchError(''); setShowAll(false); };
+  const closeLink = () => { setLinkOpen(false); resetSearch(); };
+  // Results belong to one company: forget them when the company changes
+  useEffect(() => { resetSearch(); }, [companyId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirmDelete = async () => {
     const id = toDelete;
@@ -225,15 +280,15 @@ export default function CompanyFiscal() {
 
       {linkOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setLinkOpen(false)} />
-          <form onSubmit={handleLink} className="relative bg-surface border border-border rounded-xl shadow-2xl max-w-lg w-full">
+          <div className="absolute inset-0 bg-black/50" onClick={closeLink} />
+          <form onSubmit={handleLink} className="relative bg-surface border border-border rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between p-4 border-b border-border">
               <h2 className="text-lg font-bold">{t('fiscal_docs_drive_link')}</h2>
-              <button type="button" onClick={() => setLinkOpen(false)} aria-label={t('cancel')} className="p-1 hover:bg-surface-hover rounded">
+              <button type="button" onClick={closeLink} aria-label={t('cancel')} className="p-1 hover:bg-surface-hover rounded">
                 <X size={20} />
               </button>
             </div>
-            <div className="p-4 space-y-4">
+            <div className="p-4 space-y-4 overflow-y-auto">
               <input
                 autoFocus
                 required
@@ -245,12 +300,67 @@ export default function CompanyFiscal() {
               />
               <p className="text-sm text-muted">{t('fiscal_docs_drive_hint')}</p>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setLinkOpen(false)} className="px-4 py-2 border border-border hover:bg-surface-hover rounded-lg">
+                <button type="button" onClick={closeLink} className="px-4 py-2 border border-border hover:bg-surface-hover rounded-lg">
                   {t('cancel')}
                 </button>
                 <button type="submit" disabled={busy} className="px-4 py-2 bg-accent-500 hover:bg-accent-600 text-black font-medium rounded-lg disabled:opacity-50">
                   {busy ? t('fiscal_docs_reading') : t('fiscal_docs_read')}
                 </button>
+              </div>
+              <div className="border-t border-border pt-4 space-y-3">
+                <button
+                  type="button"
+                  onClick={searchDrive}
+                  disabled={searching || companyId === null}
+                  title={companyId === null ? t('fiscal_docs_drive_search_pick') : undefined}
+                  className="flex items-center gap-2 px-4 py-2 border border-border hover:bg-surface-hover rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <FolderSearch size={18} />
+                  {searching ? t('fiscal_docs_drive_searching') : t('fiscal_docs_drive_search')}
+                </button>
+                {companyId === null && <p className="text-sm text-muted">{t('fiscal_docs_drive_search_pick')}</p>}
+                {searchError && <p className="text-sm text-red-400" role="alert">{searchError}</p>}
+                {found && (() => {
+                  const likely = found.files.filter(f => f.likely);
+                  const list = showAll ? found.files : likely;
+                  return (
+                    <div className="space-y-2">
+                      <p className="text-sm text-muted">
+                        {t('fiscal_docs_drive_found', { count: likely.length, folder: found.folder })}
+                        {found.partial && ` ${t('fiscal_docs_drive_partial')}`}
+                      </p>
+                      <ul className="divide-y divide-border border border-border rounded-lg">
+                        {list.map(f => (
+                          <li key={f.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+                            <FileText size={16} className="text-muted shrink-0" />
+                            <span className="truncate" title={`${f.folder} / ${f.name}`}>{f.name}</span>
+                            {f.same_name && !f.imported && <span className="text-muted whitespace-nowrap">{t('fiscal_docs_drive_same_name')}</span>}
+                            {f.imported ? (
+                              <span className="ml-auto flex items-center gap-1 text-muted whitespace-nowrap">
+                                <CheckCircle size={14} /> {t('fiscal_docs_present')}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => importFound(f)}
+                                disabled={importingId !== null}
+                                className="ml-auto px-3 py-1 border border-border hover:bg-surface-hover rounded-lg whitespace-nowrap disabled:opacity-50"
+                              >
+                                {importingId === f.id ? t('fiscal_docs_reading') : t('fiscal_docs_read')}
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                        {list.length === 0 && <li className="px-3 py-2 text-sm text-muted">{t('fiscal_docs_drive_none')}</li>}
+                      </ul>
+                      {found.files.length > likely.length && (
+                        <button type="button" onClick={() => setShowAll(v => !v)} className="text-sm text-accent-500 hover:underline">
+                          {showAll ? t('fiscal_docs_drive_likely_only') : t('fiscal_docs_drive_show_all', { count: found.files.length })}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </form>
