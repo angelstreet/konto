@@ -76,7 +76,11 @@ export default function Dashboard() {
   const authFetch = useAuthFetch();
   const { data, loading } = useApi<DashboardData>(appendScope(`${API}/dashboard`));
   const { hideAmounts, toggleHideAmounts } = useAmountVisibility();
-  const [showNet, setShowNet] = useState(() => localStorage.getItem('konto_show_net') !== 'false');
+  const [showNet, setShowNetState] = useState(() => localStorage.getItem('konto_show_net') !== 'false');
+  const setShowNet = (net: boolean) => {
+    localStorage.setItem('konto_show_net', String(net));
+    setShowNetState(net);
+  };
   const [range, setRange] = useState<ChartRange>('6m');
   const [speaking, setSpeaking] = useState(false);
   const fc = (n: number) => hideAmounts ? <span className="amount-masked">{formatCurrencyRounded(n)}</span> : formatCurrencyRounded(n);
@@ -208,7 +212,7 @@ export default function Dashboard() {
           <h1 className="num text-xl sm:text-2xl font-medium">{t('nav_dashboard')}</h1>
           <EyeToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
           <button
-            onClick={() => setShowNet(v => { const n = !v; localStorage.setItem('konto_show_net', String(n)); return n; })}
+            onClick={() => setShowNet(!showNet)}
             className="h-9 px-2 sm:px-3 rounded-full text-sm font-medium text-muted transition-colors hover:text-white hover:bg-white/5"
             title="Net / Brut"
           >
@@ -286,6 +290,7 @@ export default function Dashboard() {
             hideCrypto={hideCrypto}
             formatCurrency={formatCurrencyRounded}
             hideAmounts={hideAmounts}
+            onShowGross={() => setShowNet(false)}
           />
         </>
       ) : null}

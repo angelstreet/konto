@@ -18,11 +18,13 @@ const NATIVE_FORMAT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 4 
 interface Props extends BuildOptions {
   formatCurrency: (n: number, from?: string) => string;
   hideAmounts: boolean;
+  /** Leave net mode: loans are only listed on their own in gross mode. */
+  onShowGross: () => void;
 }
 
 /** Every holding on one line, assets and accounts in separate sections, with Actifs / Passifs tabs. */
 export default function PatrimoineCard({
-  accountsByType, assets, showNet, hideCrypto, formatCurrency, hideAmounts,
+  accountsByType, assets, showNet, hideCrypto, formatCurrency, hideAmounts, onShowGross,
 }: Props) {
   const { t } = useTranslation();
   const [selectedSide, setSelectedSide] = useState<Side>('actif');
@@ -30,22 +32,26 @@ export default function PatrimoineCard({
   const [search, setSearch] = useState('');
   const searchButton = useRef<HTMLButtonElement>(null);
 
-  const allRows = useMemo(
-    () => buildPatrimoineRows({ accountsByType, assets, showNet, hideCrypto }).filter(r => r.value > 0),
-    [accountsByType, assets, showNet, hideCrypto],
-  );
-  const hasPassif = allRows.some(r => r.side === 'passif');
-  // Switching to net can empty the passif tab while it is selected.
-  const side: Side = hasPassif ? selectedSide : 'actif';
-
-  const rows = useMemo(() => allRows.filter(r => r.side === side), [allRows, side]);
-  const total = rows.reduce((s, r) => s + r.value, 0);
-  const sections = useMemo(() => sectionRows(rows, search), [rows, search]);
+  // Passifs are always gross, so the tab shows the same amount before and after the click.
+  const rowsBySide = useMemo(() => {
+    const build = (side: Side, net: boolean) =>
+      buildPatrimoineRows({ accountsByType, assets, showNet: net, hideCrypto }).filter(r => r.side === side && r.value > 0);
+    return { actif: build('actif', showNet), passif: build('passif', false) };
+  }, [accountsByType, assets, showNet, hideCrypto]);
+  const hasPassif = rowsBySide.passif.length > 0;
+  const side: Side = hasPassif && !showNet ? selectedSide : 'actif';
+  const sections = useMemo(() => sectionRows(rowsBySide[side], search), [rowsBySide, side, search]);
 
   const fc = (n: number) =>
     hideAmounts ? <span className="amount-masked">{formatCurrency(n)}</span> : formatCurrency(n);
 
   const closeSearch = () => { setSearchOpen(false); setSearch(''); };
+
+  const selectSide = (s: Side) => {
+    setSelectedSide(s);
+    closeSearch();
+    if (s === 'passif' && showNet) onShowGross();
+  };
 
   return (
     <div className="card px-4 pb-1.5 sm:px-7">
@@ -56,15 +62,15 @@ export default function PatrimoineCard({
           return (
             <button
               key={s}
-              onClick={() => { setSelectedSide(s); closeSearch(); }}
+              onClick={() => selectSide(s)}
               disabled={disabled}
               aria-pressed={active}
-              className={`${searchOpen && !active ? 'max-sm:hidden' : ''} relative h-11 flex items-center gap-2 text-sm sm:text-base font-medium whitespace-nowrap transition-colors ${
+              className={`${searchOpen && !active ? 'max-sm:hidden' : ''} relative h-11 w-[104px] sm:w-52 flex-shrink-0 flex max-sm:flex-col max-sm:justify-center sm:items-center sm:gap-2 text-left text-xs sm:text-base max-sm:leading-tight font-medium whitespace-nowrap transition-colors ${
                 active ? 'text-accent-400' : disabled ? 'text-muted/40 cursor-not-allowed' : 'text-muted hover:text-white'
               }`}
             >
               {t(s === 'actif' ? 'patrimoine_assets' : 'patrimoine_liabilities')}
-              {active && <span className={`num text-white ${searchOpen ? 'max-sm:hidden' : ''}`}>{fc(total)}</span>}
+              <span className={`num max-sm:text-[13px] ${active ? 'text-white' : ''}`}>{fc(rowsBySide[s].reduce((sum, r) => sum + r.value, 0))}</span>
               {active && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-accent-400 rounded-full" />}
             </button>
           );
