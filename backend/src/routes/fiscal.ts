@@ -320,7 +320,7 @@ router.post('/api/fiscal/documents/upload', async (c) => {
   const form = await c.req.formData();
   const file = form.get('file');
   if (!(file instanceof File)) return c.json({ error: 'file is required' }, 400);
-  if (file.size > MAX_PDF_BYTES) return c.json({ error: 'This file is too large (15 MB at most).' }, 413);
+  if (file.size > MAX_PDF_BYTES) return c.json({ error: 'This file is too large (15 MB at most).', code: 'too_large' }, 413);
   const requested = Number(form.get('company_id')) || null;
 
   const result = await storeDocument(userId, requested, file.name, 'upload', null, new Uint8Array(await file.arrayBuffer()));
@@ -332,7 +332,7 @@ router.post('/api/fiscal/documents/link', async (c) => {
   const userId = await getUserId(c);
   const body = await c.req.json().catch(() => ({}));
   const fileId = driveFileIdFromLink(String(body.url ?? ''));
-  if (!fileId) return c.json({ error: 'This is not a Google Drive file link.' }, 400);
+  if (!fileId) return c.json({ error: 'This is not a Google Drive file link.', code: 'invalid_link' }, 400);
   const requested = Number(body.company_id) || null;
 
   // The company's own Drive connection first, then the user's general one.
@@ -357,8 +357,8 @@ router.post('/api/fiscal/documents/link', async (c) => {
     const meta = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=name,mimeType,size&supportsAllDrives=true`, { headers });
     if (!meta.ok) { lastStatus = meta.status; continue; }
     const info: any = await meta.json();
-    if (info.mimeType !== 'application/pdf') return c.json({ error: 'This Drive file is not a PDF.' }, 400);
-    if (Number(info.size) > MAX_PDF_BYTES) return c.json({ error: 'This file is too large (15 MB at most).' }, 413);
+    if (info.mimeType !== 'application/pdf') return c.json({ error: 'This Drive file is not a PDF.', code: 'not_pdf' }, 400);
+    if (Number(info.size) > MAX_PDF_BYTES) return c.json({ error: 'This file is too large (15 MB at most).', code: 'too_large' }, 413);
     const dl = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, { headers });
     if (!dl.ok) { lastStatus = dl.status; continue; }
 
