@@ -20,6 +20,8 @@ export interface PersonalTaxResult {
   deductions: number | null;
   cantonalTax: number | null;
   federalTax: number | null;
+  /** A stand-alone provisional statement: an estimate, weaker than a return or a notice of the same year. */
+  provisional: boolean;
 }
 
 async function loadPdfjs() {
@@ -69,6 +71,17 @@ function findLabelRow(items, needle) {
 // Get all text on a page concatenated
 function pageText(items) {
   return items.map(i => i.str).join(' ');
+}
+
+/**
+ * How a figure of a second document for the same year meets the one already
+ * stored. A document never blanks a figure. A provisional statement only fills
+ * what is missing: it must not replace the exact figure of a return or notice.
+ * The table does not record where a figure came from, so a second provisional
+ * statement does not replace the first either.
+ */
+export function mergeColumn(column: string, provisional: boolean, incoming = `excluded.${column}`): string {
+  return provisional ? `COALESCE(${column}, ${incoming})` : `COALESCE(${incoming}, ${column})`;
 }
 
 /** True when the document gave nothing usable: saving it would only blank a year. */
@@ -145,6 +158,7 @@ export function parsePersonalTaxItems(allPageItems: { page: number; items: { x: 
   let deductions = null;
   let cantonalTax = null;
   let federalTax = null;
+  let provisional = false;
 
   if (pays === 'CH') {
     // ── Swiss / German extraction ──────────────────────────────────────────
@@ -169,6 +183,7 @@ export function parsePersonalTaxItems(allPageItems: { page: number; items: { x: 
     // The stand-alone provisional statement. The tax return also prints a
     // "Provisorische Steuerberechnung" block, but is read by the rules further down.
     const isProvisorische = fullText.includes('Provisorische') && !/Steuererkl[äa]rung/i.test(fullText);
+    provisional = isProvisorische;
     
     // Year: prefer specific context patterns over max year
     const yrK = fullText.match(/Kanton\s+Z[üu]rich\s+(202[0-9])/i);
@@ -289,6 +304,6 @@ export function parsePersonalTaxItems(allPageItems: { page: number; items: { x: 
 
   return {
     recognised, year, pays, revenuBrutGlobal, revenuImposable, partsFiscales, tauxMoyen, tauxMarginal,
-    salaries, lmnp, revenusFonciers, totalImposition, deductions, cantonalTax, federalTax,
+    salaries, lmnp, revenusFonciers, totalImposition, deductions, cantonalTax, federalTax, provisional,
   };
 }

@@ -4,7 +4,7 @@ import { getUserId, decryptDriveConn, getDriveAccessToken } from '../shared.js';
 import { parseFiscalDocument, extractPdfText, driveFileIdFromLink, type ParsedFiscalDocument } from '../services/annualAccounts.js';
 import { applyLayout, extractPdfLayout } from '../services/accountsLayout.js';
 import { findCompanyFolder, listPdfsUnder, normaliseName } from '../services/driveSearch.js';
-import { parsePersonalTaxPdf, isEmptyTaxResult } from '../services/personalTax.js';
+import { parsePersonalTaxPdf, isEmptyTaxResult, mergeColumn } from '../services/personalTax.js';
 
 const router = new Hono();
 
@@ -88,25 +88,27 @@ router.post('/api/fiscal/upload', async (c) => {
   const breakdownDividendes = breakdown?.dividendes ?? null;
   const breakdownRevenusFonciers = breakdown?.revenusFonciers ?? null;
 
+  // A second document for the same year fills gaps and never blanks a figure;
+  // a provisional statement does not replace a figure already read.
+  const merge = (column: string, incoming?: string) => mergeColumn(column, extracted.provisional, incoming);
   await db.execute({
     sql: `INSERT INTO fiscal_data
             (user_id, year, fiscal_residency, revenu_brut_global, revenu_imposable, parts_fiscales, taux_marginal, taux_moyen, breakdown_salaries, breakdown_lmnp, breakdown_dividendes, breakdown_revenus_fonciers, deductions, cantonal_tax, federal_tax, total_imposition, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-          -- A second document for the same year fills gaps; it never blanks a figure already read.
           ON CONFLICT(user_id, year, fiscal_residency) DO UPDATE SET
-            revenu_brut_global = COALESCE(excluded.revenu_brut_global, revenu_brut_global),
-            revenu_imposable = COALESCE(excluded.revenu_imposable, revenu_imposable),
-            parts_fiscales = COALESCE(?, parts_fiscales),
-            taux_marginal = COALESCE(excluded.taux_marginal, taux_marginal),
-            taux_moyen = COALESCE(excluded.taux_moyen, taux_moyen),
-            breakdown_salaries = COALESCE(excluded.breakdown_salaries, breakdown_salaries),
-            breakdown_lmnp = COALESCE(excluded.breakdown_lmnp, breakdown_lmnp),
-            breakdown_dividendes = COALESCE(excluded.breakdown_dividendes, breakdown_dividendes),
-            breakdown_revenus_fonciers = COALESCE(excluded.breakdown_revenus_fonciers, breakdown_revenus_fonciers),
-            deductions = COALESCE(excluded.deductions, deductions),
-            cantonal_tax = COALESCE(excluded.cantonal_tax, cantonal_tax),
-            federal_tax = COALESCE(excluded.federal_tax, federal_tax),
-            total_imposition = COALESCE(excluded.total_imposition, total_imposition),
+            revenu_brut_global = ${merge('revenu_brut_global')},
+            revenu_imposable = ${merge('revenu_imposable')},
+            parts_fiscales = ${merge('parts_fiscales', '?')},
+            taux_marginal = ${merge('taux_marginal')},
+            taux_moyen = ${merge('taux_moyen')},
+            breakdown_salaries = ${merge('breakdown_salaries')},
+            breakdown_lmnp = ${merge('breakdown_lmnp')},
+            breakdown_dividendes = ${merge('breakdown_dividendes')},
+            breakdown_revenus_fonciers = ${merge('breakdown_revenus_fonciers')},
+            deductions = ${merge('deductions')},
+            cantonal_tax = ${merge('cantonal_tax')},
+            federal_tax = ${merge('federal_tax')},
+            total_imposition = ${merge('total_imposition')},
             updated_at = datetime('now')`,
     args: [userId, year, country, revenuBrutGlobal ?? null, revenuImposable ?? null, partsFiscales ?? 1, tauxMarginal ?? null, tauxMoyen ?? null, breakdownSalaries, breakdownLmnp, breakdownDividendes, breakdownRevenusFonciers, deductions ?? null, cantonalTax ?? null, federalTax ?? null, totalImposition ?? null, partsFiscales ?? null],
   });
@@ -508,8 +510,9 @@ async function extractFiscalFromPDF(file: File): Promise<{
   cantonalTax: number | null;
   federalTax: number | null;
   totalImposition: number | null;
+  provisional: boolean;
 }> {
-  const nullResult = { readable: false, year: null, country: null, revenuBrutGlobal: null, revenuImposable: null, partsFiscales: null, tauxMarginal: null, tauxMoyen: null, breakdown: null, deductions: null, cantonalTax: null, federalTax: null, totalImposition: null };
+  const nullResult = { readable: false, year: null, country: null, revenuBrutGlobal: null, revenuImposable: null, partsFiscales: null, tauxMarginal: null, tauxMoyen: null, breakdown: null, deductions: null, cantonalTax: null, federalTax: null, totalImposition: null, provisional: false };
   try {
     const parsed = await parsePersonalTaxPdf(new Uint8Array(await file.arrayBuffer()));
     if (isEmptyTaxResult(parsed)) return nullResult;
@@ -531,6 +534,7 @@ async function extractFiscalFromPDF(file: File): Promise<{
       deductions: parsed.deductions ?? null,
       cantonalTax: parsed.cantonalTax ?? null,
       federalTax: parsed.federalTax ?? null,
+      provisional: parsed.provisional,
       totalImposition: parsed.totalImposition ?? null,
     };
   } catch (e: any) {
