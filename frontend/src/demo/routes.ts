@@ -14,6 +14,7 @@ const TRANSFERS = new Set(['virement', 'retrait']);
 const isCashAccount = (a: any) => a.type === 'checking';
 
 const sum = <T,>(rows: T[], f: (row: T) => number) => round2(rows.reduce((s, r) => s + f(r), 0));
+const round4 = (n: number) => Math.round(n * 10000) / 10000;
 const income = (rows: any[]) => sum(rows, t => Math.max(0, t.amount));
 const expense = (rows: any[]) => sum(rows, t => Math.max(0, -t.amount));
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
@@ -327,131 +328,401 @@ function recurring(data: any, params: URLSearchParams) {
 
 // ---------- Property ----------
 
-function periodStart(period: string | null, now: Date): { from: string; months: number } {
-  if (period === 'ytd') return { from: `${now.getFullYear()}-01-01`, months: now.getMonth() + 1 };
-  if (period === 'all') return { from: `${now.getFullYear() - 1}-01-01`, months: 13 + now.getMonth() };
-  const months = parseInt(period || '12', 10) || 12;
-  return { from: `${monthsBack(now, months)[0]}-01`, months };
+interface CashflowPeriod {
+  key: string;
+  from: string | null;
+  to: string | null;
+  months: number | null;
 }
+
+function resolveCashflowPeriod(period: string | null, now: Date, allowMonth: boolean): CashflowPeriod | null {
+  const raw = String(period || '12m').trim();
+  if (raw === '12m') return { key: '12m', from: `${monthsBack(now, 12)[0]}-01`, to: isoDate(now), months: 12 };
+  if (raw === 'ytd') return { key: 'ytd', from: `${now.getFullYear()}-01-01`, to: isoDate(now), months: now.getMonth() + 1 };
+  if (raw === 'all') return { key: 'all', from: null, to: null, months: 13 + now.getMonth() };
+  if (!allowMonth) return null;
+  const ym = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(raw);
+  if (!ym) return null;
+  const y = Number(ym[1]);
+  const m = Number(ym[2]);
+  const lastDay = new Date(y, m, 0).getDate();
+  return {
+    key: `${ym[1]}-${ym[2]}`,
+    from: `${ym[1]}-${ym[2]}-01`,
+    to: `${ym[1]}-${ym[2]}-${String(lastDay).padStart(2, '0')}`,
+    months: 1,
+  };
+}
+
+function monthsForAllPeriod(rows: DemoTx[], now: Date): number {
+  const dates = rows.map(t => String(t.date || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}/.test(d)).sort();
+  if (dates.length === 0) return 12;
+  const [y, m] = dates[0].slice(0, 7).split('-').map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return 12;
+  return Math.max(1, (now.getFullYear() - y) * 12 + (now.getMonth() + 1 - m) + 1);
+}
+
+const inCashflowPeriod = (t: DemoTx, period: CashflowPeriod) => {
+  const day = String(t.date || '').slice(0, 10);
+  if (period.from && day < period.from) return false;
+  if (period.to && day > period.to) return false;
+  return true;
+};
 
 const linkedLoan = (data: any, asset: any) =>
   (data.loan_details || []).find((d: any) => d.bank_account_id === asset.linked_loan_account_id) ?? null;
-const assetTransactions = (data: any, asset: any, from: string): DemoTx[] =>
-  data.transactions.filter((t: DemoTx) => t.asset_id === asset.id && t.date >= from);
+const assetTransactions = (data: any, asset: any, period: CashflowPeriod): DemoTx[] =>
+  data.transactions.filter((t: DemoTx) => t.asset_id === asset.id && inCashflowPeriod(t, period));
+
+const LOAN_REPAYMENT_RE = /(?<![a-z0-9])(?:(?:[ée]ch[ée]ance|ech\.?)\s*(?:de\s*)?pr[eê]t|remboursement\s*(?:de\s*)?pr[eê]t|[ée]ch[ée]ance\s+cr[ée]dit)\b/i;
+const isMortgageTransaction = (t: { bank_account_id?: number | string | null; category?: string | null; label?: string | null }, asset: any) =>
+  (asset.linked_loan_account_id != null && Number(t.bank_account_id) === Number(asset.linked_loan_account_id))
+  || t.category === 'prêt' || t.category === 'assurance emprunteur'
+  || LOAN_REPAYMENT_RE.test(String(t.label || ''));
+
+const manualMonthlyAmount = (amount: any, frequency: string) => {
+  const value = Number(amount) || 0;
+  if (frequency === 'yearly') return value / 12;
+  if (frequency === 'one_time') return 0;
+  return value;
+};
 
 function cashflowSummary(data: any, params: URLSearchParams, now: Date) {
-  const { from, months } = periodStart(params.get('period'), now);
+  const period = resolveCashflowPeriod(params.get('period'), now, false);
+  if (!period) return failure(400, 'invalid period');
+  const rawType = params.get('asset_type') || 'real_estate';
+  if (rawType !== 'real_estate' && rawType !== 'all') return failure(400, 'invalid asset_type');
+  const type = rawType;
   const companyId = params.get('company_id');
-  const type = params.get('asset_type') || 'real_estate';
-  const summary = (keep: (a: any) => boolean) => {
+  const loanAccountIds = new Set<number>((data.accounts || [])
+    .filter((a: any) => a.type === 'loan')
+    .map((a: any) => Number(a.id)));
+  const loansByAccount = new Map<number, number>((data.loan_details || [])
+    .filter((d: any) => loanAccountIds.has(Number(d.bank_account_id)))
+    .map((d: any) => [Number(d.bank_account_id), Number(d.monthly_payment) || 0]));
+  const build = (keep: (a: any) => boolean) => {
     const assets = (data.assets || []).filter((a: any) => keep(a) && (type === 'all' || a.type === type)
       && (!companyId || String(a.company_id ?? '') === companyId));
-    const rows = assets.flatMap((a: any) => assetTransactions(data, a, from));
-    const loans = expense(rows.filter((t: DemoTx) => t.category === 'prêt'));
+    const assetIds = new Set<number>(assets.map((a: any) => a.id));
+    const rows = (data.transactions || []).filter((t: DemoTx) =>
+      t.asset_id != null && assetIds.has(t.asset_id) && inCashflowPeriod(t, period));
+    const months = period.months ?? monthsForAllPeriod(rows, now);
+    const loans = expense(rows.filter((t: DemoTx) => assets.some((a: any) => a.id === t.asset_id && isMortgageTransaction(t, a))));
     const outflows = expense(rows);
     const net = sum(rows, (t: any) => t.amount);
-    const value = sum(assets, (a: any) => a.current_value || 0);
+    const value = sum(assets, (a: any) => Number(a.current_value) || Number(a.purchase_price) || 0);
     const annual = round2((net / months) * 12);
-    const mortgages = assets.map((a: any) => linkedLoan(data, a)).filter(Boolean);
-    const monthly = sum(mortgages, (l: any) => l.monthly_payment || 0);
+    const linkedLoanIds = new Set<number>();
+    let annualizedNetSum = 0;
+    let roiBasisSum = 0;
+    const lines = assets.map((a: any) => {
+      const assetRows = rows.filter((t: DemoTx) => t.asset_id === a.id);
+      const inflow = income(assetRows);
+      const loanOut = expense(assetRows.filter((t: DemoTx) => isMortgageTransaction(t, a)));
+      const otherOut = round2(expense(assetRows) - loanOut);
+      const assetNet = round2(inflow - loanOut - otherOut);
+      if (a.type === 'real_estate') {
+        const assetAnnual = round2((assetNet / months) * 12);
+        annualizedNetSum += assetAnnual;
+        const basis = Number(a.current_value) > 0
+          ? Number(a.current_value)
+          : Number(a.purchase_price) > 0
+            ? Number(a.purchase_price) + Number(a.notary_fees || 0) + Number(a.travaux || 0)
+            : 0;
+        if (basis > 0) roiBasisSum += basis;
+      }
+      if (a.linked_loan_account_id != null && loansByAccount.has(Number(a.linked_loan_account_id))) {
+        linkedLoanIds.add(Number(a.linked_loan_account_id));
+      }
+      return {
+        id: a.id,
+        name: a.name,
+        usage_scope: (a.usage === 'professional' || a.company_id != null) ? 'professional' : 'personal',
+        actual_inflows: inflow,
+        loan_outflows: loanOut,
+        other_outflows: otherOut,
+        net_cashflow: assetNet,
+      };
+    });
+    let monthlyMortgage = 0;
+    for (const id of linkedLoanIds) monthlyMortgage += loansByAccount.get(id) || 0;
+    const roiRatio = roiBasisSum > 0 ? annualizedNetSum / roiBasisSum : null;
     return {
-      asset_count: assets.length, total_valuation: value, actual_inflows: income(rows), loan_outflows: loans,
-      other_outflows: round2(outflows - loans), total_outflows: outflows, net_cashflow: net, annualized_net_cashflow: annual,
-      actual_roi: value ? annual / value : null, actual_roi_pct: value ? round2((annual / value) * 100) : null,
-      linked_mortgage_payments: {
-        monthly_total: monthly, period_estimate: round2(monthly * months), annualized_total: round2(monthly * 12), loan_count: mortgages.length,
+      months,
+      bucket: {
+        asset_count: assets.length, total_valuation: value, actual_inflows: income(rows), loan_outflows: loans,
+        other_outflows: round2(outflows - loans), total_outflows: outflows, net_cashflow: net,
+        annualized_net_cashflow: annual,
+        actual_roi: roiRatio != null ? round4(roiRatio) : null,
+        actual_roi_pct: roiRatio != null ? round2(roiRatio * 100) : null,
+        linked_mortgage_payments: {
+          monthly_total: round2(monthlyMortgage), period_estimate: round2(monthlyMortgage * months),
+          annualized_total: round2(monthlyMortgage * 12), loan_count: linkedLoanIds.size,
+        },
+        assets: lines,
       },
-      assets: assets.map((a: any) => ({ id: a.id, name: a.name, net_cashflow: sum(assetTransactions(data, a, from), t => t.amount) })),
     };
   };
+  const personal = build(a => a.usage !== 'professional' && a.company_id == null);
+  const professional = build(a => a.usage === 'professional' || a.company_id != null);
+  const all = build(() => true);
   return {
-    personal: summary(a => a.usage !== 'professional'), professional: summary(a => a.usage === 'professional'), all: summary(() => true), months,
+    period: { key: period.key, from: period.from, to: period.to, months: all.months },
+    asset_type: type,
+    personal: personal.bucket,
+    professional: professional.bucket,
+    all: all.bucket,
+    months: all.months,
   };
 }
 
 function assetCashflow(data: any, asset: any, params: URLSearchParams, now: Date) {
-  const period = params.get('period') || '12m';
-  const { from, months } = periodStart(period, now);
-  const rows = assetTransactions(data, asset, from);
+  const period = resolveCashflowPeriod(params.get('period'), now, true);
+  if (!period) return failure(400, 'invalid period');
+  const rows = assetTransactions(data, asset, period);
+  const months = period.months ?? monthsForAllPeriod(rows, now);
   const inflow = income(rows);
   const outflow = expense(rows);
   const net = round2(inflow - outflow);
   const scale = (n: number, by: number) => round2((n / months) * by);
-  const basis = asset.current_value || asset.purchase_price || 0;
-  const earns = inflow > 0 || !!asset.monthly_rent;
-  const loan = linkedLoan(data, asset);
-  const mortgage = rows.filter(t => t.category === 'prêt');
+  const monthlyIncome = scale(inflow, 1);
+  const monthlyOutcome = scale(outflow, 1);
+  const monthlyNet = round2(monthlyIncome - monthlyOutcome);
+  const annualizedIncome = scale(inflow, 12);
+  const annualizedOutcome = scale(outflow, 12);
+  const annualizedNet = scale(net, 12);
+  const acquisitionCost = Number(asset.purchase_price) > 0
+    ? Number(asset.purchase_price) + Number(asset.notary_fees || 0) + Number(asset.travaux || 0)
+    : 0;
+  let basis: number | null = null;
+  let basisSource: 'current_value' | 'acquisition_cost' | null = null;
+  if (Number(asset.current_value) > 0) {
+    basis = Number(asset.current_value);
+    basisSource = 'current_value';
+  } else if (acquisitionCost > 0) {
+    basis = acquisitionCost;
+    basisSource = 'acquisition_cost';
+  }
+  const roiApplicable = asset.type === 'real_estate' && basis != null && basis > 0;
+  const roiRatio = roiApplicable && basis ? round4(annualizedNet / basis) : null;
+  const roiPercent = roiRatio != null ? round2(roiRatio * 100) : null;
+  const loanDetails = linkedLoan(data, asset);
+  const loanAccount = asset.linked_loan_account_id != null
+    ? (data.accounts || []).find((a: any) => a.id === asset.linked_loan_account_id && a.type === 'loan')
+    : null;
+  const mortgage = rows.filter(t => isMortgageTransaction(t, asset));
   const payouts = rows.filter(t => t.amount > 0);
   const rented = asset.property_usage === 'rented_short';
-  const series = data.recurring.filter((r: any) => r.asset_id === asset.id).map((r: any) => {
-    const seen = rows.filter(t => t.recurring_id === r.id);
-    return { id: r.id, display_name: r.display_name, icon: null, cadence: r.cadence, period_net: sum(seen, t => t.amount), period_count: seen.length };
-  }).filter((r: any) => r.period_count > 0);
+  const byCategory = groupByCategory(rows)
+    .map(({ list: _list, ...g }) => g)
+    .sort((a, b) => (b.income + b.outcome) - (a.income + a.outcome));
+  const recById = new Map<number, any>((data.recurring || []).map((r: any) => [Number(r.id), r]));
+  const accountsById = new Map<number, any>((data.accounts || []).map((a: any) => [Number(a.id), a]));
+  const seriesBuckets = new Map<number, any>();
+  for (const t of rows) {
+    if (t.recurring_id == null) continue;
+    const id = Number(t.recurring_id);
+    if (!seriesBuckets.has(id)) {
+      const r = recById.get(id);
+      seriesBuckets.set(id, {
+        recurring_id: id, display_name: r?.display_name || '—', cadence: r?.cadence || 'monthly',
+        income: 0, outcome: 0, count: 0,
+      });
+    }
+    const bucket = seriesBuckets.get(id);
+    const amount = Number(t.amount) || 0;
+    if (amount >= 0) bucket.income += amount;
+    else bucket.outcome += Math.abs(amount);
+    bucket.count += 1;
+  }
+  const byRecurring = [...seriesBuckets.values()]
+    .map(b => ({ ...b, income: round2(b.income), outcome: round2(b.outcome), net: round2(b.income - b.outcome) }))
+    .sort((a, b) => (b.income + b.outcome) - (a.income + a.outcome));
+  const linkedRecurring = (data.recurring || [])
+    .filter((r: any) => r.asset_id != null && Number(r.asset_id) === asset.id)
+    .map((r: any) => {
+      const bucket = seriesBuckets.get(Number(r.id));
+      const account = accountsById.get(Number(r.bank_account_id));
+      const monthlyAmount = round2(perMonth(Number(r.expected_amount) || 0, r.cadence as Cadence));
+      return {
+        id: r.id, display_name: r.display_name, counterparty_key: r.counterparty_key,
+        account_name: account ? (account.custom_name || account.name) : null,
+        cadence: r.cadence, expected_amount: r.expected_amount, amount_varies: r.amount_varies,
+        monthly_amount: monthlyAmount, yearly_amount: round2(monthlyAmount * 12),
+        status: r.status, user_confirmed: r.user_confirmed, usage: account?.usage ?? r.usage ?? 'personal',
+        category: r.category, icon: null, color: CATEGORY.get(r.category)?.color ?? r.color ?? null,
+        asset_id: r.asset_id, asset_name: asset.name,
+        period_income: bucket ? round2(bucket.income) : 0,
+        period_outcome: bucket ? round2(bucket.outcome) : 0,
+        period_net: bucket ? round2(bucket.income - bucket.outcome) : 0,
+        period_count: bucket ? bucket.count : 0,
+      };
+    });
+  const assetCosts = asset.costs || [];
+  const assetRevenues = asset.revenues || [];
+  const monthlyCosts = round2(assetCosts.reduce((s: number, c: any) => s + manualMonthlyAmount(c.amount, c.frequency), 0));
+  const monthlyRent = asset.property_usage === 'rented_long' && asset.monthly_rent ? Number(asset.monthly_rent) : 0;
+  const monthlyRevenues = round2(monthlyRent + assetRevenues.reduce((s: number, r: any) => s + manualMonthlyAmount(r.amount, r.frequency), 0));
+  let loan: any = {
+    linked: false,
+    included_in_actual_totals: false,
+    mortgage_transaction_count: mortgage.length,
+    mortgage_transactions_total: expense(mortgage),
+    overlaps_linked_mortgage_transactions: mortgage.length > 0,
+  };
+  if (loanAccount) {
+    const monthlyPayment = Number(loanDetails?.monthly_payment) || 0;
+    const insurance = Number(loanDetails?.insurance_monthly) || 0;
+    loan = {
+      ...loan,
+      linked: true,
+      account_id: Number(loanAccount.id),
+      name: loanAccount.name,
+      balance: Math.abs(Math.min(Number(loanAccount.balance) || 0, 0)),
+      interest_rate: loanDetails?.interest_rate != null ? Number(loanDetails.interest_rate) : null,
+      monthly_payment: round2(monthlyPayment),
+      insurance_monthly: round2(insurance),
+      // Demo loan payments are already built with insurance included.
+      monthly_total: round2(monthlyPayment),
+      annualized_total: round2(monthlyPayment * 12),
+    };
+  } else if (asset.linked_loan_account_id != null) {
+    loan = { ...loan, linked: true, unavailable: true, account_id: Number(asset.linked_loan_account_id), name: null };
+  }
   return {
-    asset: { id: asset.id, name: asset.name, type: asset.type, usage: asset.usage, current_value: asset.current_value, purchase_price: asset.purchase_price },
-    period: { key: period, from, to: isoDate(now), months },
-    actual: { income: inflow, outcome: outflow, net_cashflow: net, count: rows.length },
-    monthly: { income: scale(inflow, 1), outcome: scale(outflow, 1), net_cashflow: scale(net, 1) },
-    annualized: { income: scale(inflow, 12), outcome: scale(outflow, 12), net_cashflow: scale(net, 12) },
+    asset: {
+      id: asset.id, name: asset.name, type: asset.type,
+      current_value: asset.current_value != null ? Number(asset.current_value) : null,
+      purchase_price: asset.purchase_price != null ? Number(asset.purchase_price) : null,
+      notary_fees: asset.notary_fees != null ? Number(asset.notary_fees) : null,
+      travaux: asset.travaux != null ? Number(asset.travaux) : null,
+      acquisition_cost: acquisitionCost || null,
+    },
+    period: { key: period.key, from: period.from, to: period.to, months },
+    actual: {
+      income: inflow, outcome: outflow, net_cashflow: net,
+      monthly_income: monthlyIncome, monthly_outcome: monthlyOutcome, monthly_net_cashflow: monthlyNet,
+      annualized_income: annualizedIncome, annualized_outcome: annualizedOutcome, annualized_net_cashflow: annualizedNet,
+      transaction_count: rows.length, actual_roi: roiRatio, actual_roi_percent: roiPercent,
+      by_category: byCategory, by_recurring: byRecurring,
+    },
+    income: inflow, outcome: outflow, net_cashflow: net, actual_income: inflow, actual_outcome: outflow,
+    monthly: { income: monthlyIncome, outcome: monthlyOutcome, net_cashflow: monthlyNet },
+    annualized: { income: annualizedIncome, outcome: annualizedOutcome, net_cashflow: annualizedNet },
+    actual_roi: roiRatio, actual_roi_percent: roiPercent, actual_yield: roiRatio, actual_yield_percent: roiPercent,
     roi: {
-      applicable: earns, basis, basis_source: asset.current_value ? 'current_value' : 'acquisition_cost',
-      ratio: earns && basis ? scale(net, 12) / basis : null, percent: earns && basis ? round2((scale(net, 12) / basis) * 100) : null,
+      applicable: roiApplicable, basis, basis_source: basisSource,
+      ratio: roiRatio, percent: roiPercent,
     },
     cost_of_ownership: {
       total_outcome: outflow, total_income: inflow, net_cost_of_ownership: round2(outflow - inflow),
-      annualized_outcome: scale(outflow, 12), annualized_income: scale(inflow, 12), annualized_net_cost: scale(outflow - inflow, 12),
+      annualized_outcome: annualizedOutcome, annualized_income: annualizedIncome,
+      annualized_net_cost_of_ownership: round2(annualizedOutcome - annualizedIncome),
     },
+    net_cost_of_ownership: round2(outflow - inflow), total_outcome: outflow, total_income: inflow,
     booking_match: {
       matched_bookings: rented ? payouts.length : 0, total_bookings: rented ? payouts.length : 0,
       last_run_at: now.toISOString(), last_error: null, refreshing: false, stale: false,
     },
-    breakdown: { by_category: groupByCategory(rows).map(({ list: _list, ...g }) => g).sort((a, b) => a.net - b.net), by_recurring: series },
-    recurring: series,
-    transactions: decorate(data, rows).map(t => ({ ...t, is_mortgage: t.category === 'prêt' })),
+    breakdown: { by_category: byCategory, by_recurring: byRecurring },
+    recurring: linkedRecurring,
+    transactions: decorate(data, rows).map(t => {
+      const r = t.recurring_id != null ? recById.get(Number(t.recurring_id)) : null;
+      return {
+        ...t,
+        recurring_name: r?.display_name ?? null,
+        recurring_cadence: r?.cadence ?? null,
+        is_mortgage: isMortgageTransaction(t, asset),
+        is_booking_payout: false,
+        booking_match_count: 0,
+        booking_channels: [],
+      };
+    }),
     manual: {
-      included_in_actual_totals: false, costs: asset.costs || [], revenues: asset.revenues || [],
-      monthly_costs: asset.monthly_costs || 0, monthly_revenues: asset.monthly_revenues || 0,
-      monthly_net: round2((asset.monthly_revenues || 0) - (asset.monthly_costs || 0)),
+      included_in_actual_totals: false,
+      costs: assetCosts.map((r: any) => ({
+        id: r.id, label: r.label, amount: Number(r.amount), frequency: r.frequency, category: r.category ?? null,
+      })),
+      revenues: assetRevenues.map((r: any) => ({
+        id: r.id, label: r.label, amount: Number(r.amount), frequency: r.frequency,
+      })),
+      monthly_rent: round2(monthlyRent),
+      monthly_costs: monthlyCosts,
+      monthly_revenues: monthlyRevenues,
+      monthly_net: round2(monthlyRevenues - monthlyCosts),
+      annual_costs: round2(monthlyCosts * 12),
+      annual_revenues: round2(monthlyRevenues * 12),
+      annual_net: round2((monthlyRevenues - monthlyCosts) * 12),
     },
-    loan: {
-      linked: !!loan, unavailable: !!asset.linked_loan_account_id && !loan, name: asset.loan_name ?? null,
-      monthly_total: loan?.monthly_payment ?? 0, annualized_total: round2((loan?.monthly_payment ?? 0) * 12),
-      mortgage_transaction_count: mortgage.length, mortgage_transactions_total: expense(mortgage),
-    },
+    loan,
   };
 }
 
-const yearlyAmount = (row: any) =>
-  Number(row.amount || 0) * ({ monthly: 12, quarterly: 4, yearly: 1, annual: 1, one_time: 0 }[row.frequency as string] ?? 12);
+const yearlyAmount = (row: any) => {
+  const amount = Number(row.amount) || 0;
+  if (row.frequency === 'monthly') return amount * 12;
+  if (row.frequency === 'yearly') return amount;
+  return 0; // one_time is not a recurring cost
+};
+
+const LEGACY_GUESS_SOURCES = new Set(['inferred', 'estimated']);
 
 function arbitrage(data: any, id: number) {
-  const a = (data.assets || []).find((x: any) => x.id === id);
+  const a = (data.assets || []).find((x: any) => x.id === id && x.type === 'real_estate');
   if (!a) return failure(404, 'Property not found');
   const details = linkedLoan(data, a);
-  const loanAccount = (data.accounts || []).find((x: any) => x.id === a.linked_loan_account_id);
+  const loanAccount = a.linked_loan_account_id != null
+    ? (data.accounts || []).find((x: any) => x.id === a.linked_loan_account_id && x.type === 'loan')
+    : null;
+  let loan: any = null;
+  if (loanAccount) {
+    const balance = Math.abs(Math.min(Number(loanAccount.balance) || 0, 0));
+    const payment = Number(details?.monthly_payment) || 0;
+    const source = String(details?.source || '');
+    const isGuessSource = LEGACY_GUESS_SOURCES.has(source);
+    // sanitizeLoanRaw clears the schedule fields on legacy guessed rows.
+    const duration = isGuessSource ? 0 : Number(details?.duration_months) || 0;
+    const estimated = isGuessSource
+      || (duration > 0 && payment > 0 && Math.abs(payment - balance / duration) < 0.5);
+    loan = {
+      account_id: Number(loanAccount.id), name: loanAccount.name, balance,
+      rate: isGuessSource ? 0 : Number(details?.interest_rate) || 0,
+      payment,
+      insurance: isGuessSource ? 0 : Number(details?.insurance_monthly) || 0,
+      source: source || 'manual', estimated,
+      incomplete: !(balance > 0 && payment > 0) || estimated,
+    };
+  }
   const charges = sum(a.costs || [], yearlyAmount);
-  const rent = a.monthly_rent ? a.monthly_rent * 12 : sum(a.revenues || [], yearlyAmount);
-  const value = a.current_value || a.purchase_price || 0;
+  const rentFromMonthly = a.property_usage === 'rented_long' && a.monthly_rent ? Number(a.monthly_rent) * 12 : 0;
+  const rent = rentFromMonthly + sum(a.revenues || [], yearlyAmount);
+  const value = Number(a.current_value) || Number(a.estimated_value) || 0;
+  const estimatedValue = Number(a.estimated_value) || null;
   const warnings: string[] = [];
-  if (!details) warnings.push('no_loan_linked');
-  if (!rent) warnings.push('no_rent_recorded');
-  if (!charges) warnings.push('no_charges_recorded');
-  if (a.estimated_value && Math.abs(value - a.estimated_value) / a.estimated_value > 0.2) warnings.push('value_far_from_estimate');
+  if (a.linked_loan_account_id == null) warnings.push('no_loan_linked');
+  else if (loan?.estimated) warnings.push('loan_estimated');
+  else if (loan?.incomplete) warnings.push('loan_details_missing');
+  if (a.property_usage !== 'principal' && rent === 0) warnings.push('no_rent_recorded');
+  if (charges === 0) warnings.push('no_charges_recorded');
+  if (value > 0 && estimatedValue && Math.abs(value - estimatedValue) / value > 0.2) warnings.push('value_far_from_estimate');
   return {
     property: {
-      id: a.id, name: a.name, usage: a.usage, property_type: a.property_type, surface: a.surface, value, value_source: 'declared',
-      estimated_value: a.estimated_value, purchase_price: a.purchase_price, notary_fees: a.notary_fees, works: a.travaux,
-      purchase_date: a.purchase_date, is_primary_residence: a.property_usage === 'principal',
+      id: a.id, name: a.name, usage: a.property_usage || 'principal', property_type: a.property_type || null,
+      surface: a.surface ? Number(a.surface) : null, value, value_source: a.current_value ? 'declared' : 'estimated',
+      estimated_value: estimatedValue, purchase_price: Number(a.purchase_price) || 0,
+      notary_fees: Number(a.notary_fees) || 0, works: Number(a.travaux) || 0,
+      purchase_date: a.purchase_date || null, is_primary_residence: (a.property_usage || 'principal') === 'principal',
     },
-    loan: details ? {
-      account_id: details.bank_account_id, name: loanAccount?.name ?? null, balance: Math.abs(loanAccount?.balance ?? 0), rate: details.interest_rate,
-      payment: details.monthly_payment, insurance: details.insurance_monthly, source: details.source, estimated: false, incomplete: false,
-    } : null,
+    loan,
     defaults: {
-      annual_rent: rent || Math.round((a.surface || 40) * 17 * 12), annual_cost: charges,
-      selling_costs: Math.round(value * 0.04), max_value: Math.round((a.purchase_price || value) * 1.3),
+      annual_rent: Math.round(rent), annual_cost: Math.round(charges),
+      selling_costs: Math.round(value * 0.04),
+      max_value: a.purchase_price ? Math.round(Number(a.purchase_price) * 1.3) : 0,
     },
-    recorded: { annual_charges: charges, annual_revenues: rent, costs: a.costs || [] },
+    recorded: {
+      annual_charges: Math.round(charges), annual_revenues: Math.round(rent),
+      costs: (a.costs || []).map((c: any) => ({ label: c.label, amount: Number(c.amount) || 0, frequency: c.frequency })),
+    },
     warnings,
   };
 }

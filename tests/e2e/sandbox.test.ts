@@ -33,12 +33,100 @@ describe('Sandbox demo mode', () => {
     expect(flags.auth).toBe('true');
   });
 
+  it('renders property detail and portfolio cashflow without crashing', async () => {
+    await page.goto(url('assets?demo=1'), { waitUntil: 'networkidle2' });
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Appartement Noisy-le-Grand'),
+      { timeout: 10_000 },
+    );
+
+    const payload = await page.evaluate(async () => {
+      const cashflow = await fetch('/konto/api/assets/1/cashflow?period=12m').then((r) => r.json());
+      const summary = await fetch('/konto/api/assets/cashflow/summary?period=12m').then((r) => r.json());
+      return {
+        hasActual: !!cashflow?.actual && typeof cashflow.actual.income === 'number',
+        hasSummary: !!summary?.all && Array.isArray(summary.all.assets),
+      };
+    });
+    expect(payload.hasActual).toBe(true);
+    expect(payload.hasSummary).toBe(true);
+
+    await page.evaluate(() => {
+      const target = [...document.querySelectorAll('button, [role="button"]')]
+        .find((el) => (el.textContent || '').includes('Appartement Noisy-le-Grand'));
+      (target as HTMLElement | undefined)?.click();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+
+    const crashes = pageErrors.filter((m) => m.includes('income') || m.includes('undefined'));
+    expect(crashes).toEqual([]);
+  });
+
+  it('renders property arbitrage without crashing', async () => {
+    await page.goto(url('property-arbitrage?asset=1&demo=1'), { waitUntil: 'networkidle2' });
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Vendre ou garder'),
+      { timeout: 10_000 },
+    );
+
+    const arbitrage = await page.evaluate(async () => {
+      const data = await fetch('/konto/api/properties/1/arbitrage').then((r) => r.json());
+      return {
+        hasDefaults: typeof data?.defaults?.annual_cost === 'number',
+        hasProperty: data?.property?.id === 1,
+      };
+    });
+    expect(arbitrage.hasDefaults).toBe(true);
+    expect(arbitrage.hasProperty).toBe(true);
+
+    const crashes = pageErrors.filter((m) => m.includes('annual_cost') || m.includes('defaults'));
+    expect(crashes).toEqual([]);
+  });
+
+  it('keeps professional budget analytics separate from personal ones', async () => {
+    await page.goto(url('analysis?demo=1'), { waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.body.innerText.includes('Budget'), { timeout: 10_000 });
+
+    const scopes = await page.evaluate(async () => {
+      const now = new Date();
+      const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const get = (q: string) => fetch(`/konto/api/analytics?period=${period}&${q}`).then((r) => r.json());
+      const personal = await get('usage=personal');
+      const pro = await get('usage=professional');
+      const oneCompany = await get('usage=professional&company_id=2');
+      const recurring = await fetch('/konto/api/recurring?usage=professional&company_id=2').then((r) => r.json());
+      return {
+        personalIncome: personal.totalIncome,
+        proIncome: pro.totalIncome,
+        oneCompanyIncome: oneCompany.totalIncome,
+        personalCategories: personal.topCategories.map((c: any) => c.category),
+        proCategories: pro.topCategories.map((c: any) => c.category),
+        oneCompanyCategories: oneCompany.topCategories.map((c: any) => c.category),
+        recurring: recurring.series.map((s: any) => s.display_name),
+      };
+    });
+
+    expect(scopes.proIncome).not.toBe(scopes.personalIncome);
+    expect(scopes.oneCompanyIncome).not.toBe(scopes.proIncome);
+    expect(scopes.personalCategories).toContain('alimentation');
+    expect(scopes.proCategories).not.toContain('alimentation');
+    expect(scopes.proCategories.some((c: string) => ['salaire', 'services', 'hébergement'].includes(c))).toBe(true);
+    expect(scopes.oneCompanyCategories.some((c: string) => ['salaire', 'logiciels pro'].includes(c))).toBe(true);
+    expect(scopes.oneCompanyCategories).not.toContain('prêt');
+    expect(scopes.recurring).toEqual(expect.arrayContaining(['URSSAF', 'AWS']));
+    expect(scopes.recurring.join(' ')).not.toContain('Netflix');
+    expect(scopes.recurring.join(' ')).not.toContain('EDF');
+    expect(scopes.recurring.join(' ')).not.toContain('Prêt appartement');
+  });
+
   it('returns stable analytics/dashboard shape and avoids known crashes', async () => {
     await page.goto(url('analysis?demo=1'), { waitUntil: 'networkidle2' });
     await page.waitForFunction(() => document.body.innerText.includes('Budget'), { timeout: 10_000 });
 
     const shape = await page.evaluate(async () => {
-      const analytics = await fetch('/konto/api/analytics?period=2026-02').then((r) => r.json());
+      const now = new Date();
+      const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const analytics = await fetch(`/konto/api/analytics?period=${period}`).then((r) => r.json());
       const dashboard = await fetch('/konto/api/dashboard?usage=professional').then((r) => r.json());
       return {
         analyticsOk:
