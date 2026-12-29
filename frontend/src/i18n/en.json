@@ -557,6 +557,7 @@
   "cat_virement": "Transfer",
   "cat_retrait": "Withdrawal",
   "cat_prelevement": "Direct debit",
+  "cat_salaire": "Salary",
   "cat_autre": "Other",
   "recurring_scope_personal": "Personal",
   "recurring_scope_pro": "Pro",
