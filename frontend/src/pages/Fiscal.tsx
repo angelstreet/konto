@@ -10,6 +10,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import AlertDialog from '../components/AlertDialog';
 import ScopeSelect from '../components/ScopeSelect';
 import CompanyFiscal from '../components/CompanyFiscal';
+import { fiscalScope } from '../lib/company';
 import { useFilter } from '../FilterContext';
 import { ELIGIBILITY_KEYS } from '../lib/fiscalEligibility';
 import CountryMark from '../components/CountryMark';
@@ -60,9 +61,8 @@ function useAuthToken() {
 // Personal taxes, or a company's year-end documents, depending on the scope.
 export default function Fiscal() {
   const { scope, companies } = useFilter();
-  // Without a company there is no scope dropdown to come back with: stay personal.
-  const company = companies.length > 0 && (scope === 'pro' || typeof scope === 'number');
-  return company ? <CompanyFiscal /> : <PersonalFiscal />;
+  const shown = fiscalScope(scope, companies);
+  return shown === 'personal' ? <PersonalFiscal /> : <CompanyFiscal companyId={shown} />;
 }
 
 function PersonalFiscal() {
@@ -327,7 +327,7 @@ function PersonalFiscal() {
             <Plus size={18} />
             {t('manual_entry') || 'Saisie manuelle'}
           </button>
-          <ScopeSelect />
+          <ScopeSelect single="personal" />
         </div>
       </div>
 

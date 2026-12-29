@@ -22,3 +22,13 @@ export function todayIso(now = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
+
+/** The tax page has no combined view: it shows personal taxes or one company. */
+export function fiscalScope(
+  scope: 'all' | 'personal' | 'pro' | number,
+  companies: (Ceasable & { id: number })[],
+): 'personal' | number {
+  if (companies.length === 0) return 'personal';
+  if (typeof scope === 'number') return scope;
+  return scope === 'pro' ? activeFirst(companies)[0].id : 'personal';
+}
