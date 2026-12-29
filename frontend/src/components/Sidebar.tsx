@@ -1,4 +1,3 @@
-import { BASE_PATH } from '../config';
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -338,11 +337,11 @@ export default function Sidebar({ onLogout }: Props) {
       <div className="pl-5 pr-3 pt-4 pb-3 flex items-center justify-between min-h-[56px]">
         {!collapsed && (
           <div className="flex items-center gap-2 min-w-0">
-            <img
-              src={`${BASE_PATH}/konto-logo.svg`}
-              alt="Konto logo"
-              className="w-[26px] h-[26px] flex-shrink-0"
-            />
+            {/* Inline and without the icon's dark tile: as an <img>, the tile could show up white. */}
+            <svg viewBox="118 112 284 284" aria-hidden="true" className="w-[22px] h-[22px] flex-shrink-0">
+              <path d="M172 143V369M240 256L342 369" fill="none" stroke="#F5F5F4" strokeWidth="54" strokeLinecap="round" />
+              <circle cx="334" cy="154" r="42" fill="#E8BE24" />
+            </svg>
             <h1 className="wordmark text-lg truncate">Konto</h1>
             {sandbox && (
               <span className="ml-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300 whitespace-nowrap">
