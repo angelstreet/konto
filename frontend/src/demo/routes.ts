@@ -153,6 +153,12 @@ function fiscalRoutes(route: string, method: string, params: URLSearchParams, in
     const file = form(body, 'file') as File | null;
     return addCompanyDocument(data, Number(form(body, 'company_id')) || 1, file?.name || 'document.pdf', 'upload', now);
   }
+  if (route === '/fiscal/documents/drive-search') {
+    return { folder: 'Demo', files: [
+      { id: 'demo-accounts', name: 'Comptes annuels.pdf', folder: 'Demo / Bilans', modifiedTime: now, likely: true, imported: false },
+      { id: 'demo-minutes', name: 'PV assemblée.pdf', folder: 'Demo / Juridique', modifiedTime: now, likely: true, imported: false },
+    ] };
+  }
   if (route === '/fiscal/documents/link') {
     if (!/drive\.google\.com|docs\.google\.com/.test(input.url || '')) return failure(400, 'Not a Google Drive link', 'invalid_link');
     return addCompanyDocument(data, Number(input.company_id) || 1, 'document-drive.pdf', 'drive', now);

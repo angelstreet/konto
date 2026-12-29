@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { getUserId, decryptDriveConn, getDriveAccessToken } from '../shared.js';
 import { parseFiscalDocument, extractPdfText, driveFileIdFromLink, type ParsedFiscalDocument } from '../services/annualAccounts.js';
+import { findCompanyFolder, listPdfsUnder } from '../services/driveSearch.js';
 import { parsePersonalTaxPdf, isEmptyTaxResult } from '../services/personalTax.js';
 
 const router = new Hono();
@@ -374,6 +375,64 @@ router.post('/api/fiscal/documents/link', async (c) => {
     return c.json({ error: 'Google Drive needs to be connected again.', code: 'drive_expired' }, 409);
   }
   return c.json({ error: 'This file was not found in the connected Drive.', code: 'drive_not_found', status: lastStatus }, 404);
+});
+
+// The company's PDFs found in the connected Drive, likely year-end documents first.
+// Nothing is imported here: each file is then read through /documents/link.
+router.get('/api/fiscal/documents/drive-search', async (c) => {
+  const userId = await getUserId(c);
+  const companyId = Number(c.req.query('company_id')) || null;
+  if (!companyId) return c.json({ error: 'Choose a company first.', code: 'no_company' }, 400);
+  const company = await db.execute({ sql: 'SELECT name FROM companies WHERE id = ? AND user_id = ?', args: [companyId, userId] });
+  if (company.rows.length === 0) return c.json({ error: 'Company not found.', code: 'no_company' }, 404);
+  const companyName = String((company.rows[0] as any).name);
+
+  const conns = await db.execute({
+    sql: `SELECT * FROM drive_connections WHERE user_id = ? AND status = 'active' AND (company_id = ? OR company_id IS NULL)
+          ORDER BY CASE WHEN company_id = ? THEN 0 ELSE 1 END`,
+    args: [userId, companyId, companyId],
+  });
+  if (conns.rows.length === 0) {
+    const dead = await db.execute({ sql: "SELECT 1 FROM drive_connections WHERE user_id = ? AND status = 'expired' LIMIT 1", args: [userId] });
+    if (dead.rows.length > 0) return c.json({ error: 'Google Drive needs to be connected again.', code: 'drive_expired' }, 409);
+    return c.json({ error: 'Connect Google Drive first, or import the PDF directly.', code: 'no_drive' }, 400);
+  }
+
+  const known = await db.execute({
+    sql: 'SELECT drive_file_id, filename FROM fiscal_documents WHERE user_id = ? AND company_id = ?',
+    args: [userId, companyId],
+  });
+  // A Drive file is known by its id. A name only counts against a document
+  // imported by hand, which has no id: two years can hold the same file name.
+  const knownIds = new Set(known.rows.map((r: any) => r.drive_file_id).filter(Boolean));
+  const uploadedNames = new Set(known.rows.filter((r: any) => !r.drive_file_id).map((r: any) => String(r.filename || '').toLowerCase()));
+
+  // One time budget for the whole search, under the serverless limit.
+  const deadline = Date.now() + 8_000;
+  let noFolder = false;
+  let driveFailed = false;
+  for (const raw of conns.rows) {
+    const conn = decryptDriveConn(raw);
+    const token = await getDriveAccessToken(conn);
+    if (conn.status === 'expired' || !token) continue;
+    // The folder chosen for this company, else a top-level folder with its name.
+    const chosen = conn.company_id === companyId && /^[\w-]+$/.test(String(conn.folder_id || ''));
+    const folder = chosen
+      ? { id: String(conn.folder_id), name: String(conn.folder_path || companyName) }
+      : await findCompanyFolder(token, companyName, deadline);
+    if (folder === 'error') { driveFailed = true; continue; }
+    if (!folder) { noFolder = true; continue; }
+    const listing = await listPdfsUnder(token, folder.id, folder.name, deadline);
+    if (listing === null) { driveFailed = true; continue; }
+    return c.json({
+      folder: folder.name,
+      partial: listing.partial || listing.files.length > 500,
+      files: listing.files.slice(0, 500).map(f => ({ ...f, imported: knownIds.has(f.id), same_name: uploadedNames.has(f.name.toLowerCase()) })),
+    });
+  }
+  if (noFolder) return c.json({ error: 'No Drive folder is named like this company.', code: 'no_folder' }, 404);
+  if (driveFailed) return c.json({ error: 'Google Drive did not answer. Try again.', code: 'drive_error' }, 502);
+  return c.json({ error: 'Google Drive needs to be connected again.', code: 'drive_expired' }, 409);
 });
 
 router.delete('/api/fiscal/documents/:id', async (c) => {
