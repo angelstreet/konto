@@ -29,6 +29,7 @@ const CATEGORY_KEYS: Record<string, string> = {
   'virement': 'cat_virement',
   'retrait': 'cat_retrait',
   'prélèvement': 'cat_prelevement',
+  'salaire': 'cat_salaire',
   'autre': 'cat_autre',
 };
 

@@ -557,6 +557,7 @@
   "cat_virement": "Virement",
   "cat_retrait": "Retrait",
   "cat_prelevement": "Prélèvement",
+  "cat_salaire": "Salaire",
   "cat_autre": "Autre",
   "recurring_scope_personal": "Personnel",
   "recurring_scope_pro": "Pro",

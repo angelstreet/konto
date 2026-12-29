@@ -108,6 +108,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   'matériel': Laptop,
   'fournitures': Package,
   'déplacements': TrainFront,
+  'salaire': Banknote,
   'salaires': Banknote,
   'charges sociales': Landmark,
   'services extérieurs': FileText,
