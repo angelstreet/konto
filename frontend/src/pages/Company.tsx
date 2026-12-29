@@ -8,6 +8,7 @@ import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import DriveFolderPickerModal from '../components/DriveFolderPickerModal';
 import { usePreferences } from '../PreferencesContext';
+import { useFilter } from '../FilterContext';
 import { formatAmount } from '../lib/money';
 import { activeFirst, formatCeasedDate, todayIso } from '../lib/company';
 
@@ -39,6 +40,7 @@ export default function CompanyPage() {
   const authFetch = useAuthFetch();
   const { data: companies, loading: loadingCompanies, refetch: refetchCompanies } = useApi<Company[]>(`${API}/companies`);
   const { data: accounts, loading: loadingAccounts, refetch: refetchAccounts } = useApi<BankAccount[]>(`${API}/bank/accounts`);
+  const { refetchCompanies: refetchPickerCompanies } = useFilter();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [linkingCompanyId, setLinkingCompanyId] = useState<number | null>(null);
@@ -70,6 +72,7 @@ export default function CompanyPage() {
   const refetchAll = () => {
     invalidateApi(`${API}/dashboard`);
     refetchCompanies();
+    refetchPickerCompanies();
     refetchAccounts();
   };
 
@@ -616,7 +619,7 @@ export default function CompanyPage() {
                   <div className="flex items-center gap-2 min-w-0">
                     <h3 className={`font-semibold text-sm truncate min-w-0 ${c.ceased_at ? 'text-muted' : ''}`}>{cleanName(c.name)}</h3>
                     {c.ceased_at && <span className="px-1.5 py-0.5 rounded text-[10px] bg-red-500/20 text-red-400 flex-shrink-0">{t('cessation')} {formatCeasedDate(c.ceased_at)}</span>}
-                    {c.legal_form && <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-muted flex-shrink-0">{abbreviateLegalForm(c.legal_form)}</span>}
+                    {c.legal_form && !c.ceased_at && <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-muted flex-shrink-0">{abbreviateLegalForm(c.legal_form)}</span>}
                     <span className="text-[10px] text-muted flex-shrink-0">{linked.length} {linked.length === 1 ? 'compte' : 'comptes'}</span>
                   </div>
                   <ChevronRight size={14} className={`text-muted transition-transform flex-shrink-0 ml-2 ${isExpanded ? 'rotate-90' : ''}`} />
@@ -918,7 +921,7 @@ export default function CompanyPage() {
               max={todayIso()}
               value={ceasing.date}
               onChange={e => setCeasing({ ...ceasing, date: e.target.value })}
-              className="w-full bg-black/30 border border-border rounded-lg px-3 py-2 text-sm"
+              className="w-full bg-black/30 border border-border rounded-lg px-3 py-2 text-sm [color-scheme:dark]"
             />
             {ceaseError && <p role="alert" className="text-sm text-red-400 mt-2">{t('cessation_error')}</p>}
             <div className="flex flex-wrap justify-end gap-2 mt-6">

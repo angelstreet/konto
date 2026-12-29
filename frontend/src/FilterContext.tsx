@@ -16,6 +16,7 @@ interface FilterContextValue {
   setScope: (s: Scope) => void;
   appendScope: (url: string) => string;
   companies: Company[];
+  refetchCompanies: () => Promise<void>;
 }
 
 const FilterContext = createContext<FilterContextValue>({
@@ -23,6 +24,7 @@ const FilterContext = createContext<FilterContextValue>({
   setScope: () => {},
   appendScope: (url) => url,
   companies: [],
+  refetchCompanies: async () => {},
 });
 
 export function useFilter() {
@@ -40,7 +42,7 @@ function readScope(): Scope {
 
 export function FilterProvider({ children }: { children: ReactNode }) {
   const [scope, setScopeState] = useState<Scope>(readScope);
-  const { data: rawCompanies } = useApi<any[]>(API + "/companies");
+  const { data: rawCompanies, refetch: refetchCompanies } = useApi<any[]>(API + "/companies");
 
   const companies = useMemo(() => {
     if (!rawCompanies || !Array.isArray(rawCompanies)) return [];
@@ -72,7 +74,7 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <FilterContext.Provider value={{ scope, setScope, appendScope, companies }}>
+    <FilterContext.Provider value={{ scope, setScope, appendScope, companies, refetchCompanies }}>
       {children}
     </FilterContext.Provider>
   );

@@ -80,6 +80,23 @@ describe('Companies CRUD', () => {
     expect((await patch(999999999, { name: 'x' })).status).toBe(404);
   });
 
+  it('POST /api/import — a backup keeps the cessation date', async () => {
+    const name = '__test_company_imported__';
+    const res = await fetch(`${API}/api/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        version: 1,
+        companies: [{ name, siren: null, address: null, naf_code: null, capital: null, legal_form: null, ceased_at: '2025-06-30' }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const list = await (await fetch(`${API}/api/companies`)).json();
+    const imported = list.filter((c: any) => c.name === name);
+    for (const c of imported) await fetch(`${API}/api/companies/${c.id}`, { method: 'DELETE' });
+    expect(imported.map((c: any) => c.ceased_at)).toEqual(['2025-06-30']);
+  });
+
   it('POST /api/companies/:id/unlink-all — unlinks accounts', async () => {
     const res = await fetch(`${API}/api/companies/${createdId}/unlink-all`, {
       method: 'POST',
