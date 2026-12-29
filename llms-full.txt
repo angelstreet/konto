@@ -10,5 +10,5 @@ Bank connections use Powens open banking. Konto does not receive bank passwords 
 - Repository: https://github.com/angelstreet/konto
 - Documentation: https://github.com/angelstreet/konto/tree/main/docs
 - API documentation: https://github.com/angelstreet/konto/blob/main/docs/api.md
-- License: MIT
+- License: AGPL-3.0-only
 
