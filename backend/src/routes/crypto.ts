@@ -15,6 +15,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { isExcludedProviderAccount } from '../shared.js';
+import { connectionPage, connectionErrorText, syncedLabel } from '../connectionPage.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
@@ -413,9 +414,10 @@ router.get('/api/coinbase-callback', async (c) => {
   const error = c.req.query('error');
 
   if (error || !code) {
-    return c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Coinbase connection failed</h1><p>${error || 'No authorization code received'}</p>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`);
+    return c.html(connectionPage({
+      service: 'coinbase', status: 'error', title: 'Connexion Coinbase échouée',
+      ...(error ? connectionErrorText(error) : { detail: 'Relancez la connexion depuis la page Comptes.' }),
+    }));
   }
 
   try {
@@ -457,16 +459,11 @@ router.get('/api/coinbase-callback', async (c) => {
       console.error('Failed to fetch Coinbase accounts:', e);
     }
 
-    return c.html(`<html><head><meta http-equiv="refresh" content="10;url=/konto/accounts"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#d4a812;">✅ Coinbase connected!</h1><p>${accounts.length} wallet(s) synced.</p>
-      <p style="color:#888;font-size:14px;">Redirecting in <span id="t">10</span>s...</p>
-      <a href="/konto/accounts" style="color:#d4a812;font-size:18px;">← Back to Konto</a>
-      <script>let s=10;setInterval(()=>{s--;if(s>=0)document.getElementById('t').textContent=s;},1000);</script>
-    </body></html>`);
+    return c.html(connectionPage({
+      service: 'coinbase', status: 'success', title: 'Coinbase connecté', detail: syncedLabel(accounts.length, 'portefeuille'), notifyAccounts: true,
+    }));
   } catch (err: any) {
-    return c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Error</h1><p>${err.message}</p>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`);
+    return c.html(connectionPage({ service: 'coinbase', status: 'error', title: 'Connexion Coinbase échouée', detail: 'Relancez la connexion depuis la page Comptes.', reason: String(err.message) }));
   }
 });
 

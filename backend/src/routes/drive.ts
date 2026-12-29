@@ -8,6 +8,7 @@ import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import db from '../db.js';
 import { encrypt, decrypt } from '../crypto.js';
+import { connectionPage, connectionErrorText } from '../connectionPage.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
@@ -243,10 +244,7 @@ router.get('/api/drive-callback', async (c) => {
       console.error('Failed to decode state:', e);
     }
   }
-  const page = (title: string, detail: string, status: 400 | 403 = 400) => c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p>
-      <a href="${returnTo}" style="color:#d4a812;">← Retour</a>
-    </body></html>`, status);
+  const page = (title: string, detail: string, status: 400 | 403 = 400, reason: string | null = null) => c.html(connectionPage({ service: 'drive', status: 'error', title, detail, reason, returnTo }), status);
 
   // This route is reachable without a session, so the token is the only proof
   // of who started the connection. It is consumed on first use.
@@ -256,11 +254,14 @@ router.get('/api/drive-callback', async (c) => {
   const stateRes = sameBrowser
     ? await db.execute({ sql: "DELETE FROM oauth_states WHERE state = ? AND created_at >= datetime('now', '-10 minutes') RETURNING user_id", args: [stateToken] })
     : { rows: [] as any[] };
-  if (stateRes.rows.length === 0) return page('Invalid or expired session', 'Please start the Google Drive connection again from Konto.', 403);
+  if (stateRes.rows.length === 0) return page('Session expirée', 'Relancez la connexion depuis Konto.', 403);
   const userId = Number((stateRes.rows[0] as any).user_id);
 
-  if (error) return page('Drive connection failed', String(error));
-  if (!code) return page('No code received', '');
+  if (error) {
+    const { detail, reason } = connectionErrorText(error);
+    return page('Connexion à Google Drive échouée', detail, 400, reason);
+  }
+  if (!code) return page('Connexion à Google Drive incomplète', 'Relancez la connexion depuis Konto.');
 
   const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
   const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
@@ -287,7 +288,7 @@ router.get('/api/drive-callback', async (c) => {
 
     if (companyId) {
       const owned = await db.execute({ sql: 'SELECT id FROM companies WHERE id = ? AND user_id = ?', args: [companyId, userId] });
-      if (owned.rows.length === 0) return page('Company not found', 'Please start the Google Drive connection again from Konto.', 403);
+      if (owned.rows.length === 0) return page('Société introuvable', 'Relancez la connexion depuis Konto.', 403);
     }
     // Signing in again repairs the existing connection (its folder choice is
     // kept) rather than adding a second one beside the dead one.
@@ -350,17 +351,14 @@ router.get('/api/drive-callback', async (c) => {
       console.error('Drive callback: renewing other connections failed:', e?.message);
     }
 
-    return c.html(`<html><head><meta http-equiv="refresh" content="2;url=${returnTo}"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#10b981;">✅ Drive connecté !</h1>
-      <p>Redirection en cours...</p>
-      <a href="${returnTo}" style="color:#d4a812;">← Retour</a>
-    </body></html>`);
+    return c.html(connectionPage({
+      service: 'drive', status: 'success', title: 'Google Drive connecté', detail: 'Vos fichiers sont accessibles depuis Konto.', returnTo,
+    }));
   } catch (err: any) {
     console.error('Drive callback error:', err);
-    return c.html(`<html><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Error</h1><p>${escapeHtml(String(err.message))}</p>
-      <a href="${returnTo}" style="color:#d4a812;">← Retour</a>
-    </body></html>`);
+    return c.html(connectionPage({
+      service: 'drive', status: 'error', title: 'Connexion à Google Drive échouée', detail: 'Relancez la connexion depuis Konto.', reason: String(err.message), returnTo,
+    }));
   }
 });
 

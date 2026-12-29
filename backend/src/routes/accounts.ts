@@ -10,6 +10,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';
+import { connectionPage, connectionErrorText, syncedLabel } from '../connectionPage.js';
 import { syncPowensTransactions } from '../powensSync.js';
 import { runBookingMatchingAfterSync } from '../services/bookingMatch.js';
 import { inferAndPersistLoanDetails } from './loans.js';
@@ -230,8 +231,7 @@ router.get('/api/bank/manage', async (c) => {
       args: [sha256(t)],
     });
     if (row.rows.length === 0) {
-      return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-        <h1 style="color:#ef4444;">Lien expiré</h1><a href="/konto/accounts" style="color:#d4a812;">← Konto</a></body></html>`, 410);
+      return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Lien expiré', detail: 'Relancez la gestion des comptes depuis Konto.' }), 410);
     }
     userId = Number((row.rows[0] as any).user_id);
     await db.execute({ sql: "UPDATE reconnect_tokens SET used_at = datetime('now') WHERE id = ?", args: [(row.rows[0] as any).id] });
@@ -240,9 +240,7 @@ router.get('/api/bank/manage', async (c) => {
   }
   const url = await buildManageUrl(userId, c.req.query('lang') || 'fr', c.req.query('connection_id') || null);
   if (!url) {
-    return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Impossible d'ouvrir la gestion des comptes</h1>
-      <a href="/konto/accounts" style="color:#d4a812;">← Konto</a></body></html>`, 502);
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Gestion des comptes indisponible', detail: 'Réessayez dans quelques minutes.' }), 502);
   }
   return c.redirect(url, 302);
 });
@@ -320,10 +318,7 @@ router.get('/api/bank/reconnect-connection/:connectionId', async (c) => {
       args: [sha256(t), connectionId],
     });
     if (row.rows.length === 0) {
-      return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-        <h1 style="color:#ef4444;">Lien expiré</h1>
-        <p>Ouvrez Konto et relancez la reconnexion depuis la page Comptes.</p>
-        <a href="/konto/accounts" style="color:#d4a812;">← Konto</a></body></html>`, 410);
+      return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Lien expiré', detail: 'Relancez la reconnexion depuis la page Comptes.' }), 410);
     }
     userId = Number((row.rows[0] as any).user_id);
     await db.execute({ sql: "UPDATE reconnect_tokens SET used_at = datetime('now') WHERE id = ?", args: [(row.rows[0] as any).id] });
@@ -332,9 +327,7 @@ router.get('/api/bank/reconnect-connection/:connectionId', async (c) => {
   }
   const result = await buildReconnectUrlForConnection(userId, connectionId, c.req.query('lang') || 'fr');
   if (!result?.url || !result.url.startsWith('https://webview.powens.com/')) {
-    return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Could not start the reconnection</h1>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`, 404);
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Reconnexion impossible', detail: 'Relancez la reconnexion depuis la page Comptes.' }), 404);
   }
   return c.redirect(result.url, 302);
 });
@@ -350,10 +343,7 @@ router.get('/api/bank/reconnect/:accountId', async (c) => {
   const userId = await getUserId(c);
   const result = await buildReconnectUrl(userId, c.req.param('accountId'), c.req.query('lang') || 'fr');
   if (!result?.url) {
-    return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Could not start the reconnection</h1>
-      <p>Open Konto and use the reconnect button on the account instead.</p>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`, 404);
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Reconnexion impossible', detail: 'Relancez la reconnexion depuis la page Comptes.' }), 404);
   }
   if (!result.url.startsWith('https://webview.powens.com/')) return c.redirect('/konto/accounts', 302);
   return c.redirect(result.url, 302);
@@ -367,18 +357,14 @@ router.get('/api/bank-callback', async (c) => {
   const state = c.req.query('state');
 
   if (error) {
-    return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Connection failed</h1><p>${escapeHtml(error)}</p>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`);
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Connexion bancaire échouée', ...connectionErrorText(error) }));
   }
   // Validate OAuth state to prevent CSRF (always — code and no-code flows)
   let stateUserId: number | null = null;
   if (state) {
     const stateRes = await db.execute({ sql: 'SELECT user_id FROM oauth_states WHERE state = ?', args: [state] });
     if (stateRes.rows.length === 0) {
-      return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-        <h1 style="color:#ef4444;">Invalid or expired session</h1><p>Please try connecting your bank again.</p>
-        <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`, 403);
+      return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Session expirée', detail: 'Relancez la connexion depuis la page Comptes.' }), 403);
     }
     stateUserId = (stateRes.rows[0] as any).user_id;
     // Consume the state (one-time use)
@@ -426,21 +412,13 @@ router.get('/api/bank-callback', async (c) => {
       console.error('[bank-callback] could not refresh connection state:', e);
     }
 
-    return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#d4a812;">✅ Bank reconnected!</h1><p>Your accounts have been refreshed.</p>
-      <p style="color:#888;">Redirecting to accounts...</p>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a>
-      <script>
-        try { new BroadcastChannel('konto-bank').postMessage('reconnected'); } catch(e) {}
-        setTimeout(() => { window.location.href = '/konto/accounts'; }, 1500);
-      </script>
-    </body></html>`);
+    return c.html(connectionPage({
+      service: 'bank', status: 'success', title: 'Banque reconnectée', detail: 'L’accès à votre banque est renouvelé.', notifyAccounts: true,
+    }));
   }
 
   if (!code) {
-    return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">No code received</h1>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`);
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Connexion bancaire incomplète', detail: 'Relancez la connexion depuis la page Comptes.' }));
   }
 
   try {
@@ -599,20 +577,12 @@ router.get('/api/bank-callback', async (c) => {
     // Infer loan details from newly connected accounts (non-blocking)
     inferAndPersistLoanDetails(userId).catch(e => console.error('[bank-callback] loan inference failed:', e));
 
-    return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#d4a812;">✅ Bank connected!</h1><p>${accounts.length} account(s) synced.</p>
-      <p style="color:#888;">Redirecting to accounts...</p>
-      <a href="/konto/accounts" style="color:#d4a812;font-size:18px;">← Back to Konto</a>
-      <script>
-        try { new BroadcastChannel('konto-bank').postMessage('reconnected'); } catch(e) {}
-        setTimeout(() => { window.location.href = '/konto/accounts'; }, 2000);
-      </script>
-    </body></html>`);
+    return c.html(connectionPage({
+      service: 'bank', status: 'success', title: 'Banque connectée', detail: syncedLabel(accounts.length, 'compte'), notifyAccounts: true,
+    }));
   } catch (err: any) {
     console.error('Powens callback error:', err);
-    return c.html(`<html><head><link rel="icon" href="https://konto.angelstreet.io/favicon.ico"></head><body style="background:#0f0f0f;color:#fff;font-family:sans-serif;padding:40px;">
-      <h1 style="color:#ef4444;">Error</h1><p>${err.message}</p>
-      <a href="/konto/accounts" style="color:#d4a812;">← Back to Konto</a></body></html>`);
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Connexion bancaire échouée', detail: 'Relancez la connexion depuis la page Comptes.', reason: String(err.message) }));
   }
 });
 
