@@ -73,16 +73,18 @@ function pageText(items) {
   return items.map(i => i.str).join(' ');
 }
 
-/** True when the document gave nothing usable: saving it would only blank a year. */
 /**
  * How a figure of a second document for the same year meets the one already
  * stored. A document never blanks a figure. A provisional statement only fills
  * what is missing: it must not replace the exact figure of a return or notice.
+ * The table does not record where a figure came from, so a second provisional
+ * statement does not replace the first either.
  */
 export function mergeColumn(column: string, provisional: boolean, incoming = `excluded.${column}`): string {
   return provisional ? `COALESCE(${column}, ${incoming})` : `COALESCE(${incoming}, ${column})`;
 }
 
+/** True when the document gave nothing usable: saving it would only blank a year. */
 export function isEmptyTaxResult(r: PersonalTaxResult): boolean {
   return !r.recognised || r.revenuBrutGlobal == null && r.revenuImposable == null && r.totalImposition == null
     && r.cantonalTax == null && r.federalTax == null && r.salaries == null;
