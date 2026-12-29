@@ -48,6 +48,7 @@ import AnalysisSynthesis from './pages/AnalysisSynthesis';
 import LoansDashboard from './pages/LoansDashboard';
 import LoanDetail from './pages/LoanDetail';
 import Fiscal from './pages/Fiscal';
+import FinancialCalendar from './pages/FinancialCalendar';
 import SimulateurImmo from './pages/SimulateurImmo';
 
 const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
@@ -88,6 +89,7 @@ function AppRoutes() {
         <Route path="/assistant" element={<Assistant />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/transactions" element={<Transactions />} />
+        <Route path="/calendar" element={<FinancialCalendar />} />
         <Route path="/fiscal" element={<Fiscal />} />
         <Route path="/companies" element={<Company />} />
         <Route path="/settings" element={<Settings />} />
