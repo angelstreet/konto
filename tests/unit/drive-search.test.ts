@@ -17,7 +17,7 @@ describe('drive search for company documents', () => {
   });
 
   it('leaves ordinary files out of the likely list', () => {
-    for (const name of ['Facture 2023-014.pdf', 'Contrat de bail.pdf', 'Kbis.pdf', 'RIB.pdf', 'Devis menuiserie.pdf', 'Page 2023.pdf', 'Agenda.pdf', 'Facture 20331.pdf']) {
+    for (const name of ['Facture 2023-014.pdf', 'Contrat de bail.pdf', 'Kbis.pdf', 'RIB.pdf', 'Devis menuiserie.pdf', 'Page 2023.pdf', 'Agenda.pdf', 'Bordereau acompte 2021.pdf', 'Facture 20331.pdf']) {
       expect(looksLikeFiscalDocument(name), name).toBe(false);
     }
   });
