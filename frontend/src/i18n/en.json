@@ -815,6 +815,7 @@
   "fiscal_docs_passif": "Liabilities",
   "fiscal_docs_resultat": "Income statement",
   "fiscal_doc_comptes_annuels": "Annual accounts and tax return",
+  "fiscal_doc_liasse_fiscale": "Tax return (liasse fiscale)",
   "fiscal_doc_pv_assemblee": "Minutes approving the accounts",
   "fiscal_doc_rapport_gestion": "Management report",
   "fiscal_doc_rapport_special": "Special report on agreements",
