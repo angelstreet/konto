@@ -21,7 +21,7 @@ export function normaliseName(s: string): string {
 /** File names an accountant gives to year-end documents. */
 export function looksLikeFiscalDocument(name: string): boolean {
   const n = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_.\-]+/g, ' ');
-  return /bilan|comptes?\s*(annuels?|sociaux|de\s*resultat|resultat|20\d\d)|liasse|plaquette|(?<!\d)20(31|33|50|58|65|72)(?!\d)|fec(?![a-z])|proces\s*verbal|(?<![a-z])pv(?![a-z])|assemblee|(?<![a-z])ag[oe]?(?![a-z])|rapport\s*(de\s*|sur\s*les\s*)?(gestion|special|conventions)|affectation|approbation|etats?\s*financiers?/.test(n);
+  return /bilan|(?<![a-z])comptes?\s*(annuels?|sociaux|de\s*resultat|resultat|20\d\d)|liasse|plaquette|(?<!\d)20(31|33|50|58|65|72)(?!\d)|fec(?![a-z])|proces\s*verbal|(?<![a-z])pv(?![a-z])|assemblee|(?<![a-z])ag[oe]?(?![a-z])|rapport\s*(de\s*|sur\s*les\s*)?(gestion|special|conventions)|affectation|approbation|etats?\s*financiers?/.test(n);
 }
 
 /** One Drive listing, all pages. null when Drive refused or the time ran out. */

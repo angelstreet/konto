@@ -774,6 +774,7 @@
   "fiscal_docs_error_no_company": "Choisissez d'abord une société.",
   "fiscal_docs_drive_partial": "La liste peut être incomplète.",
   "fiscal_docs_drive_same_name": "même nom déjà importé",
+  "fiscal_docs_error_no_source": "Ce document a été importé depuis un fichier, pas depuis Drive.",
   "fiscal_docs_error_drive_error": "Google Drive n'a pas répondu. Réessayez.",
   "fiscal_docs_drive_hint": "Collez le lien d'un PDF de votre Google Drive. Le fichier reste dans le Drive.",
   "fiscal_docs_imported": "Documents lus",

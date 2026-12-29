@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { getUserId, decryptDriveConn, getDriveAccessToken } from '../shared.js';
 import { parseFiscalDocument, extractPdfText, driveFileIdFromLink, type ParsedFiscalDocument } from '../services/annualAccounts.js';
-import { findCompanyFolder, listPdfsUnder } from '../services/driveSearch.js';
+import { findCompanyFolder, listPdfsUnder, normaliseName } from '../services/driveSearch.js';
 import { parsePersonalTaxPdf, isEmptyTaxResult } from '../services/personalTax.js';
 
 const router = new Hono();
@@ -374,7 +374,43 @@ router.post('/api/fiscal/documents/link', async (c) => {
   if (refused === conns.rows.length || lastStatus === 401) {
     return c.json({ error: 'Google Drive needs to be connected again.', code: 'drive_expired' }, 409);
   }
+  // 403 or a server error is Google refusing or failing, not a missing file.
+  if (lastStatus === 403 || lastStatus === 429 || lastStatus >= 500) {
+    return c.json({ error: 'Google Drive did not answer. Try again.', code: 'drive_error', status: lastStatus }, 502);
+  }
   return c.json({ error: 'This file was not found in the connected Drive.', code: 'drive_not_found', status: lastStatus }, 404);
+});
+
+// The original PDF of a document imported from Drive, fetched again from the
+// owner's Drive. Nothing is kept on our side but what was read from it.
+router.get('/api/fiscal/documents/:id/source', async (c) => {
+  const userId = await getUserId(c);
+  const row = await db.execute({
+    sql: 'SELECT company_id, drive_file_id, filename FROM fiscal_documents WHERE id = ? AND user_id = ?',
+    args: [Number(c.req.param('id')), userId],
+  });
+  const doc: any = row.rows[0];
+  if (!doc) return c.json({ error: 'Not found' }, 404);
+  if (!doc.drive_file_id) return c.json({ error: 'This document was imported from a file, not from Drive.', code: 'no_source' }, 409);
+  const conns = await db.execute({
+    sql: `SELECT * FROM drive_connections WHERE user_id = ? AND status = 'active'
+          ORDER BY CASE WHEN company_id = ? THEN 0 WHEN company_id IS NULL THEN 1 ELSE 2 END`,
+    args: [userId, doc.company_id],
+  });
+  for (const raw of conns.rows) {
+    const conn = decryptDriveConn(raw);
+    const token = await getDriveAccessToken(conn);
+    if (conn.status === 'expired' || !token) continue;
+    const dl = await fetch(`https://www.googleapis.com/drive/v3/files/${doc.drive_file_id}?alt=media&supportsAllDrives=true`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(20_000),
+    }).catch(() => null);
+    if (!dl || !dl.ok) continue;
+    const bytes = await dl.arrayBuffer();
+    if (bytes.byteLength > MAX_PDF_BYTES) return c.json({ error: 'This file is too large (15 MB at most).', code: 'too_large' }, 413);
+    return new Response(bytes, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+  }
+  return c.json({ error: 'This file was not found in the connected Drive.', code: 'drive_not_found' }, 404);
 });
 
 // The company's PDFs found in the connected Drive, likely year-end documents first.
@@ -405,7 +441,9 @@ router.get('/api/fiscal/documents/drive-search', async (c) => {
   // A Drive file is known by its id. A name only counts against a document
   // imported by hand, which has no id: two years can hold the same file name.
   const knownIds = new Set(known.rows.map((r: any) => r.drive_file_id).filter(Boolean));
-  const uploadedNames = new Set(known.rows.filter((r: any) => !r.drive_file_id).map((r: any) => String(r.filename || '').toLowerCase()));
+  // An uploaded file name loses its spaces and accents on the way in, so names are compared without them.
+  const bare = (name: unknown) => normaliseName(String(name || '').replace(/\.pdf$/i, ''));
+  const uploadedNames = new Set(known.rows.filter((r: any) => !r.drive_file_id).map((r: any) => bare(r.filename)));
 
   // One time budget for the whole search, under the serverless limit.
   const deadline = Date.now() + 8_000;
@@ -426,8 +464,10 @@ router.get('/api/fiscal/documents/drive-search', async (c) => {
     if (listing === null) { driveFailed = true; continue; }
     return c.json({
       folder: folder.name,
-      partial: listing.partial || listing.files.length > 500,
-      files: listing.files.slice(0, 500).map(f => ({ ...f, imported: knownIds.has(f.id), same_name: uploadedNames.has(f.name.toLowerCase()) })),
+      // Likely documents come first, so the 500 limit only ever drops other PDFs.
+      partial: listing.partial,
+      total: listing.files.length,
+      files: listing.files.slice(0, 500).map(f => ({ ...f, imported: knownIds.has(f.id), same_name: uploadedNames.has(bare(f.name)) })),
     });
   }
   if (noFolder) return c.json({ error: 'No Drive folder is named like this company.', code: 'no_folder' }, 404);
