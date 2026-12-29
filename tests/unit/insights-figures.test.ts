@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigures, type FigureInput } from '../../backend/src/insights/figures';
-import { equivalentPeriods, isValidMonth } from '../../backend/src/insights/periods';
+import { equivalentPeriods, isValidPeriod } from '../../backend/src/insights/periods';
 import { removeOwnTransfers } from '../../backend/src/insights/transactions';
 import { dedupeTransactions } from '../../backend/src/dedupe';
 import type { AccountRow, TxRow } from '../../backend/src/insights/types';
@@ -30,9 +30,14 @@ describe('equivalent periods', () => {
     expect(equivalentPeriods('2026-03', '2026-03-31').previous.to).toBe('2026-02-28');
     expect(equivalentPeriods('2026-01', '2026-12-15').previous.from).toBe('2025-12-01');
   });
-  it('accepts no month to come or malformed', () => {
-    expect(isValidMonth('2026-12', '2026-12-15')).toBe(true);
-    for (const bad of ['2027-01', '2026-13', '2026-1', 12, null]) expect(isValidMonth(bad, '2026-12-15')).toBe(false);
+  it('compares a running year with the same days of the year before, and a past one whole', () => {
+    expect(equivalentPeriods('2026', '2026-12-15')).toEqual({ current: { from: '2026-01-01', to: '2026-12-15' }, previous: { from: '2025-01-01', to: '2025-12-15' } });
+    expect(equivalentPeriods('2025', '2026-12-15')).toEqual({ current: { from: '2025-01-01', to: '2025-12-31' }, previous: { from: '2024-01-01', to: '2024-12-31' } });
+    expect(equivalentPeriods('2028', '2028-02-29').previous.to).toBe('2027-02-28');
+  });
+  it('accepts no period to come or malformed', () => {
+    for (const good of ['2026-12', '2026', '2024']) expect(isValidPeriod(good, '2026-12-15')).toBe(true);
+    for (const bad of ['2027-01', '2027', '2026-13', '2026-1', '2026-', 2026, 12, null]) expect(isValidPeriod(bad, '2026-12-15')).toBe(false);
   });
 });
 
@@ -65,13 +70,15 @@ describe('figures', () => {
     expect(f.spending).toEqual({ current: 100, previous: 50, change: 50, percent: 100, direction: 'up' });
   });
 
-  it('splits Personnel and Holding, and still sees a transfer between them', () => {
+  it('splits Personal, Pro and each company, and still sees a transfer between them', () => {
     const rows = [
       tx(1, '2026-12-02', -40), tx(3, '2026-12-02', -70),
       tx(3, '2026-12-03', -1000, 'virement', 'VIR DIVIDENDES'), tx(1, '2026-12-03', 1000, 'virement', 'VIR DIVIDENDES'),
     ];
     expect(computeFigures(input({ transactions: rows, scope: 'personal' })).spending?.current).toBe(40);
-    expect(computeFigures(input({ transactions: rows, scope: 'holding' })).spending?.current).toBe(70);
+    expect(computeFigures(input({ transactions: rows, scope: 'pro' })).spending?.current).toBe(70);
+    expect(computeFigures(input({ transactions: rows, scope: 7 })).spending?.current).toBe(70);
+    expect(computeFigures(input({ transactions: rows, scope: 8 })).spending).toBeNull();
     expect(computeFigures(input({ transactions: rows })).spending?.current).toBe(110);
   });
 

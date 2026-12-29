@@ -1,6 +1,6 @@
 // The AI insights in demo mode: a recorded sample generation. No provider is ever called.
 
-import type { Generation, InsightScope } from '../lib/insights/types';
+import type { Generation, InsightScope, Metric } from '../lib/insights/types';
 import { isoDate } from './data';
 import { DEMO_GENERATION_DELAY_MS } from './insightsConstants';
 
@@ -28,6 +28,13 @@ const RECORDED: Pick<Generation, 'source' | 'fallback_reason' | 'provider' | 'mo
 };
 
 function periods(month: string, now: Date): Generation['periods'] {
+  if (month.length === 4) {
+    const range = (year: number) => ({
+      from: `${year}-01-01`,
+      to: isoDate(now).startsWith(month) ? isoDate(new Date(year, now.getMonth(), now.getDate())) : `${year}-12-31`,
+    });
+    return { current: range(Number(month)), previous: range(Number(month) - 1) };
+  }
   const [y, m] = month.split('-').map(Number);
   const running = isoDate(now).startsWith(month);
   const range = (first: Date) => {
@@ -38,14 +45,22 @@ function periods(month: string, now: Date): Generation['periods'] {
   return { current: range(new Date(y, m - 1, 1)), previous: range(new Date(y, m - 2, 1)) };
 }
 
+/** The sample is one month; a year of the same spending and rent is twelve of them. */
+const overYear = (m: Metric | null): Metric | null =>
+  m && { ...m, current: m.current * 12, previous: m.previous * 12, change: m.change * 12 };
+
 function sample(id: number, scope: InsightScope, month: string, now: Date): Generation {
-  const { figures } = RECORDED;
+  const recorded = RECORDED.figures;
+  const figures = month.length === 4
+    ? { ...recorded, spending: overYear(recorded.spending), rental: overYear(recorded.rental) }
+    : recorded;
+  const compared = periods(month, now);
   return {
     ...RECORDED,
     id, scope, month,
     created_at: now.toISOString(),
-    periods: periods(month, now),
-    figures: { ...figures, unusual: figures.unusual.map((u) => ({ ...u, date: `${month}-01` })) },
+    periods: compared,
+    figures: { ...figures, unusual: figures.unusual.map((u) => ({ ...u, date: compared.current.from })) },
   };
 }
 
@@ -73,7 +88,7 @@ export function routeDemoInsights(route: string, query: string, method: string, 
   const params = new URLSearchParams(query);
   return {
     generations: generated
-      .filter((g) => g.scope === params.get('scope') && g.month === params.get('month'))
+      .filter((g) => String(g.scope) === params.get('scope') && g.month === params.get('month'))
       .map((g) => withoutDismissed(g, data)),
   };
 }

@@ -1,15 +1,7 @@
-import type { InsightScope, Topic } from './types';
-
-export const SCOPE_OPTIONS: { value: InsightScope; labelKey: string }[] = [
-  { value: 'personal', labelKey: 'ai_insights_scope_personal' },
-  { value: 'holding', labelKey: 'ai_insights_scope_holding' },
-  { value: 'all', labelKey: 'ai_insights_scope_all' },
-];
-
-/** The same scope on the other pages' filter. */
-export const PAGE_SCOPE = { personal: 'personal', holding: 'pro', all: 'all' } as const;
+import type { Topic } from './types';
 
 export const MONTHS_OFFERED = 12;
+export const YEARS_OFFERED = 3;
 
 export interface SourceLink { path: string; labelKey: string; byMonth?: boolean; category?: string }
 

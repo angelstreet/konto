@@ -1,6 +1,7 @@
 /** Stored generations and dismissed flags. */
 import db from '../db.js';
 import { HISTORY_LIMIT } from './constants.js';
+import { parseScope } from './scope.js';
 import type { Generation, InsightScope } from './types.js';
 
 export async function dismissedIds(userId: number): Promise<Set<number>> {
@@ -25,7 +26,7 @@ export async function saveGeneration(userId: number, g: Omit<Generation, 'id' | 
     sql: `INSERT INTO ai_insights (user_id, scope, month, created_at, source, fallback_reason, provider, model,
             duration_ms, input_tokens, output_tokens, total_tokens, payload)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [userId, g.scope, g.month, created_at, g.source, g.fallback_reason, g.provider, g.model,
+    args: [userId, String(g.scope), g.month, created_at, g.source, g.fallback_reason, g.provider, g.model,
       g.duration_ms, g.usage.input, g.usage.output, g.usage.total,
       JSON.stringify({ lines: g.lines, figures: g.figures, periods: g.periods })],
   });
@@ -39,7 +40,7 @@ export async function listGenerations(userId: number, scope: InsightScope, month
   const [res, dismissed] = await Promise.all([
     db.execute({
       sql: 'SELECT * FROM ai_insights WHERE user_id = ? AND scope = ? AND month = ? ORDER BY id DESC LIMIT ?',
-      args: [userId, scope, month, HISTORY_LIMIT],
+      args: [userId, String(scope), month, HISTORY_LIMIT],
     }),
     dismissedIds(userId),
   ]);
@@ -47,7 +48,7 @@ export async function listGenerations(userId: number, scope: InsightScope, month
     const payload = JSON.parse(String(r.payload));
     return {
       id: Number(r.id),
-      scope: r.scope,
+      scope: parseScope(r.scope) ?? scope,
       month: r.month,
       created_at: r.created_at,
       source: r.source,

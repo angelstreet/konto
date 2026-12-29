@@ -1,37 +1,37 @@
 import { ChevronDown, Loader2, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { SCOPE_OPTIONS } from '../../lib/insights/constants';
-import { monthName, recentMonths } from '../../lib/insights/format';
-import type { InsightScope } from '../../lib/insights/types';
+import ScopeSelect from '../ScopeSelect';
+import { monthName, recentMonths, recentYears } from '../../lib/insights/format';
 
 interface Props {
-  scope: InsightScope;
+  /** YYYY-MM, or YYYY for a whole year. */
   month: string;
-  onScope: (scope: InsightScope) => void;
   onMonth: (month: string) => void;
   onGenerate?: () => void;
   generating: boolean;
 }
 
-const SELECT = 'pill appearance-none bg-transparent w-full !h-11 pr-9 text-white cursor-pointer focus:outline-none focus:border-accent-500';
-
-export default function InsightControls({ scope, month, onScope, onMonth, onGenerate, generating }: Props) {
+export default function InsightControls({ month, onMonth, onGenerate, generating }: Props) {
   const { t, i18n } = useTranslation();
-  const select = (label: string, value: string, onChange: (v: string) => void, options: [string, string][]) => (
-    <label className="relative block flex-1 sm:flex-none">
-      <span className="sr-only">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT}>
-        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
-      </select>
-      <ChevronDown size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" aria-hidden />
-    </label>
-  );
 
   return (
-    <div className="flex flex-col sm:flex-row gap-2">
+    <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-2">
       <div className="flex gap-2">
-        {select(t('scope_label'), scope, (v) => onScope(v as InsightScope), SCOPE_OPTIONS.map((o) => [o.value, t(o.labelKey)]))}
-        {select(t('ai_insights_month'), month, onMonth, recentMonths().map((m) => [m, monthName(m, i18n.language)]))}
+        <ScopeSelect />
+        <div className="relative">
+          <select
+            aria-label={t('ai_insights_period')} value={month} onChange={(e) => onMonth(e.target.value)}
+            className="pill appearance-none bg-transparent pr-9 text-white cursor-pointer focus:outline-none focus:border-accent-500"
+          >
+            <optgroup label={t('ai_insights_months')}>
+              {recentMonths().map((m) => <option key={m} value={m}>{monthName(m, i18n.language)}</option>)}
+            </optgroup>
+            <optgroup label={t('ai_insights_years')}>
+              {recentYears().map((y) => <option key={y} value={y}>{y}</option>)}
+            </optgroup>
+          </select>
+          <ChevronDown size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" aria-hidden />
+        </div>
       </div>
       {onGenerate && (
         <button

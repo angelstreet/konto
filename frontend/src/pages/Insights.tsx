@@ -9,35 +9,30 @@ import InsightExtras from '../components/insights/InsightExtras';
 import InsightLineRow from '../components/insights/InsightLineRow';
 import NoKeyNotice from '../components/insights/NoKeyNotice';
 import { useInsights } from '../hooks/useInsights';
-import { PAGE_SCOPE, type SourceLink } from '../lib/insights/constants';
+import type { SourceLink } from '../lib/insights/constants';
 import { footer, recentMonths, sourceUrl } from '../lib/insights/format';
-import type { InsightScope } from '../lib/insights/types';
 
 export default function Insights() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { hideAmounts } = useAmountVisibility();
-  const { setScope: setPageScope } = useFilter();
+  const { scope } = useFilter();
   const { settings, reloadSettings } = useAssistant();
-  const [scope, setScope] = useState<InsightScope>('all');
   const [month, setMonth] = useState(() => recentMonths()[0]);
   const { generations, shown, select, generate, generating, dismiss, error } = useInsights(scope, month);
 
   useEffect(() => { if (!settings) void reloadSettings(); }, [settings, reloadSettings]);
 
   const ready = !!settings?.demo || (!!settings?.configured && !!settings.model);
-  // The linked pages show the same scope as the analysis.
-  const open = (link: SourceLink) => {
-    if (shown) setPageScope(PAGE_SCOPE[shown.scope]);
-    navigate(sourceUrl(link, shown?.month ?? month));
-  };
+  // The scope is the app's own, so the linked pages show the same one.
+  const open = (link: SourceLink) => navigate(sourceUrl(link, shown?.month ?? month));
 
   return (
     <div className="max-w-[45rem] mx-auto pb-6">
       <h1 className="text-xl font-semibold">{t('nav_insights')}</h1>
       <p className="text-sm text-muted mb-5">{t('ai_insights_subtitle')}</p>
 
-      <InsightControls scope={scope} month={month} onScope={setScope} onMonth={setMonth} onGenerate={ready ? generate : undefined} generating={generating} />
+      <InsightControls month={month} onMonth={setMonth} onGenerate={ready ? generate : undefined} generating={generating} />
 
       {settings && !ready && <NoKeyNotice noModel={!!settings.configured} />}
       {error && <p role="alert" className="text-sm text-red-400 mt-4">{t(error === 'load' ? 'ai_insights_error_load' : 'ai_insights_error')}</p>}
@@ -55,7 +50,7 @@ export default function Insights() {
           {shown.fallback_reason && shown.fallback_reason !== 'no_data' && (
             <p className="text-xs text-muted">{t('ai_insights_fallback')}</p>
           )}
-          <InsightExtras shown={shown} generations={generations} onSelect={select} onNavigate={(path) => { setPageScope(PAGE_SCOPE[shown.scope]); navigate(path); }} />
+          <InsightExtras shown={shown} generations={generations} onSelect={select} onNavigate={navigate} />
         </section>
       )}
     </div>

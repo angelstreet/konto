@@ -1209,6 +1209,8 @@ export async function migrateDatabase() {
     payload TEXT NOT NULL
   )`);
   await db.execute('CREATE INDEX IF NOT EXISTS idx_ai_insights_user ON ai_insights(user_id, scope, month)');
+  // The professional side was first stored as "holding"; it is "pro" as on every other page.
+  await db.execute("UPDATE ai_insights SET scope = 'pro' WHERE scope = 'holding'");
   await db.execute(`CREATE TABLE IF NOT EXISTS ai_insight_dismissals (
     user_id INTEGER NOT NULL REFERENCES users(id),
     transaction_id INTEGER NOT NULL,

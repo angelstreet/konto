@@ -1,6 +1,7 @@
 import type { ProviderId } from '../assistant/providers.js';
 
-export type InsightScope = 'personal' | 'holding' | 'all';
+/** A number is one company, as in the scope filter of the other pages. */
+export type InsightScope = 'personal' | 'pro' | 'all' | number;
 export type Topic = 'net_worth' | 'spending' | 'rental' | 'portfolio' | 'unusual';
 /** `none`: nothing to compare. `info`: a count rather than a change. */
 export type Direction = 'up' | 'down' | 'stable' | 'none' | 'info';
@@ -93,6 +94,7 @@ export interface Wording {
 export interface Generation extends Wording {
   id: number;
   scope: InsightScope;
+  /** YYYY-MM, or YYYY for a whole year. */
   month: string;
   created_at: string;
   provider: ProviderId | null;

@@ -20,15 +20,29 @@ export function todayInParis(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(now);
 }
 
-export function isValidMonth(value: unknown, today: string): value is string {
-  return typeof value === 'string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value) && value <= today.slice(0, 7);
+/** A month (YYYY-MM) or a year (YYYY), begun already. */
+export function isValidPeriod(value: unknown, today: string): value is string {
+  return typeof value === 'string' && /^20\d{2}(-(0[1-9]|1[0-2]))?$/.test(value) && value <= today.slice(0, value.length);
 }
 
 /**
- * The month against the one before it. A month still running is compared with
- * the same number of days of the previous one (all of it when that is shorter).
+ * The month or year against the one before it. One still running is compared
+ * with the same days of the previous one (all of it when that is shorter).
  */
-export function equivalentPeriods(month: string, today: string): Periods {
+export function equivalentPeriods(period: string, today: string): Periods {
+  return period.length === 4 ? yearPeriods(period, today) : monthPeriods(period, today);
+}
+
+function yearPeriods(year: string, today: string): Periods {
+  const before = Number(year) - 1;
+  const end = year === today.slice(0, 4) ? today.slice(5, 10) : '12-31';
+  return {
+    current: { from: `${year}-01-01`, to: `${year}-${end}` },
+    previous: { from: `${before}-01-01`, to: `${before}-${end === '02-29' ? '02-28' : end}` },
+  };
+}
+
+function monthPeriods(month: string, today: string): Periods {
   const running = month === today.slice(0, 7);
   const before = shiftMonth(month, -1);
   const length = (m: string) => daysIn(Number(m.slice(0, 4)), Number(m.slice(5)));

@@ -1,7 +1,3 @@
-import type { InsightScope } from './types.js';
-
-export const SCOPES: readonly InsightScope[] = ['personal', 'holding', 'all'];
-
 /** Accounts whose debits and credits count as spending and income. */
 export const CASH_ACCOUNT_TYPES = new Set(['checking', 'savings']);
 /** Account types the net worth counts, as on the Patrimoine page. */

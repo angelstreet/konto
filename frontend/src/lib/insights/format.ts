@@ -1,5 +1,5 @@
 import { formatAmount, formatCurrencyAmount } from '../money';
-import { MONTHS_OFFERED, type SourceLink } from './constants';
+import { MONTHS_OFFERED, YEARS_OFFERED, type SourceLink } from './constants';
 import type { Figures, Generation, InsightLine, Metric } from './types';
 
 const HIDDEN = '•••';
@@ -65,12 +65,19 @@ export function recentMonths(now = new Date()): string[] {
   });
 }
 
+export const recentYears = (now = new Date()): string[] =>
+  Array.from({ length: YEARS_OFFERED }, (_, i) => String(now.getFullYear() - i));
+
 export const monthName = (month: string, locale: string) =>
   new Date(`${month}-15T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
 
 export function sourceUrl(link: SourceLink, month: string): string {
   const params = new URLSearchParams();
-  if (link.byMonth) { params.set('year', month.slice(0, 4)); params.set('month', String(Number(month.slice(5)))); }
+  if (link.byMonth) {
+    params.set('year', month.slice(0, 4));
+    // A whole year has no month to filter on.
+    if (month.length > 4) params.set('month', String(Number(month.slice(5))));
+  }
   if (link.category) params.set('category', link.category);
   const query = params.toString();
   return query ? `${link.path}?${query}` : link.path;

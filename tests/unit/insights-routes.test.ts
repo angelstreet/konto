@@ -104,9 +104,31 @@ describe('generating', () => {
     expect(JSON.parse(text).generation).toMatchObject({ source: 'template', fallback_reason: 'invalid_key', usage: { total: null } });
   });
 
+  it('covers one company over a whole year, against the year before', async () => {
+    await connect();
+    const company = await insert("INSERT INTO companies (user_id, name) VALUES (?, 'Societe Test')", [me]);
+    const account = await insert("INSERT INTO bank_accounts (user_id, company_id, name, type, usage) VALUES (?, ?, 'Compte Pro', 'checking', 'professional')", [me, company]);
+    const year = Number(MONTH.slice(0, 4));
+    for (const [date, amount] of [[`${year}-01-01`, -300], [`${year - 1}-01-01`, -200]]) {
+      await insert("INSERT INTO transactions (bank_account_id, date, amount, label) VALUES (?, ?, ?, 'CARTE FOURNITURE')", [account, date, amount]);
+    }
+    const { generation } = await (await generate({ scope: company, month: String(year) })).json() as any;
+    expect(generation).toMatchObject({ scope: company, month: String(year), figures: { spending: { current: 300, previous: 200 } } });
+    const stored = await (await call('GET', `/api/insights?scope=${company}&month=${year}`)).json() as any;
+    expect(stored.generations).toEqual([expect.objectContaining({ id: generation.id, scope: company })]);
+    expect(await list()).toEqual([]);
+  });
+
+  it('refuses a company of another user', async () => {
+    await connect();
+    const company = await insert("INSERT INTO companies (user_id, name) VALUES (?, 'Autre Societe')", [other]);
+    expect((await generate({ scope: company, month: MONTH })).status).toBe(404);
+    expect(sent).toEqual([]);
+  });
+
   it('refuses bad input and API keys', async () => {
     await connect();
-    for (const body of [{ scope: 'x', month: MONTH }, { scope: 'all', month: '2999-01' }, {}]) expect((await generate(body)).status).toBe(400);
+    for (const body of [{ scope: 'x', month: MONTH }, { scope: 'holding', month: MONTH }, { scope: 0, month: MONTH }, { scope: 'all', month: '2999' }, { scope: 'all', month: '2999-01' }, {}]) expect((await generate(body)).status).toBe(400);
     caller = { apiKeyUserId: me };
     expect((await generate()).status).toBe(403);
     expect(sent).toEqual([]);

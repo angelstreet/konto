@@ -15,14 +15,15 @@ async function rows<T>(sql: string, args: (string | number)[]): Promise<T[]> {
 
 export async function loadFigureInput(userId: number, scope: InsightScope, periods: Periods, today: string): Promise<FigureInput> {
   const month = periods.current.from.slice(0, 7);
-  const from = `${shiftMonth(month, -HISTORY_MONTHS)}-01`;
+  const history = `${shiftMonth(month, -HISTORY_MONTHS)}-01`;
+  const from = history < periods.previous.from ? history : periods.previous.from;
   await ensureSystemRules(userId);
   const [accounts, assets, transactions, snapshots, unmatched, dismissed, rates] = await Promise.all([
     rows<AccountRow>('SELECT id, type, usage, company_id, currency, provider, last_sync, sca_required, hidden FROM bank_accounts WHERE user_id = ?', [userId]),
     rows<AssetRow>('SELECT id, type, usage, company_id, property_usage FROM assets WHERE user_id = ?', [userId]),
     fetchClassifiedTransactions(userId, { from, to: periods.current.to }),
-    rows<SnapshotRow>('SELECT date, kind, ref_id, value FROM holding_snapshots WHERE user_id = ? AND date >= ? AND date <= ?',
-      [userId, addDays(periods.previous.to, -SNAPSHOT_MAX_AGE_DAYS), periods.current.to]),
+    rows<SnapshotRow>('SELECT date, kind, ref_id, value FROM holding_snapshots WHERE user_id = ? AND ((date >= ? AND date <= ?) OR (date >= ? AND date <= ?))',
+      [userId, ...[periods.previous.to, periods.current.to].flatMap((end) => [addDays(end, -SNAPSHOT_MAX_AGE_DAYS), end])]),
     rows<{ asset_id: number }>(`SELECT asset_id FROM smoobu_bookings WHERE user_id = ? AND matched = 0
       AND channel IN ('AIRBNB', 'BOOKING') AND departure >= ? AND departure <= ?`, [userId, periods.current.from, periods.current.to]),
     dismissedIds(userId),

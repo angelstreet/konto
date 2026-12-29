@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { resetDemoInsights } from '../../frontend/src/demo/insights';
 import { DEMO_GENERATION_DELAY_MS } from '../../frontend/src/demo/insightsConstants';
-import { footer } from '../../frontend/src/lib/insights/format';
+import { footer, sourceUrl } from '../../frontend/src/lib/insights/format';
 
 const store = new Map<string, string>();
 const network = vi.fn();
@@ -51,6 +51,16 @@ describe('demo AI insights', () => {
     expect(text).toContain('claude-opus-5-6');
     expect((await list()).generations).toHaveLength(1);
     expect(network).not.toHaveBeenCalled();
+  });
+
+  test('covers a company over a whole year', async () => {
+    const year = month.slice(0, 4);
+    const { generation } = await call('/insights', 'POST', { scope: 1, month: year });
+    expect(generation.periods.current.from).toBe(`${year}-01-01`);
+    expect(generation.periods.previous.from).toBe(`${Number(year) - 1}-01-01`);
+    expect(generation.figures.unusual[0].date).toBe(`${year}-01-01`);
+    expect((await call(`/insights?scope=1&month=${year}`)).generations).toHaveLength(1);
+    expect(sourceUrl({ path: '/transactions', labelKey: '', byMonth: true }, year)).toBe(`/transactions?year=${year}`);
   });
 
   test('opens empty again when the page is reopened', async () => {

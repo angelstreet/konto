@@ -33,7 +33,7 @@ All routes are under the `/konto` base path.
 | `/bilan` | `Bilan` | Annual balance sheet (bilan annuel) |
 | `/invoices` | `Invoices` | Invoice management with Google Drive scanning & transaction matching |
 | `/assistant` | `OpenAssistant` | Opens the chat panel (floating button on every page): chat over the user's own data, with their own AI provider key |
-| `/analyses-ia` | `Insights` | A few lines about one month, generated on request with the Assistant's provider |
+| `/analyses-ia` | `Insights` | A few lines about one month or year, generated on request with the Assistant's provider |
 | `/onboarding` | `Onboarding` | New user onboarding wizard |
 | `/analysis` | ComingSoon | Placeholder |
 | `/cashflow` | ComingSoon | Placeholder |
@@ -214,11 +214,11 @@ All endpoints are prefixed with `/api/`.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/insights?scope=&month=` | Stored generations (`scope`: `personal`, `holding`, `all`); never generates |
-| POST | `/api/insights` | Compute the month's figures and word them; returns time, tokens and model |
+| GET | `/api/insights?scope=&month=` | Stored generations (`scope`: `all`, `personal`, `pro` or a company id; `month`: `YYYY-MM`, or `YYYY` for a year); never generates |
+| POST | `/api/insights` | Compute the period's figures and word them; returns time, tokens and model |
 | POST | `/api/insights/dismissals` | Mark an unusual expense as normal |
 
-Konto computes every figure (`backend/src/insights/`). The provider gets topics, directions and placeholders only; an answer holding a number of its own is replaced by fixed templates. Holding means the professional side (companies and SCIs).
+Konto computes every figure (`backend/src/insights/`). The provider gets topics, directions and placeholders only; an answer holding a number of its own is replaced by fixed templates. The scopes are those of the app-wide filter (`ScopeSelect`).
 
 #### Export / Import
 | Method | Path | Description |
