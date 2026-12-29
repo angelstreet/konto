@@ -231,7 +231,7 @@ router.get('/api/bank/manage', async (c) => {
       args: [sha256(t)],
     });
     if (row.rows.length === 0) {
-      return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Lien expiré', detail: 'Relancez la gestion des comptes depuis Konto.' }), 410);
+      return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Lien expiré', detail: 'Ce lien a déjà servi ou n’est plus valable.' }), 410);
     }
     userId = Number((row.rows[0] as any).user_id);
     await db.execute({ sql: "UPDATE reconnect_tokens SET used_at = datetime('now') WHERE id = ?", args: [(row.rows[0] as any).id] });
@@ -240,7 +240,7 @@ router.get('/api/bank/manage', async (c) => {
   }
   const url = await buildManageUrl(userId, c.req.query('lang') || 'fr', c.req.query('connection_id') || null);
   if (!url) {
-    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Gestion des comptes indisponible', detail: 'Réessayez dans quelques minutes.' }), 502);
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Gestion des comptes indisponible', detail: 'Ouvrez Konto pour vérifier l’état de cette banque.' }), 502);
   }
   return c.redirect(url, 302);
 });
@@ -413,7 +413,7 @@ router.get('/api/bank-callback', async (c) => {
     }
 
     return c.html(connectionPage({
-      service: 'bank', status: 'success', title: 'Banque reconnectée', detail: 'L’accès à votre banque est renouvelé.', notifyAccounts: true,
+      service: 'bank', status: 'success', title: 'Banque mise à jour', detail: 'Retrouvez vos comptes dans Konto.', notifyAccounts: true,
     }));
   }
 
