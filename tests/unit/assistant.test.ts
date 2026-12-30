@@ -178,6 +178,9 @@ describe('tools', () => {
     expect(article.text).toMatch(/imp[ôo]t/i);
     expect(article.text).not.toContain('[hidden]');
     expect(JSON.parse((await run('search_tax_code', { query: 'dividendes' })).content).results.length).toBeGreaterThan(0);
+    const limits = JSON.parse((await run('get_tax_article', { article: 'L. 233-9', date: '2027-01-01' })).content);
+    expect(limits).toMatchObject({ in_force: true, on: '2027-01-01', text: expect.stringContaining('37 500') });
+    expect(await run('search_tax_code', { query: 'TVA', date: '2027' })).toMatchObject({ isError: true });
     expect(await run('get_tax_article', { article: '99999' })).toMatchObject({ isError: true });
     // The test network answers 503 here.
     expect(await run('search_tax_guidance', { query: 'dividendes' })).toMatchObject({ isError: true, content: expect.stringContaining('did not answer') });

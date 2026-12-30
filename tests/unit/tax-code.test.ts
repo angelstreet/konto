@@ -33,7 +33,10 @@ describe('tax code copy', () => {
 
   it('warns when the copy is old, and never shows the placeholder date', () => {
     expect(searchTaxCode('TVA', { on: '2100-01-01' })).toHaveProperty('warning');
-    expect(getTaxArticle('219', { on: '2026-12-31' })).not.toHaveProperty('warning');
+    const asOf = searchTaxCode('TVA').updated;
+    expect(searchTaxCode('TVA', { on: asOf, now: '2100-01-01' }).warning).toContain('days old');
+    expect(getTaxArticle('219', { on: asOf, now: asOf })).not.toHaveProperty('warning');
+    expect(getTaxArticle('219', { on: '2020-01-01', now: asOf })).toHaveProperty('warning', expect.stringContaining('may be missing'));
     expect(JSON.stringify(getTaxArticle('1647', { on: '2026-12-31' }))).not.toContain('2222-02-22');
     const undated = readFileSync('backend/data/tax-code-fr/articles.jsonl', 'utf8').split('\n').filter((l) => l.includes('"start":"2222-02-22"'));
     for (const l of undated) expect(getTaxArticle(JSON.parse(l).num, { on: '2026-12-31' })?.from).not.toBe('2222-02-22');
