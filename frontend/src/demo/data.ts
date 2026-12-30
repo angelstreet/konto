@@ -587,7 +587,7 @@ function buildPensionDocuments(now: Date): StoredPensionDocument[] {
         disability: { pension: 28000, child: 5600, waitMonths: 24, waiverMonths: 3 },
         death: { partner: 16800, orphan: 5600, lumpWithPartner: 0, lumpWithoutPartner: 42000 },
         contacts: { phone: null, email: null, agency: null, agencyPhone: null, insurerAddress: null },
-        unread: [],
+        unread: [], unchecked: [],
       },
     },
     {

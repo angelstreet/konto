@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { parsePensionDocument, type FrenchStatement, type SwissCertificate } from '../../backend/src/services/pensionDocuments';
+import { parsePensionDocument, type FrenchStatement, swissAmounts, type SwissCertificate } from '../../backend/src/services/pensionDocuments';
 import { ageOn, yearlyPayments } from '../../frontend/src/lib/pension';
 import { rowsOf } from '../../frontend/src/lib/textRows';
 import { generateDemoData } from '../../frontend/src/demo/data';
@@ -94,6 +94,34 @@ describe('reading a pension certificate', () => {
     expect(paid.unread).toContain('contributions');
   });
 
+  it('never drops the thousands of a misread amount', () => {
+    for (const ok of ["12'345.00", '12"345.00', '12′345.00', "12'’345.00", '12 345.00', "nach 24 Monaten 12'345.00 *"]) expect(swissAmounts(ok), ok).toEqual([12345]);
+    for (const cut of ['12*345.00', '12-345.00', '12° 345.00', "12'3 45.00", "l2'345.00", "1 2'345.00", "1.00   12*345.00"]) expect(swissAmounts(cut), cut).toEqual([]);
+    expect(swissAmounts("0.00 200'100.00")).toEqual([0, 200100]);
+    const cert = swiss(SWISS.replace("16'800.00", '16*800.00'));
+    expect(cert.death.partner).toBeNull();
+    expect(cert.unread).toContain('death');
+  });
+
+  it('names the figures that nothing in the document confirms', () => {
+    expect(swiss().unchecked).toEqual([]);
+    expect(swiss(SWISS.replace("16'800.00", "76'800.00")).unchecked).toEqual(['death']);
+    const pay = (insured: string) => swiss(SWISS.replace('Zivilstand', `Jahreslohn   99'000.00\nVersicherter Lohn   ${insured}\nZivilstand`)).unchecked;
+    expect(pay("84'000.00")).toEqual(['salary']);
+    expect(pay("34'000.00")).toEqual(['salary', 'insured_salary']);
+  });
+
+  it('keeps the letters of the contract number', () => {
+    expect(swiss().contract).toBe('1/00000/AA');
+  });
+
+  it('reads an endless line in no time', () => {
+    const started = Date.now();
+    parsePensionDocument([`${SWISS}\n${'a'.repeat(190_000)}`]);
+    for (const junk of ['1'.repeat(150_000), '1 '.repeat(75_000)]) parsePensionDocument([FRENCH.replace('Agirc-Arrco 120', `${junk}\nAgirc-Arrco 120`)]);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
   it('refuses other documents and unreadable ones', () => {
     expect(parsePensionDocument(['Facture 12'])).toEqual({ error: 'unknown_document' });
     expect(parsePensionDocument([SWISS.replace(/Erreichen Pensionierung \S+/, '')])).toEqual({ error: 'incomplete' });
@@ -114,6 +142,12 @@ describe('reading a career statement', () => {
     const s = french(FRENCH.replace('120,25', '720,25'));
     expect(s.points).not.toHaveProperty('Agirc-Arrco');
     expect(s.unread).toContain('Agirc-Arrco');
+  });
+});
+
+describe('a scheme Konto does not know', () => {
+  it('is reported, so the points do not look complete', () => {
+    expect(french(FRENCH.replace('2030   4 trim.', '2030   4 trim.\nCNAVPL 512 pts')).unread).toEqual(['other_scheme']);
   });
 });
 
@@ -186,6 +220,15 @@ describe('retirement documents API', () => {
     expect((await db.execute({ sql: 'SELECT * FROM pension_document_pages WHERE document_id = ?', args: [id] })).rows).toHaveLength(1);
   });
 
+  it('keeps two certificates of the same date apart', async () => {
+    const res = await call('POST', '', { pages: [{ text: SWISS.replace('1/00000/AA', '2/00000/BB'), image }] });
+    expect(await list()).toHaveLength(2);
+    await call('DELETE', `/${(await res.json()).document.id}`);
+    expect(await list()).toHaveLength(1);
+    expect((await call('GET', '/abc/pages')).status).toBe(404);
+    expect((await call('DELETE', '/abc')).status).toBe(404);
+  });
+
   it('deletes a document with its pages', async () => {
     const [{ id }] = await list();
     expect((await call('DELETE', `/${id}`)).status).toBe(200);
@@ -220,7 +263,7 @@ describe('retirement texts', () => {
     const used = files.flatMap(f => [...readFileSync(`frontend/src/${f}.tsx`, 'utf8').matchAll(/'(retirement_\w+)'/g)].map(m => m[1]));
     const route = readFileSync('backend/src/routes/retirement.ts', 'utf8');
     const codes = [...route.matchAll(/code: '(\w+)'/g)].map(m => m[1]);
-    for (const key of [...used, ...[...codes, 'unknown_document', 'incomplete', 'not_pdf', 'too_many_pages', 'failed', 'demo', 'delete'].map(c => `retirement_error_${c}`)]) {
+    for (const key of [...used, ...[...codes, 'unknown_document', 'incomplete', 'not_pdf', 'too_many_pages', 'failed', 'demo', 'delete'].map(c => `retirement_error_${c}`), ...['salary', 'insured_salary', 'disability', 'death'].map(c => `retirement_unchecked_${c}`)]) {
       for (const text of texts) expect(text[key] ?? text[`${key}_other`], key).toBeTruthy();
     }
   });

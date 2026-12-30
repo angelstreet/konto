@@ -42,7 +42,11 @@ export interface SwissCertificate {
   contacts: { phone: string | null; email: string | null; agency: string | null; agencyPhone: string | null; insurerAddress: string | null };
   /** Blocks present in the document but left out because they could not be read safely. */
   unread: string[];
+  /** Figures shown that nothing else in the document confirms. */
+  unchecked: UncheckedFigure[];
 }
+
+export type UncheckedFigure = 'salary' | 'insured_salary' | 'disability' | 'death';
 
 export interface CareerYear { year: number; quarters: number; points: Record<string, number> }
 
@@ -65,6 +69,7 @@ export type PensionReading = { document: PensionDocument } | { error: 'unknown_d
 
 /** Lower case without accents. Same length as its input, so positions carry over. */
 const plain = (s: string) => Array.from(s.normalize('NFC'), ch => ch.normalize('NFD')[0].toLowerCase()).join('');
+const MAX_LINE = 500;
 const near = (a: number, b: number, tolerance = 0.02) => Math.abs(a - b) <= tolerance + 1e-9;
 
 function isoDate(day: string, month: string, year: string): string | null {
@@ -81,11 +86,23 @@ const frenchDate = (text: string | undefined) => {
   return m ? isoDate(m[1], m[2], m[3]) : null;
 };
 
-/** Swiss amounts of a line, left to right: 12'345.00. Recognition may double or bend the apostrophe. */
+// Recognition may double or bend the apostrophe of 12'345.00, or read it as a quote.
+const SWISS_AMOUNT = /(?<![^\s|])\d{1,3}(?:(?:['’‘`´′"“”„]{1,2} ?| )\d{3})*[.,]\d{2}(?!\d)/g;
+/** Digits just before an amount that are not an amount themselves: its thousands, misread. */
+const LOST_THOUSANDS = /\d ?[^\s\d]{0,2} ?$/;
+
+/** Swiss amounts of a line, left to right. None at all when one of them is cut, as in 12*345.00. */
 export function swissAmounts(line: string): number[] {
   const text = line.replace(/\d{2}\.\d{2}\.\d{4}/g, '|');
-  return [...text.matchAll(/(?<![\d.,'’])\d{1,3}(?:(?:['’‘`´]{1,2} ?| )\d{3})*[.,]\d{2}(?!\d)/g)]
-    .map(m => Number(m[0].replace(/[^\d.,]/g, '').replace(',', '.')));
+  const found = [...text.matchAll(SWISS_AMOUNT)];
+  let end = 0;
+  for (const m of found) {
+    if (LOST_THOUSANDS.test(text.slice(end, m.index))) return [];
+    end = m.index! + m[0].length;
+  }
+  // Every "345.00" on the line must belong to an amount that was read whole.
+  if ((text.match(/\d[.,]\d{2}(?!\d)/g) ?? []).length !== found.length) return [];
+  return found.map(m => Number(m[0].replace(/[^\d.,]/g, '').replace(',', '.')));
 }
 
 const lastAmount = (line: string): number | undefined => swissAmounts(line).slice(-1)[0];
@@ -115,13 +132,17 @@ function readSwiss(pages: string[]): PensionReading {
     const m = keys[i].match(label)!;
     return lines[i].slice(m.index! + m[0].length).match(value)?.[0].trim() ?? null;
   };
-  const amount = (label: RegExp) => {
+  const unread: string[] = [];
+  /** The amount after a label, 0 for a printed dash. `block` is reported when it cannot be read. */
+  const amount = (label: RegExp, block: string) => {
     const i = find(label);
     if (i < 0) return null;
     const m = keys[i].match(label)!;
-    return lastAmount(lines[i].slice(m.index! + m[0].length)) ?? null;
+    const rest = lines[i].slice(m.index! + m[0].length);
+    const value = lastAmount(rest) ?? (/\s[-–—]\s*\**\s*$/.test(rest) ? 0 : null);
+    if (value === null && !unread.includes(block)) unread.push(block);
+    return value;
   };
-  const unread: string[] = [];
 
   const effectiveOn = swissDate(after(/gultig ab\s*/) ?? undefined);
   const retirementOn = swissDate(after(/erreichen pensionierung\s*/) ?? after(/altersrente bei pensionierung am\s*/) ?? undefined);
@@ -181,12 +202,33 @@ function readSwiss(pages: string[]): PensionReading {
     else unread.push('contributions');
   }
 
-  const salary = amount(/jahreslohn/), insuredSalary = amount(/versicherter lohn/);
+  const salary = amount(/jahreslohn/, 'salary');
+  let insuredSalary = amount(/versicherter lohn/, 'insured_salary');
+  if (insuredSalary !== null && salary !== null && insuredSalary > salary) { insuredSalary = null; unread.push('insured_salary'); }
+  const disability = { pension: amount(/jahrliche invalidenrente/, 'disability'), child: amount(/jahrliche invaliden-? ?kinderrente/, 'disability') };
+  const death = {
+    partner: amount(/jahrliche partnerrente/, 'death'), orphan: amount(/jahrliche waisenrente/, 'death'),
+    lumpWithPartner: amount(/todesfallkapital.*zusatzlich zur partnerrente/, 'death'),
+    lumpWithoutPartner: amount(/todesfallkapital.*wenn keine partnerrente/, 'death'),
+  };
+
+  // These stand alone in the document. Some still confirm each other: savings are a round
+  // share of the insured salary, and most plans pay a child 20% and a partner 60% of the
+  // disability pension. What nothing confirms is reported, so the page can say so.
+  const unchecked: UncheckedFigure[] = [];
+  if (salary !== null) unchecked.push('salary');
+  if (insuredSalary !== null) {
+    const share = contributions ? (contributions.employer.savings + contributions.employee.savings) / insuredSalary * 100 : NaN;
+    if (!(share >= 1 && share <= 40 && near(share * 2, Math.round(share * 2), 0.01))) unchecked.push('insured_salary');
+  }
+  const partOf = (part: number | null, share: number) => part !== null && !!disability.pension && near(part, disability.pension * share, 1.01);
+  if ((disability.pension !== null || disability.child !== null) && !partOf(disability.child, 0.2)) unchecked.push('disability');
+  if (death.lumpWithPartner || death.lumpWithoutPartner
+    || (death.partner !== null && !partOf(death.partner, 0.6)) || (death.orphan !== null && !partOf(death.orphan, 0.2))) unchecked.push('death');
   const months = (label: RegExp) => {
     const i = find(label);
     return i < 0 ? null : Number(keys[i].match(/nach (\d{1,2}) monaten/)?.[1]) || null;
   };
-  const lumpTop = lineOf(/todesfallkapital.*zusatzlich zur partnerrente/);
 
   // The letterhead: foundation on the left, employer on the right.
   const head = lines.slice(Math.max(find(/gultig ab/), 0) + 1, Math.max(find(/ihre personalien/), 0)).slice(0, 6)
@@ -195,7 +237,7 @@ function readSwiss(pages: string[]): PensionReading {
   const plan = find(/pensionskassenausweis/);
 
   const sexKey = after(/geschlecht\s+/, /\S+/);
-  const mail = all.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0] ?? null;
+  const mail = all.match(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/)?.[0] ?? null;
   const agency = all.match(/Generalagentur\s+([^,\n]+(?:,\s*\d{4}\s[^,\n]+)?),\s*Tel\.?\s*(\+?[\d ]{8,}\d)/);
   const insurerStreet = find(/^\W*axa leben ag/);
   const insurer = insurerStreet < 0 ? [] : lines.slice(insurerStreet + 1, insurerStreet + 3).map(l => l.trim().split(/ {3,}/)[0]);
@@ -203,7 +245,7 @@ function readSwiss(pages: string[]): PensionReading {
   return {
     document: {
       country: 'CH', provider: 'AXA', effectiveOn, issuedOn: swissDate(after(/erstellt am\s*/) ?? undefined),
-      contract: after(/vertrag nr\.?\s*/, /[\d/.-]+/),
+      contract: after(/vertrag nr\.?\s*/, /[\dA-Z/.-]+/i),
       planName: plan > 0 && !/\d/.test(lines[plan - 1]) && lines[plan - 1].trim().length > 5 ? lines[plan - 1].trim() : null,
       planCode: lineOf(/gultig ab.*vertrag nr/)?.match(/ {3,}([A-Z0-9]{2,8})\s*$/)?.[1] ?? null,
       foundation: left.length ? left.join(', ') : null,
@@ -215,24 +257,20 @@ function readSwiss(pages: string[]): PensionReading {
       insuranceNumber: all.match(/\b756\.\d{4}\.\d{4}\.\d{2}\b/)?.[0] ?? null,
       insuredSince: swissDate(after(/versicherungsbeginn\s*/) ?? undefined),
       retirementOn,
-      salary, insuredSalary: insuredSalary !== null && salary !== null && insuredSalary > salary ? null : insuredSalary,
+      salary, insuredSalary,
       conversionRate: rateOk ? conversionRate : null,
       withInterest, withoutInterest, raisedToMinimum: raisedToMinimum && !!withInterest, contributions,
       disability: {
-        pension: amount(/jahrliche invalidenrente/), child: amount(/jahrliche invaliden-? ?kinderrente/),
+        ...disability,
         waitMonths: months(/jahrliche invalidenrente/), waiverMonths: months(/beitragsbefreiung/),
       },
-      death: {
-        partner: amount(/jahrliche partnerrente/), orphan: amount(/jahrliche waisenrente/),
-        lumpWithPartner: lumpTop === undefined ? null : lastAmount(lumpTop) ?? (/[-–—]\s*$/.test(lumpTop) ? 0 : null),
-        lumpWithoutPartner: amount(/todesfallkapital.*wenn keine partnerrente/),
-      },
+      death,
       contacts: {
         phone: all.match(/Team BVG[^\n]*?Tel\.?\s*(\+?[\d ]{8,}\d)/)?.[1] ?? null, email: mail,
         agency: agency?.[1].trim() ?? null, agencyPhone: agency?.[2] ?? null,
         insurerAddress: insurer.length === 2 && /^\d{4} /.test(insurer[1]) ? insurer.join(', ') : null,
       },
-      unread,
+      unread, unchecked,
     },
   };
 }
@@ -251,11 +289,11 @@ function readFrench(pages: string[]): PensionReading {
   const quartersRequired = Number(text.match(/(\d{2,3}) trimestres sont requis/)?.[1]);
   const quartersRecorded = Number(text.match(/vous en avez enregistre (\d{1,3})/)?.[1]);
   if (!effectiveOn || !(quartersRequired >= 100 && quartersRequired <= 250) || !(quartersRecorded >= 0)) return { error: 'incomplete' };
+  const unread: string[] = [];
   // The document prints what is left too: the three figures must agree.
   const left = text.match(/reste (\d{1,3}) trimestres/)?.[1] ?? text.match(/(\d{1,3}) trimestres a obtenir/)?.[1];
   if (left !== undefined && Math.max(quartersRequired - quartersRecorded, 0) !== Number(left)) return { error: 'incomplete' };
 
-  const unread: string[] = [];
   let years: CareerYear[] = [];
   let inside = false;
   for (const key of keys) {
@@ -266,10 +304,12 @@ function readFrench(pages: string[]): PensionReading {
     if (start) years.push({ year: Number(start[1]), quarters: Number(start[2]), points: {} });
     const row = years[years.length - 1];
     // Recognition reads "0 pts" as "Opts".
-    const points = key.match(/(\d[\d ]*(?:[.,]\d{1,2})?|\bo) ?pts/)?.[1];
-    if (!row || points === undefined) continue;
-    const before = key.slice(0, key.search(/(\d[\d ]*(?:[.,]\d{1,2})?|\bo) ?pts/));
+    const found = key.match(/(\d[\d ]{0,12}(?:[.,]\d{1,2})?|\bo) ?pts/);
+    if (!row || !found) continue;
+    const points = found[1], before = key.slice(0, found.index);
     const scheme = SCHEMES.find(([, re]) => re.test(before))?.[0];
+    // A scheme Konto does not know: say that the points shown are not all of them.
+    if (!scheme && points !== 'o' && frenchNumber(points) && !unread.includes('other_scheme')) unread.push('other_scheme');
     if (scheme) row.points[scheme] = Math.round(((row.points[scheme] ?? 0) + (points === 'o' ? 0 : frenchNumber(points))) * 100) / 100;
   }
 
@@ -303,7 +343,9 @@ function readFrench(pages: string[]): PensionReading {
 }
 
 /** `pages` is the text of each page, one line per row, columns set apart by several spaces. */
-export function parsePensionDocument(pages: string[]): PensionReading {
+export function parsePensionDocument(raw: string[]): PensionReading {
+  // No row of these documents is near this long. Cutting it bounds the time any pattern takes.
+  const pages = raw.map(page => page.split('\n').map(line => line.slice(0, MAX_LINE)).join('\n'));
   const text = plain(pages.join('\n'));
   if (/pensionskassenausweis/.test(text) && /\baxa\b/.test(text)) return readSwiss(pages);
   if (/releve de carriere/.test(text) && /info[- ]?retraite/.test(text)) return readFrench(pages);

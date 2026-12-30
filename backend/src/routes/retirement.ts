@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { Hono } from 'hono';
 import db from '../db.js';
 import { getUserId } from '../shared.js';
@@ -16,6 +17,18 @@ const MAX_TEXT = 200_000;
 // The hosted app refuses requests over 4.5 MB.
 const MAX_IMAGES = 4_000_000;
 const IMAGE = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * Tells two certificates of the same date apart (two employers, two plans). Keyed, because
+ * it is stored in clear and the numbers it is made of are short enough to guess.
+ */
+function identityOf(document: PensionDocument): string {
+  if (document.country !== 'CH') return '';
+  const parts = [document.contract, document.planCode, document.insuranceNumber].map(p => (p ?? '').toUpperCase().replace(/[^0-9A-Z]/g, ''));
+  return createHmac('sha256', process.env.DB_ENCRYPTION_KEY ?? '').update(parts.join('|')).digest('hex');
+}
+
+const idOf = (value: string) => { const id = Number(value); return Number.isSafeInteger(id) && id > 0 ? id : null; };
 
 function documentRow(row: any) {
   let details: PensionDocument | null = null;
@@ -57,26 +70,28 @@ router.post('/api/retirement/documents', async (c) => {
   const { country, effectiveOn } = reading.document;
   // The same document imported again replaces the first copy. One batch, so a failure
   // half way never loses the copy that was there.
-  const same = 'SELECT id FROM pension_documents WHERE user_id = ? AND country = ? AND effective_on = ?';
-  const key = [userId, country, effectiveOn];
+  const same = 'SELECT id FROM pension_documents WHERE user_id = ? AND country = ? AND effective_on = ? AND identity = ?';
+  const key = [userId, country, effectiveOn, identityOf(reading.document)];
   await db.batch([
     { sql: `DELETE FROM pension_document_pages WHERE document_id IN (${same})`, args: key },
-    { sql: 'DELETE FROM pension_documents WHERE user_id = ? AND country = ? AND effective_on = ?', args: key },
-    { sql: 'INSERT INTO pension_documents (user_id, country, effective_on, extracted) VALUES (?, ?, ?, ?)', args: [...key, encrypt(JSON.stringify(reading.document))] },
+    { sql: 'DELETE FROM pension_documents WHERE user_id = ? AND country = ? AND effective_on = ? AND identity = ?', args: key },
+    { sql: 'INSERT INTO pension_documents (user_id, country, effective_on, identity, extracted) VALUES (?, ?, ?, ?, ?)', args: [...key, encrypt(JSON.stringify(reading.document))] },
     ...images.map((image, i) => ({
       sql: `INSERT INTO pension_document_pages (document_id, page, image) VALUES ((${same}), ?, ?)`, args: [...key, i + 1, encrypt(image)],
     })),
   ], 'write');
-  const row = await db.execute({ sql: `${SELECT} WHERE d.user_id = ? AND d.country = ? AND d.effective_on = ?`, args: key });
+  const row = await db.execute({ sql: `${SELECT} WHERE d.user_id = ? AND d.country = ? AND d.effective_on = ? AND d.identity = ?`, args: key });
   return c.json({ document: documentRow(row.rows[0]) });
 });
 
 router.get('/api/retirement/documents/:id/pages', async (c) => {
   const userId = await getUserId(c);
+  const id = idOf(c.req.param('id'));
+  if (!id) return c.json({ error: 'Not found' }, 404);
   const rows = await db.execute({
     sql: `SELECT p.image FROM pension_document_pages p JOIN pension_documents d ON d.id = p.document_id
           WHERE d.id = ? AND d.user_id = ? ORDER BY p.page`,
-    args: [Number(c.req.param('id')), userId],
+    args: [id, userId],
   });
   c.header('Cache-Control', 'no-store');
   return c.json({ pages: rows.rows.map((r: any) => decrypt(r.image)) });
@@ -84,7 +99,9 @@ router.get('/api/retirement/documents/:id/pages', async (c) => {
 
 router.delete('/api/retirement/documents/:id', async (c) => {
   const userId = await getUserId(c);
-  const args = [Number(c.req.param('id')), userId];
+  const id = idOf(c.req.param('id'));
+  if (!id) return c.json({ error: 'Not found' }, 404);
+  const args = [id, userId];
   await db.batch([
     { sql: 'DELETE FROM pension_document_pages WHERE document_id IN (SELECT id FROM pension_documents WHERE id = ? AND user_id = ?)', args },
     { sql: 'DELETE FROM pension_documents WHERE id = ? AND user_id = ?', args },

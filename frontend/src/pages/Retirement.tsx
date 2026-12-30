@@ -147,7 +147,11 @@ export default function Retirement() {
                 {ofCountry.length > 1 && (
                   <select aria-label={t('retirement_document_date')} value={current.id} onChange={e => setChosen(Number(e.target.value))}
                     className="bg-surface-hover border border-border rounded-lg px-3 min-h-[44px] text-sm">
-                    {ofCountry.map(d => <option key={d.id} value={d.id}>{f.date(d.effective_on)}</option>)}
+                    {ofCountry.map(d => {
+                      const twin = ofCountry.some(o => o.id !== d.id && o.effective_on === d.effective_on);
+                      const contract = d.details.country === 'CH' ? d.details.contract : null;
+                      return <option key={d.id} value={d.id}>{f.date(d.effective_on)}{twin && contract && ` · ${contract}`}</option>;
+                    })}
                   </select>
                 )}
                 {importButton}
@@ -172,6 +176,9 @@ export default function Retirement() {
             {error && <p role="alert" className="px-4 sm:px-5 pb-4 text-sm text-red-400 flex items-center justify-center gap-2"><CircleAlert size={16} className="flex-shrink-0" aria-hidden />{t(`retirement_error_${error}`)}</p>}
             {!!details?.unread.length && (
               <p className="px-4 sm:px-5 pb-4 text-[13px] text-muted flex items-center gap-2"><CircleAlert size={16} className="flex-shrink-0" aria-hidden />{t('retirement_unread')}</p>
+            )}
+            {details?.country === 'CH' && details.unchecked.length > 0 && (
+              <p className="px-4 sm:px-5 pb-4 text-[13px] text-muted">{t('retirement_unchecked', { list: details.unchecked.map(k => t(`retirement_unchecked_${k}`)).join(', ') })}</p>
             )}
             {current && (
               <Sections key={current.id}>

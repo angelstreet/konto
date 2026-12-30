@@ -225,13 +225,14 @@ Konto computes every figure (`backend/src/insights/`). The provider gets topics,
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/retirement/documents` | The user's pension documents, decrypted, newest first |
-| POST | `/api/retirement/documents` | Save one document from its recognised text and page images. Same country and date replaces |
+| POST | `/api/retirement/documents` | Save one document from its recognised text and page images. Same country, date and contract replaces |
 | GET | `/api/retirement/documents/:id/pages` | Page images of one document |
 | DELETE | `/api/retirement/documents/:id` | Delete a document and its pages |
 
 The PDF never leaves the browser as a file: `frontend/src/lib/documentReader.ts` takes the text layer, or recognises
 scanned pages with the bundled Tesseract files, and sends text and page images. `backend/src/services/pensionDocuments.ts`
-turns the text into figures. A figure that fails its arithmetic check is left out and listed in `unread`. Amounts stay in
+turns the text into figures. A figure that fails its arithmetic check is left out and listed in `unread`; one that nothing confirms is listed in
+`unchecked`, and the page asks to compare it with the PDF. Amounts stay in
 the document's currency and are not part of net worth.
 
 #### Export / Import
@@ -434,7 +435,7 @@ neither has `ON DELETE CASCADE` — and unlink any asset referencing it through
 ### `pension_documents` / `pension_document_pages`
 | Column | Type | Description |
 |--------|------|-------------|
-| user_id, country, effective_on | UNIQUE | One document per country and date |
+| user_id, country, effective_on, identity | UNIQUE | One document per country, date and contract (`identity` is a keyed hash) |
 | extracted | TEXT | Figures and personal details as JSON, encrypted with `DB_ENCRYPTION_KEY` |
 | document_id, page | PK | Page of a document, deleted with it |
 | image | TEXT | Page image, encrypted with `DB_ENCRYPTION_KEY` |

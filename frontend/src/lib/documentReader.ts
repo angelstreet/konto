@@ -8,6 +8,8 @@ import coreUrl from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
 import germanUrl from '@tesseract.js-data/deu/4.0.0_best_int/deu.traineddata.gz?url';
 import frenchUrl from '@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz?url';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import jpxUrl from 'pdfjs-dist/wasm/openjpeg.wasm?url';
+import qcmsUrl from 'pdfjs-dist/wasm/qcms_bg.wasm?url';
 import { rowsOf, type TextPiece } from './textRows';
 
 export interface ReadPage { text: string; image: string }
@@ -55,19 +57,36 @@ function fittedImage(source: HTMLCanvasElement, budget: number): string {
 
 async function startRecogniser(language: ReadingLanguage) {
   const { createWorker } = await import('tesseract.js');
-  // The library appends "/deu.traineddata.gz" to this address. After a "#" that is dropped,
-  // which leaves the built file with its own name.
-  const langPath = `${absolute(language === 'deu' ? germanUrl : frenchUrl)}#`;
-  // It never settles its promise when the language fails to load: errorHandler is the only signal.
-  const recogniser = await new Promise<import('tesseract.js').Worker>((resolve, reject) => {
-    createWorker(language, 1, {
-      workerPath: absolute(workerUrl), corePath: absolute(coreUrl), langPath, workerBlobURL: false, cacheMethod: 'none',
-      errorHandler: (e: unknown) => reject(new Error(String(e))),
-    }).then(resolve, reject);
-  });
-  // One block of rows, and keep the gaps: they are what sets the columns apart.
-  await recogniser.setParameters({ tessedit_pageseg_mode: '6' as never, preserve_interword_spaces: '1' });
-  return recogniser;
+  // Fetched here first: when the library fails to load a language, it leaves its worker
+  // running with no way to stop it.
+  const res = await fetch(language === 'deu' ? germanUrl : frenchUrl);
+  if (!res.ok) throw new Error(`Language file: ${res.status}`);
+  const local = URL.createObjectURL(await res.blob());
+  try {
+    const recogniser = await new Promise<import('tesseract.js').Worker>((resolve, reject) => {
+      createWorker(language, 1, {
+        // The library appends "/deu.traineddata.gz" to langPath: after a "#", that is ignored.
+        workerPath: absolute(workerUrl), corePath: absolute(coreUrl), langPath: `${local}#`, workerBlobURL: false, cacheMethod: 'none',
+        // Its promise never settles on a failure: this is the only signal.
+        errorHandler: (e: unknown) => reject(new Error(String(e))),
+      }).then(resolve, reject);
+    });
+    // One block of rows, and keep the gaps: they are what sets the columns apart.
+    await recogniser.setParameters({ tessedit_pageseg_mode: '6' as never, preserve_interword_spaces: '1' });
+    return recogniser;
+  } finally {
+    URL.revokeObjectURL(local);
+  }
+}
+
+/** Gives pdf.js its picture decoders. Without them a scan stored as JPEG 2000 comes out blank. */
+class Decoders {
+  async fetch({ filename }: { filename: string }) {
+    const url = ({ 'openjpeg.wasm': jpxUrl, 'qcms_bg.wasm': qcmsUrl } as Record<string, string>)[filename];
+    const res = url ? await fetch(url) : null;
+    if (!res?.ok) throw new Error(`Decoder ${filename} not available`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
 }
 
 export async function readPdf(file: File, language: ReadingLanguage, onProgress: (page: number, pages: number) => void): Promise<ReadPage[]> {
@@ -77,7 +96,7 @@ export async function readPdf(file: File, language: ReadingLanguage, onProgress:
 
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-  const pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise.catch(() => { throw new ReadingError('not_pdf'); });
+  const pdf = await pdfjs.getDocument({ data, isEvalSupported: false, WasmFactory: Decoders }).promise.catch(() => { throw new ReadingError('not_pdf'); });
   let recogniser: import('tesseract.js').Worker | null = null;
   try {
     if (pdf.numPages > MAX_PAGES) throw new ReadingError('too_many_pages');

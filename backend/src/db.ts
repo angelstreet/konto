@@ -1181,9 +1181,10 @@ export async function migrateDatabase() {
     user_id INTEGER NOT NULL REFERENCES users(id),
     country TEXT NOT NULL,
     effective_on TEXT NOT NULL,
+    identity TEXT NOT NULL DEFAULT '',
     extracted TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE (user_id, country, effective_on)
+    UNIQUE (user_id, country, effective_on, identity)
   )`);
   await db.execute(`CREATE TABLE IF NOT EXISTS pension_document_pages (
     document_id INTEGER NOT NULL REFERENCES pension_documents(id) ON DELETE CASCADE,
