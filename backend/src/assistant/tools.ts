@@ -15,6 +15,7 @@ import { fetchClassifiedTransactions } from '../classificationService.js';
 import { HIDDEN, hidePrivate } from './privacy.js';
 import { getTaxArticle, searchTaxCode } from '../tax/taxCode.js';
 import { getGuidance, searchGuidance } from '../tax/guidance.js';
+import { lawTools, runLawTool, type LawScope } from '../law/assistant.js';
 import { ASSET_FIELDS, ASSET_TYPES, assetFieldsSchema, isIsoDate, validateAssetValues } from './assetFields.js';
 
 export interface ToolDefinition {
@@ -56,6 +57,8 @@ const PART = { type: 'integer', minimum: 1, description: 'Part to read, 1 by def
 function tool(name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []): ToolDefinition {
   return { name, description, input_schema: { type: 'object', properties, required, additionalProperties: false } };
 }
+
+const LAW: LawScope = { topics: ['accounting', 'housing', 'labour'], countries: ['fr', 'ch'] };
 
 export const TOOLS: ToolDefinition[] = [
   tool('get_overview', 'Net worth in EUR and what it is made of: accounts, assets, loans. Use it for any question about totals.'),
@@ -100,6 +103,7 @@ export const TOOLS: ToolDefinition[] = [
     { reference: { type: 'string', description: 'Reference from search_tax_guidance, such as "BOI-BIC-CHAMP-40-20"' }, part: PART },
     ['reference'],
   ),
+  ...lawTools(LAW).map((t) => tool(t.name, t.description, t.properties, t.required)),
   tool(
     'suggest_asset_update',
     'Show the user a pre-filled form with new values for one asset. This changes nothing: the user reviews the form and saves it, or not.',
@@ -356,6 +360,13 @@ async function suggestDocumentFiling(ctx: ToolContext, input: any) {
 }
 
 /** Public law, not user data: null when the tool is not one of these. */
+function runOtherLaw(name: string, input: any): unknown | null {
+  const found = runLawTool(LAW, name, input);
+  if (found && 'error' in found) throw new ToolError(found.error);
+  return found && found.result;
+}
+
+/** Same, for tax law. */
 async function runTaxTool(name: string, input: any): Promise<unknown | null> {
   const text = (key: string) => {
     if (typeof input[key] !== 'string' || !input[key].trim()) throw new ToolError(`${key} is required`);
@@ -395,8 +406,8 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
   const input = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? rawInput as any : {};
   try {
     // Hiding account numbers and tenant names would damage the text of the law.
-    const tax = await runTaxTool(name, input);
-    if (tax) return { content: JSON.stringify(tax), isError: false };
+    const law = runOtherLaw(name, input) ?? await runTaxTool(name, input);
+    if (law) return { content: JSON.stringify(law), isError: false };
     let result: unknown;
     switch (name) {
       case 'get_overview': result = await getOverview(ctx.userId); break;
