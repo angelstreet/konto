@@ -13,6 +13,8 @@ import { netWorthEur } from '../money.js';
 import { sanitizeLoanRaw } from '../loanDetails.js';
 import { fetchClassifiedTransactions } from '../classificationService.js';
 import { HIDDEN, hidePrivate } from './privacy.js';
+import { getTaxArticle, searchTaxCode } from '../tax/taxCode.js';
+import { getGuidance, searchGuidance } from '../tax/guidance.js';
 import { ASSET_FIELDS, ASSET_TYPES, assetFieldsSchema, isIsoDate, validateAssetValues } from './assetFields.js';
 
 export interface ToolDefinition {
@@ -48,6 +50,8 @@ class ToolError extends Error {}
 const MAX_TRANSACTIONS = 100;
 const REASON = { type: 'string', description: 'One short sentence for the user: where the values come from.' };
 
+const PART = { type: 'integer', minimum: 1, description: 'Part to read, 1 by default' };
+
 function tool(name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []): ToolDefinition {
   return { name, description, input_schema: { type: 'object', properties, required, additionalProperties: false } };
 }
@@ -70,6 +74,30 @@ export const TOOLS: ToolDefinition[] = [
       direction: { type: 'string', enum: ['in', 'out'] },
       limit: { type: 'integer', minimum: 0, maximum: MAX_TRANSACTIONS, description: 'Rows to return, 25 by default' },
     },
+  ),
+  tool(
+    'search_tax_code',
+    "Search French tax law as in force today: the Code général des impôts (CGI) and the Code des impositions sur les biens et services (CIBS), which holds VAT from 2027. Returns the articles to read first on common topics, then the best matches with an excerpt. An excerpt is not enough to answer: read the article with get_tax_article.",
+    { query: { type: 'string', description: 'Tax terms in French, such as "location meublée amortissement"' } },
+    ['query'],
+  ),
+  tool(
+    'get_tax_article',
+    'The full text of one article of the CGI or the CIBS, with the date it came into force. Long articles come in parts.',
+    { article: { type: 'string', description: 'Article number, such as "219", "150-0 A" or "L. 233-9"' }, part: PART },
+    ['article'],
+  ),
+  tool(
+    'search_tax_guidance',
+    "Search the French tax office's published explanations (BOFiP), often clearer than the law and with examples. The words go to a government website: send general tax terms only, never a name, an address or an amount.",
+    { query: { type: 'string', description: 'Two to four tax terms in French. Every word must match, so use few.' } },
+    ['query'],
+  ),
+  tool(
+    'get_tax_guidance',
+    'The text of one BOFiP page. Long pages come in parts.',
+    { reference: { type: 'string', description: 'Reference from search_tax_guidance, such as "BOI-BIC-CHAMP-40-20"' }, part: PART },
+    ['reference'],
   ),
   tool(
     'suggest_asset_update',
@@ -326,12 +354,46 @@ async function suggestDocumentFiling(ctx: ToolContext, input: any) {
   return SHOWN;
 }
 
+/** Public law, not user data: null when the tool is not one of these. */
+async function runTaxTool(name: string, input: any): Promise<unknown | null> {
+  const text = (key: string) => {
+    if (typeof input[key] !== 'string' || !input[key].trim()) throw new ToolError(`${key} is required`);
+    return input[key].trim().slice(0, 200) as string;
+  };
+  const part = Number.isInteger(input.part) ? input.part : 1;
+  switch (name) {
+    case 'search_tax_code': return searchTaxCode(text('query'));
+    case 'get_tax_article': {
+      const found = getTaxArticle(text('article'), { part });
+      if (!found) throw new ToolError('Neither tax code has an article with this number. Use search_tax_code.');
+      return found;
+    }
+    case 'search_tax_guidance':
+    case 'get_tax_guidance': {
+      const value = text(name === 'search_tax_guidance' ? 'query' : 'reference');
+      let found;
+      try {
+        found = name === 'search_tax_guidance' ? await searchGuidance(value) : await getGuidance(value, part);
+      } catch (e: any) {
+        console.error(`[assistant] BOFiP failed: ${e?.message}`);
+        throw new ToolError('The tax office website did not answer. Use the tax code, and tell the user the guidance could not be checked.');
+      }
+      if (!found) throw new ToolError('No page has this reference. Use search_tax_guidance.');
+      return found;
+    }
+    default: return null;
+  }
+}
+
 export interface ToolResult { content: string; isError: boolean }
 
 /** Run one tool call. The user id always comes from the session, never from the model. */
 export async function runTool(name: string, rawInput: unknown, ctx: ToolContext): Promise<ToolResult> {
   const input = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? rawInput as any : {};
   try {
+    // Hiding account numbers and tenant names would damage the text of the law.
+    const tax = await runTaxTool(name, input);
+    if (tax) return { content: JSON.stringify(tax), isError: false };
     let result: unknown;
     switch (name) {
       case 'get_overview': result = await getOverview(ctx.userId); break;

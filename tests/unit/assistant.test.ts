@@ -162,13 +162,25 @@ describe('tools', () => {
     await db.execute({ sql: "INSERT INTO bank_accounts (user_id, name, type, balance, currency, iban, account_number) VALUES (?, 'Mine', 'checking', 10, 'EUR', 'FR00SECRETIBAN', 'SECRETNUM')", args: [me] });
     await db.execute({ sql: "INSERT INTO bank_accounts (user_id, name, type, balance, currency) VALUES (?, 'Theirs', 'checking', 99, 'EUR')", args: [other] });
     let all = '';
-    for (const t of tools.TOOLS.filter((x) => !x.name.startsWith('suggest'))) {
+    for (const t of tools.TOOLS.filter((x) => !/^suggest|_tax_/.test(x.name))) {
       const r = await run(t.name);
       expect(r.isError, `${t.name}: ${r.content}`).toBe(false);
       all += r.content;
     }
     expect(all).toContain('Mine');
     expect(all).not.toMatch(/Their|SECRET|Secret Tenant/);
+  });
+
+  it('answers tax questions from the law, untouched by the filter for private data', async () => {
+    await db.execute({ sql: "UPDATE assets SET tenant_name = 'Impôt Taux' WHERE id = ?", args: [mine] });
+    const article = JSON.parse((await run('get_tax_article', { article: '219' })).content);
+    expect(article).toMatchObject({ article: '219', in_force: true });
+    expect(article.text).toMatch(/imp[ôo]t/i);
+    expect(article.text).not.toContain('[hidden]');
+    expect(JSON.parse((await run('search_tax_code', { query: 'dividendes' })).content).results.length).toBeGreaterThan(0);
+    expect(await run('get_tax_article', { article: '99999' })).toMatchObject({ isError: true });
+    // The test network answers 503 here.
+    expect(await run('search_tax_guidance', { query: 'dividendes' })).toMatchObject({ isError: true, content: expect.stringContaining('did not answer') });
   });
 
   it('leaves out documents that came from Google Drive', async () => {

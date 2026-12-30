@@ -4,6 +4,9 @@
   "installCommand": "npm install",
   "buildCommand": "cd frontend && npm run build",
   "outputDirectory": "frontend/dist",
+  "functions": {
+    "api/index.ts": { "includeFiles": "backend/data/**" }
+  },
   "crons": [
     {
       "path": "/api/cron/refresh-stale-connections",
