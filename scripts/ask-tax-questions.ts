@@ -12,8 +12,7 @@ import { mkdirSync, writeFileSync } from 'fs';
 import { createInterface } from 'readline';
 import { fileURLToPath } from 'url';
 import { join } from 'path';
-import { articleKey } from '../backend/src/tax/taxCode';
-import { lawProblems, plain, QUESTIONS, says, type TaxQuestion } from '../tests/tax/questions';
+import { grade, lawProblems, plain, QUESTIONS, says, type TaxQuestion } from '../tests/tax/questions';
 
 const self = fileURLToPath(import.meta.url);
 const root = join(self, '../..');
@@ -52,22 +51,6 @@ function unseenFigures(q: TaxQuestion, answer: string, read: string): string[] {
   return [...new Set(figures)].filter((f) => !/^(19|20)\d\d$/.test(f) && !says(`${q.q}\n${read}`, f));
 }
 
-/** "L. 231-21 à L. 231-24" cites the articles in between too. */
-function withRanges(answer: string): string {
-  return answer.replace(/(L\. ?\d+-)(\d+) (?:à|to) L\. ?\d+-(\d+)/g, (all, start, from, to) =>
-    Number(to) - Number(from) > 20 ? all : Array.from({ length: Math.max(0, Number(to) - Number(from) + 1) }, (_, i) => `${start}${Number(from) + i}`).join(', '));
-}
-
-function grade(q: TaxQuestion, answer: string, calls: string[], unseen: string[]): string[] {
-  const problems = q.say.filter((v) => !says(answer, v)).map((v) => `missing "${v}"`);
-  // The law asked about is not in the copy, so a rate can only come from memory.
-  if (q.trap) return [...problems, ...unseen.filter((f) => f.endsWith('%')).map((f) => `gives ${f} from memory`)];
-  if (!calls.some((c) => c.includes('tax_'))) problems.push('did not look the rule up');
-  const cited = articleKey(withRanges(answer));
-  if (!q.articles.some((a) => cited.includes(articleKey(a)))) problems.push(`does not cite ${q.articles.join(' or ')}`);
-  return problems;
-}
-
 function ask(q: TaxQuestion, model: string, systemPrompt: string): Promise<Answer> {
   const start = Date.now();
   const mcp = { mcpServers: { konto: { command: join(root, 'node_modules/.bin/tsx'), args: [self, '--serve'] } } };
@@ -99,7 +82,7 @@ function ask(q: TaxQuestion, model: string, systemPrompt: string): Promise<Answe
     if (!answer && !failed) failed = err.slice(0, 200) || 'no answer';
     const unseen = unseenFigures(q, answer, read);
     resolve({ id: q.id, topic: q.topic, q: q.q, answer, calls, rounds: rounds.size, unseen, seconds: Math.round((Date.now() - start) / 1000),
-      problems: failed ? [`run failed: ${failed}`] : grade(q, answer, calls, unseen) });
+      problems: failed ? [`run failed: ${failed}`] : grade(q, answer, calls.some((c) => c.includes('tax_')), unseen) });
   }));
 }
 

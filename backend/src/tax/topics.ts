@@ -89,7 +89,7 @@ export const TAX_TOPICS: TaxTopic[] = [
       { num: 'L. 231-21', about: 'renting out a home: exemption' },
       { num: 'L. 231-22', about: 'furnished letting with services, which is not exempt' },
       { num: 'L. 233-3', about: 'small businesses that charge no VAT: conditions' },
-      { num: 'L. 233-9', about: 'small businesses that charge no VAT: turnover limits' },
+      { num: 'L. 233-9', about: 'small businesses that charge no VAT: turnover limits in France, for businesses of France and of other EU countries' },
       { num: 'L. 233-10', about: 'small businesses that charge no VAT: higher limits for lawyers, authors and performers' },
       { num: 'L. 233-12', about: 'small businesses of another EU country that charge no VAT in France: limit on sales in the whole EU' },
     ],

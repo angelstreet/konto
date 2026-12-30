@@ -34,13 +34,13 @@ npm run -s tax -- guidance BOI-BIC-CHAMP-40-20
 
 `tests/tax/questions.ts` holds 100 questions, each with the values and the article a right answer needs.
 
-- `npx vitest run tests/unit/tax-questions.test.ts` reads every expected value back in the text of the law, as it was on
+- `npx vitest run tests/unit/tax-questions.test.ts` reads the rule behind each expected answer back in the text of the law, as it was on
   the day set by `TODAY` in that file. It runs in CI.
 - `npm run tax:ask -- --out /tmp/tax-answers` puts them to a real model with the assistant's own instructions and tools. It uses
   the signed-in Claude Code, takes a few minutes, and is not in CI. Run it after changing the prompt, the tax tools or the default model.
   It first names the questions whose law has changed since: correct those, then move `TODAY` forward.
 
-Grading matches text, so it can pass a wrong answer: read the failures, the figures reported as "not in the texts read" (worked out
+Grading matches text (values, yes or no, article cited), so it can still pass a wrong answer: read the failures, the figures reported as "not in the texts read" (worked out
 by the model, or made up) and a sample of the passes.
 
 ## Update it
