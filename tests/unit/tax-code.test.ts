@@ -18,7 +18,7 @@ describe('tax code copy', () => {
   it('follows VAT from the CGI to the CIBS on 1 January 2027', () => {
     const guide = (on: string) => searchTaxCode('TVA', { on }).guide[0].read_first.map((a) => a.num);
     expect(guide('2026-12-31')).toEqual(['256', '261 D', '278', '278-0 bis', '279', '293 B']);
-    expect(guide('2027-01-01')).toEqual(['L. 211-4', 'L. 213-151', 'L. 231-21', 'L. 231-22', 'L. 233-3', 'L. 233-9']);
+    expect(guide('2027-01-01')).toEqual(['L. 211-4', 'L. 213-151', 'L. 231-21', 'L. 231-22', 'L. 233-3', 'L. 233-9', 'L. 233-10', 'L. 233-12']);
     expect(getTaxArticle('293 B', { on: '2027-01-01' })).toMatchObject({ in_force: false, ended: expect.stringContaining('2027-01-01') });
     expect(getTaxArticle('278-0 bis', { on: '2026-12-31' })).not.toHaveProperty('partly_repealed');
     expect(getTaxArticle('278-0 bis', { on: '2027-01-01' })).toHaveProperty('partly_repealed', expect.stringContaining('a à g du 2° du A'));
