@@ -6,13 +6,8 @@ const OWNED = 'FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_accou
 
 /** Ids of rows that repeat another one. `userId` null means every user. */
 export async function loadDuplicateIds(db: QueryDb, userId: number | null): Promise<number[]> {
-  const res = await db.execute({
-    sql: `SELECT t.* ${OWNED} AND (t.bank_account_id, t.date, t.amount) IN (
-            SELECT bank_account_id, date, amount FROM transactions
-            GROUP BY bank_account_id, date, amount HAVING COUNT(*) > 1)
-          ORDER BY t.id`,
-    args: [userId, userId],
-  });
+  // Whole accounts: the insert pass of a row depends on its neighbours.
+  const res = await db.execute({ sql: `SELECT t.* ${OWNED} ORDER BY t.id`, args: [userId, userId] });
   const rows = res.rows as any[];
   const kept = new Set(dedupeTransactions(rows).map((r: any) => Number(r.id)));
   return rows.map((r) => Number(r.id)).filter((id) => !kept.has(id));

@@ -4,9 +4,8 @@
  *
  *   cd backend && npx tsx scripts/mark-duplicate-transactions.ts [--apply]
  *
- * Reads TURSO_DATABASE_URL, else ./db/konto.db. Run it after every connection
- * has synced once on this version: that sync records which identical charges the
- * bank really sends twice.
+ * Reads TURSO_DATABASE_URL, else ./db/konto.db. Read the dry run first: rows
+ * stored before `sync_batch` existed are grouped by when they were inserted.
  */
 import 'dotenv/config';
 import db from '../src/db.js';

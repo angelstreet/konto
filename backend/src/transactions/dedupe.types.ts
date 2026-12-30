@@ -6,9 +6,14 @@ export interface DedupeRow {
   label?: string | null;
   tx_hash?: string | null;
   created_at?: string | null;
-  /** Id of the last bank sync or CSV import that carried this row. */
+  /** Id of the bank sync or CSV import that inserted this row. Never rewritten. */
   sync_batch?: string | null;
+  /** 1 when inserted beside a stored copy the same payload or file also carried. */
+  extra_copy?: number | null;
   /** Set by the cleanup script: id of the row this one repeats. */
   duplicate_of?: number | null;
   [key: string]: any;
 }
+
+/** Row id to insertion pass. */
+export type InsertPasses = Map<string, string>;

@@ -15,6 +15,7 @@ import { decrypt } from '../crypto.js';
 import { parseSmoobuCredentials, smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 import { dedupeTransactions } from '../dedupe.js';
 import { isPending } from '../transactions/pending.js';
+import { loadInsertPasses } from '../transactions/insertPasses.js';
 import {
   buildBookingCandidates,
   channelFromBankLabel,
@@ -450,7 +451,7 @@ async function loadCandidateCredits(
   });
   // Same read-side collapse as fetchClassifiedTransactions so the linked row id
   // is always the representative that the cashflow endpoint sees.
-  const deduped = dedupeTransactions(rows);
+  const deduped = dedupeTransactions(rows, await loadInsertPasses(db, userId));
   const rentalRaw = rows.filter((r) => channelFromBankLabel(r.label));
   const rentalDeduped = deduped.filter((r) => channelFromBankLabel(r.label));
 

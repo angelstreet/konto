@@ -1,5 +1,8 @@
-/** Rows created this close together come from the same sync run. */
-export const SAME_RUN_WINDOW_MS = 5 * 60 * 1000;
+/** A longer pause between two inserts of an account means another pass. */
+export const PASS_GAP_MS = 3 * 1000;
+
+/** Rows that must repeat in the same order to be read as a replayed list. */
+export const MIN_REPLAY_ROWS = 3;
 
 /**
  * Hash prefixes whose ids can change when the same charge is sent again.

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import { counterpartyKey } from './normalizer.js';
 import { labelsMatch, richerLabel } from './dedupe.js';
-import { findStaleRow } from './transactions/staleRow.js';
+import { findStaleRow, isExtraCopy } from './transactions/staleRow.js';
 
 export interface PowensSyncDb {
   execute(stmt: any): Promise<{ rows: any[] }>;
@@ -50,17 +50,12 @@ function normalizePowensTx(accountId: number, tx: any): NormalizedPowensTx {
   };
 }
 
-const UPSERT_POWENS_TX_SQL = `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash, counterparty_key, coming, sync_batch)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+const UPSERT_POWENS_TX_SQL = `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash, counterparty_key, coming, sync_batch, extra_copy)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(bank_account_id, tx_hash) DO UPDATE SET
     date=excluded.date, amount=excluded.amount, label=excluded.label, category=excluded.category,
     counterparty_key=COALESCE(excluded.counterparty_key, transactions.counterparty_key),
-    coming=excluded.coming, sync_batch=excluded.sync_batch`;
-
-/** A row marked as a duplicate is a real charge when both arrive together. */
-const UNMARK_SEEN_TOGETHER_SQL = `UPDATE transactions SET duplicate_of = NULL
-  WHERE bank_account_id = ? AND sync_batch = ? AND duplicate_of IN
-    (SELECT id FROM transactions WHERE bank_account_id = ? AND sync_batch = ?)`;
+    coming=excluded.coming`;
 
 /**
  * Sync a Powens transaction payload for one account.
@@ -98,22 +93,20 @@ export async function syncPowensTransactions(
           && richerLabel(tx.label, existingLabel);
         const label = takeLabel ? tx.label : existingLabel;
         await db.execute({
-          sql: `UPDATE transactions SET label = ?, counterparty_key = ?, tx_hash = ?, coming = ?, sync_batch = ?
-                WHERE id = ?`,
-          args: [label, counterpartyKey(label), tx.txHash, tx.coming, syncBatch, stale.id],
+          sql: 'UPDATE transactions SET label = ?, counterparty_key = ?, tx_hash = ?, coming = ? WHERE id = ?',
+          args: [label, counterpartyKey(label), tx.txHash, tx.coming, stale.id],
         });
         reconciled++;
         continue;
       }
     }
 
+    const extra = existingNewHash.rows.length === 0 && await isExtraCopy(db, accountId, tx, payloadHashes);
     await db.execute({
       sql: UPSERT_POWENS_TX_SQL,
-      args: [accountId, tx.date, tx.amount, tx.label, tx.category, tx.txHash, counterpartyKey(tx.label), tx.coming, syncBatch],
+      args: [accountId, tx.date, tx.amount, tx.label, tx.category, tx.txHash, counterpartyKey(tx.label), tx.coming, syncBatch, extra ? 1 : 0],
     });
   }
-
-  await db.execute({ sql: UNMARK_SEEN_TOGETHER_SQL, args: [accountId, syncBatch, accountId, syncBatch] });
 
   return { processed: incoming.length, reconciled };
 }

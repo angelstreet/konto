@@ -1031,7 +1031,7 @@ export async function migrateDatabase() {
   `);
 
   // --- Resync duplicates and pending transactions (issue #110) ---
-  for (const [column, type] of [['sync_batch', 'TEXT'], ['coming', 'INTEGER DEFAULT 0'], ['duplicate_of', 'INTEGER']]) {
+  for (const [column, type] of [['sync_batch', 'TEXT'], ['coming', 'INTEGER DEFAULT 0'], ['duplicate_of', 'INTEGER'], ['extra_copy', 'INTEGER DEFAULT 0']]) {
     try {
       await db.execute(`SELECT ${column} FROM transactions LIMIT 1`);
     } catch {

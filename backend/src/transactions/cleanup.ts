@@ -1,4 +1,4 @@
-import { dedupeTransactions, labelsMatch } from '../dedupe.js';
+import { amountKey, dedupeTransactions, labelsMatch } from '../dedupe.js';
 import type { AccountDuplicates } from './cleanup.types.js';
 import type { QueryDb } from './countable.types.js';
 
@@ -7,7 +7,7 @@ export async function findDuplicates(db: QueryDb) {
   const rows = (await db.execute({ sql: 'SELECT * FROM transactions ORDER BY id', args: [] })).rows as any[];
   const kept = dedupeTransactions(rows);
   const keptIds = new Set(kept.map((r) => Number(r.id)));
-  const chargeKey = (r: any) => `${r.bank_account_id}|${r.date}|${Number(r.amount).toFixed(8)}`;
+  const chargeKey = (r: any) => `${r.bank_account_id}|${r.date}|${amountKey(r.amount)}`;
   const keptByCharge = new Map<string, any[]>();
   for (const row of kept) {
     const key = chargeKey(row);

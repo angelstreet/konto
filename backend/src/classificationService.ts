@@ -2,6 +2,7 @@ import db from './db.js';
 import { normalizeLabel } from './normalizer.js';
 import { dedupeTransactions } from './dedupe.js';
 import { isPending } from './transactions/pending.js';
+import { loadInsertPasses } from './transactions/insertPasses.js';
 import {
   classifyTransaction,
   findMatchingUserRule,
@@ -272,7 +273,7 @@ export async function fetchClassifiedTransactions(
   });
   const unique = opts.dedupe === false
     ? (rows.rows as any[])
-    : dedupeTransactions(rows.rows as any[]);
+    : dedupeTransactions(rows.rows as any[], await loadInsertPasses(db, userId));
   const deduped = unique
     .map((row) => ({ ...row, pending: isPending(row) }))
     .filter((row) => opts.includePending || !row.pending);
@@ -445,7 +446,7 @@ export async function detectAndPersistRecurring(
           ORDER BY t.date ASC, t.id ASC`,
     args: [userId],
   });
-  const deduped = dedupeTransactions(rowsRes.rows as any[]).filter((row) => !isPending(row));
+  const deduped = dedupeTransactions(rowsRes.rows as any[], await loadInsertPasses(db, userId)).filter((row) => !isPending(row));
   const ctx = await loadClassificationContext(userId);
 
   const input: RecurringInputTx[] = deduped.map((row) => {
@@ -616,7 +617,7 @@ export async function getCounterparties(userId: number, opts: { uncategorized?: 
           WHERE ba.user_id = ? ORDER BY t.date DESC, t.id DESC`,
     args: [userId],
   });
-  const deduped = dedupeTransactions(rowsRes.rows as any[]).filter((row) => !isPending(row));
+  const deduped = dedupeTransactions(rowsRes.rows as any[], await loadInsertPasses(db, userId)).filter((row) => !isPending(row));
   const ctx = await loadClassificationContext(userId);
   const groups = new Map<string, {
     normalized_key: string;

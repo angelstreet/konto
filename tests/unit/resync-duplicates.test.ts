@@ -5,6 +5,7 @@ import { dedupeTransactions } from '../../backend/src/dedupe.js';
 import { importCsvRows } from '../../backend/src/transactions/csvImport.js';
 import { countableClause } from '../../backend/src/transactions/countable.js';
 import { findDuplicates, markDuplicates } from '../../backend/src/transactions/cleanup.js';
+import { loadInsertPasses } from '../../backend/src/transactions/insertPasses.js';
 import { isPending } from '../../backend/src/transactions/pending.js';
 
 // Synthetic labels, amounts and ids only.
@@ -20,7 +21,7 @@ async function makeDb() {
       id INTEGER PRIMARY KEY AUTOINCREMENT, bank_account_id INTEGER NOT NULL, date TEXT NOT NULL,
       amount REAL NOT NULL, label TEXT, category TEXT, tx_hash TEXT, counterparty_key TEXT,
       category_override TEXT, asset_id INTEGER, coming INTEGER DEFAULT 0, sync_batch TEXT,
-      duplicate_of INTEGER, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      duplicate_of INTEGER, extra_copy INTEGER DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
   await db.execute('CREATE UNIQUE INDEX idx_tx ON transactions(bank_account_id, tx_hash)');
   return db;
@@ -117,10 +118,21 @@ describe('existing duplicates', () => {
     expect(await countedTotal(db)).toBe(-9);
   });
 
-  test('a charge posted later is real once a sync carries both', async () => {
+  test('stay collapsed after a resync returns both under their current ids', async () => {
+    const db = await makeDb();
+    await insert(db, 'powens_1', '2026-03-06 08:00:00');
+    await insert(db, 'powens_2', '2026-03-09 08:00:00');
+    await syncPowensTransactions(db, ACCOUNT, [tx('1'), tx('2')]);
+    await syncPowensTransactions(db, ACCOUNT, [tx('1'), tx('2')]);
+    const rows = await all(db);
+    expect(rows.map((r) => r.sync_batch)).toEqual([null, null]);
+    expect(dedupeTransactions(rows)).toHaveLength(1);
+    expect(await countedTotal(db)).toBe(-4.5);
+  });
+
+  test('a second charge the bank sends beside the first is kept', async () => {
     const db = await makeDb();
     await syncPowensTransactions(db, ACCOUNT, [tx('1')]);
-    await db.execute("UPDATE transactions SET created_at = '2026-03-05 08:00:00'");
     await syncPowensTransactions(db, ACCOUNT, [tx('1'), tx('2')]);
     expect(dedupeTransactions(await all(db))).toHaveLength(2);
   });
@@ -149,6 +161,65 @@ describe('existing duplicates', () => {
     expect(rows[0].category_override).toBe('loisirs');
     expect(rows[1].duplicate_of).toBe(1);
     expect((await findDuplicates(db)).accounts).toEqual([]);
+  });
+});
+
+describe('replayed lists', () => {
+  const LIST = Array.from({ length: 10 }, (_, i) => ({ label: `CB SHOP ${'ABCDEFGHIJ'[i]} TEST`, amount: -(i + 1) }));
+  const at = (second: number) => `2026-03-06 08:00:${String(second).padStart(2, '0')}`;
+
+  async function pass(db: Db, prefix: string, second: number, list = LIST) {
+    for (const [i, row] of list.entries()) {
+      await insert(db, `powens_${prefix}${i}`, at(second), row.label, DAY, row.amount);
+    }
+  }
+
+  test.each([['seconds later', 7], ['back to back, with no pause', 0]])('a list inserted again %s counts once', async (_, second) => {
+    const db = await makeDb();
+    await pass(db, 'a', 0);
+    await pass(db, 'b', second);
+    expect(dedupeTransactions(await all(db))).toHaveLength(10);
+    expect(await countedTotal(db)).toBe(-55);
+  });
+
+  test('a single row inserted again seconds later counts once', async () => {
+    const db = await makeDb();
+    await insert(db, 'powens_1', at(0));
+    await insert(db, 'powens_2', at(6));
+    expect(dedupeTransactions(await all(db))).toHaveLength(1);
+  });
+
+  test('two identical charges inside the list stay two', async () => {
+    const db = await makeDb();
+    const list = [LIST[0], LIST[0], LIST[1], LIST[2]];
+    await pass(db, 'a', 0, list);
+    await pass(db, 'b', 0, list);
+    expect(dedupeTransactions(await all(db))).toHaveLength(4);
+  });
+
+  test('a filtered list agrees with the totals', async () => {
+    const db = await makeDb();
+    await pass(db, 'a', 0);
+    await pass(db, 'b', 0);
+    const rows = await all(db);
+    const oneShop = rows.filter((r) => r.amount === -1);
+    expect(dedupeTransactions(oneShop, await loadInsertPasses(db, 1))).toHaveLength(1);
+  });
+
+  test('two identical charges of one payload stay two', async () => {
+    const db = await makeDb();
+    await syncPowensTransactions(db, ACCOUNT, [tx('1'), tx('2')]);
+    expect(dedupeTransactions(await all(db))).toHaveLength(2);
+  });
+});
+
+describe('legacy rows without hash', () => {
+  test('one with an unrelated label is not taken over', async () => {
+    const db = await makeDb();
+    await insert(db, null, '2026-03-06 08:00:00', 'PRLV ASSURANCE TEST');
+    await syncPowensTransactions(db, ACCOUNT, [tx('1')]);
+    const rows = await all(db);
+    expect(rows.map((r) => [r.label, r.tx_hash])).toEqual([['PRLV ASSURANCE TEST', null], ['CB CAFE TEST', 'powens_1']]);
   });
 });
 

@@ -1,11 +1,12 @@
 import { normalizeLabel } from './normalizer.js';
-import { canonicalRawLabel, hasHash, splitBySyncRun } from './transactions/dedupeBatches.js';
-import type { DedupeRow } from './transactions/dedupe.types.js';
+import { canonicalRawLabel, hasHash, splitByInsertPass } from './transactions/dedupeBatches.js';
+import type { DedupeRow, InsertPasses } from './transactions/dedupe.types.js';
+import { assignInsertPasses } from './transactions/insertPasses.js';
 
 export type { DedupeRow };
 
-function amountKey(amount: number): string {
-  return Number(amount).toFixed(8);
+export function amountKey(amount: number): string {
+  return (Math.round(Number(amount) * 100) / 100).toFixed(2);
 }
 
 function normalizedKey(row: DedupeRow): string {
@@ -147,10 +148,10 @@ function clusterBy<T extends DedupeRow>(rows: T[], same: (a: T, b: T) => boolean
   return clusters;
 }
 
-/** The sync run that carried the most copies, richest label first on a tie. */
-function largestRun<T extends DedupeRow>(rows: T[]): T[] {
+/** The insert pass that carried the most copies, richest label first on a tie. */
+function largestRun<T extends DedupeRow>(rows: T[], passes: InsertPasses): T[] {
   const best = (run: T[]) => [...run].sort((a, b) => compareRichness(b, a))[0];
-  return splitBySyncRun(rows).sort((a, b) => b.length - a.length || compareRichness(best(b), best(a)))[0] ?? [];
+  return splitByInsertPass(rows, passes).sort((a, b) => b.length - a.length || compareRichness(best(b), best(a)))[0] ?? [];
 }
 
 /** Keeps `kept`, carrying over the user edits of the rows it stands for. */
@@ -165,21 +166,21 @@ function absorb<T extends DedupeRow>(kept: T[], all: T[]): T[] {
   return result;
 }
 
-function dedupeGroup<T extends DedupeRow>(group: T[]): T[] {
+function dedupeGroup<T extends DedupeRow>(group: T[], passes: InsertPasses): T[] {
   const withHash = group.filter(hasHash);
   const withoutHash = group.filter((r) => !hasHash(r));
 
   if (withHash.length === 0) {
     return clusterBy(group, (a, b) => normalizedKey(a) === normalizedKey(b))
-      .flatMap((cluster) => absorb(largestRun(cluster), cluster));
+      .flatMap((cluster) => absorb(largestRun(cluster, passes), cluster));
   }
 
   const kept = clusterBy(withHash, (a, b) => labelsMatch(a.label, b.label))
-    .flatMap((cluster) => absorb(largestRun(cluster), cluster));
+    .flatMap((cluster) => absorb(largestRun(cluster, passes), cluster));
   if (withoutHash.length === 0) return kept;
 
   // Legacy rows repeat the hashed ones; only copies beyond that count are real.
-  const extra = largestRun(withoutHash).slice(kept.length);
+  const extra = largestRun(withoutHash, passes).slice(kept.length);
   return [...absorb(kept, [...kept, ...withoutHash.filter((r) => !extra.includes(r))]), ...extra];
 }
 
@@ -187,19 +188,31 @@ function dedupeGroup<T extends DedupeRow>(group: T[]): T[] {
  * Read-side deduplication of rows sharing (bank_account_id, date, amount).
  *
  * A bank resync can send a charge again under a new id, so copies are counted
- * per sync run: a charge is shown as many times as the run that carried the
- * most copies of it (see transactions/dedupeBatches.ts). Rows are never deleted.
+ * per insert pass: a charge is shown as many times as the pass that carried the
+ * most copies of it, plus its `extra_copy` rows. Rows are never deleted.
+ *
+ * Passes depend on the rows around a charge: pass `passes` from
+ * loadInsertPasses when `rows` is a filtered list.
  */
-export function dedupeTransactions<T extends DedupeRow>(rows: T[]): T[] {
+export function dedupeTransactions<T extends DedupeRow>(
+  rows: T[],
+  passes: InsertPasses = assignInsertPasses(rows),
+): T[] {
   const groups = new Map<string, T[]>();
+  const extraCopies: T[] = [];
   for (const row of rows) {
     if (row.duplicate_of != null) continue;
+    if (Number(row.extra_copy || 0) === 1) {
+      extraCopies.push(row);
+      continue;
+    }
     const key = `${row.bank_account_id}|${row.date}|${amountKey(row.amount)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(row);
   }
 
-  const result = [...groups.values()].flatMap((group) => (group.length === 1 ? group : dedupeGroup(group)));
+  const unique = [...groups.values()].flatMap((group) => (group.length === 1 ? group : dedupeGroup(group, passes)));
+  const result = [...unique, ...extraCopies];
 
   // Preserve the caller's original ordering.
   const indexById = new Map<string, number>();

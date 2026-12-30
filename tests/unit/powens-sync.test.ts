@@ -21,6 +21,7 @@ async function makeDb() {
       coming INTEGER DEFAULT 0,
       sync_batch TEXT,
       duplicate_of INTEGER,
+      extra_copy INTEGER DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);
@@ -217,7 +218,6 @@ describe('syncPowensTransactions', () => {
     const after = await allRows(db);
     expect(result.reconciled).toBe(0);
     expect(after).toHaveLength(1);
-    // Only the sync stamp moves: it records that this run saw the row.
-    expect({ ...after[0], sync_batch: edited[0].sync_batch }).toEqual(edited[0]);
+    expect(after[0]).toEqual(edited[0]);
   });
 });

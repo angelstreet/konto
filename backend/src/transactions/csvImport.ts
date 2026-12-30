@@ -34,10 +34,10 @@ export async function importCsvRows(db: QueryDb, accountId: number, rows: CsvRow
     const suffix = copy > 1 ? `_${copy}` : '';
     const txHash = `${batchId}_${row.date}_${amount}_${label.slice(0, 30).replace(/[^a-zA-Z0-9]/g, '')}${suffix}`;
     await db.execute({
-      sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash, counterparty_key, sync_batch)
-            VALUES (?, ?, ?, ?, NULL, ?, ?, ?)
+      sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash, counterparty_key, sync_batch, extra_copy)
+            VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
             ON CONFLICT(bank_account_id, tx_hash) DO NOTHING`,
-      args: [accountId, row.date, amount, label, txHash, counterpartyKey(label), batchId],
+      args: [accountId, row.date, amount, label, txHash, counterpartyKey(label), batchId, stored.has(key) ? 1 : 0],
     });
     imported++;
   }

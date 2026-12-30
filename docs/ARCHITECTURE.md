@@ -395,7 +395,9 @@ neither has `ON DELETE CASCADE` — and unlink any asset referencing it through
 ### Resync duplicates and pending transactions
 
 A bank resync can send a charge again under a new id, so a transaction is counted as many times as the sync run that
-carried the most copies of it (`backend/src/dedupe.ts`). `sync_batch` records the run, `duplicate_of` marks a row set
+carried the most copies of it (`backend/src/dedupe.ts`). `sync_batch` records the run that inserted a row and is never
+rewritten; older rows are grouped by insertion order (`backend/src/transactions/insertPasses.ts`). `extra_copy` marks a
+second real charge the bank sent beside the first. `duplicate_of` marks a row set
 aside by `backend/scripts/mark-duplicate-transactions.ts`, and `coming` or a date after today makes it pending: listed,
 but left out of totals. SQL that sums transactions must add `countableClause()` from
 `backend/src/transactions/countable.ts`.

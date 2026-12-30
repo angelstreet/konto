@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import db from '../db.js';
 import { countableClause } from '../transactions/countable.js';
+import { loadInsertPasses } from '../transactions/insertPasses.js';
 import { sanitizeLoanRaw, LEGACY_GUESS_SOURCES } from '../loanDetails.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
@@ -1662,7 +1663,9 @@ router.get('/api/properties/roi', async (c) => {
   // Match costs to properties. A mortgage direct debit is the same euro as the
   // instalment held in loan_details. Counting both charges the property twice,
   // so these are kept apart and only added when no loan is attributed to it.
-  const costsByApt = matchPropertyRoiCosts(txResult.rows as any[], apartments);
+  const costsByApt = matchPropertyRoiCosts(
+    txResult.rows as any[], apartments, undefined, await loadInsertPasses(db, userId),
+  );
 
   // Calculate occupancy rate (nights booked / total possible nights)
   const totalDays = Math.round((now.getTime() - fromDate.getTime()) / 86400000);
