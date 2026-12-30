@@ -17,6 +17,7 @@ import CreditSimulator from './pages/CreditSimulator';
 import PatrimoineSimulator from './pages/PatrimoineSimulator';
 import Report from './pages/Report';
 import Income from './pages/Income';
+import Retirement from './pages/Retirement';
 import Analytics from './pages/Analytics';
 import Invoices from './pages/Invoices';
 import Bilan from './pages/Bilan';
@@ -108,6 +109,7 @@ function AppRoutes() {
         <Route path="/fec-export" element={<ComingSoon titleKey="nav_fec_export" />} />
         <Route path="/budget" element={<Analytics />} />
         <Route path="/income" element={<Income />} />
+        <Route path="/retirement" element={<Retirement />} />
         <Route path="/import" element={<Import />} />
         <Route path="/reconciliation" element={<Invoices />} />
         <Route path="/invoices" element={<Invoices />} />

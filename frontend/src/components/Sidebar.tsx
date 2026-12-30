@@ -85,6 +85,7 @@ const navGroups: NavGroup[] = [
         children: [
           { kind: 'leaf', path: '/analyse/perso', icon: PAGE_ICONS['/analyse'], labelKey: 'nav_synthesis' },
           { kind: 'leaf', path: '/income', icon: PAGE_ICONS['/income'], labelKey: 'nav_income' },
+          { kind: 'leaf', path: '/retirement', icon: PAGE_ICONS['/retirement'], labelKey: 'nav_retirement' },
           { kind: 'leaf', path: '/budget', icon: PAGE_ICONS['/budget'], labelKey: 'nav_budget' },
           { kind: 'leaf', path: '/bilan', icon: PAGE_ICONS['/bilan'], labelKey: 'nav_bilan' },
           { kind: 'leaf', path: '/trends', icon: PAGE_ICONS['/trends'], labelKey: 'nav_trends' },

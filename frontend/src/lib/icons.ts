@@ -3,7 +3,7 @@ import {
   Clapperboard, ClipboardList, CloudUpload, CreditCard, Droplet, FileBarChart, FileSpreadsheet, FileText, Flame, Gauge,
   Gem, GitCompareArrows, HandCoins, Home, HousePlus, KeyRound, Landmark, Laptop, LayoutDashboard, LayoutGrid, LineChart,
   MessageCircle, Package, Palmtree, Percent, PieChart, PiggyBank, Receipt, Repeat, Scale, ScanLine, Server, Settings, ShieldCheck,
-  ShoppingBag, ShoppingCart, Smartphone, Sparkles, Stethoscope, TrainFront, TrendingUp, Trophy, Upload, User, Wallet, Zap,
+  ShoppingBag, ShoppingCart, Smartphone, Sparkles, Stethoscope, TrainFront, TrendingUp, Trophy, Umbrella, Upload, User, Wallet, Zap,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -29,6 +29,7 @@ export const PAGE_ICONS = {
   '/fiscal': FileText,
   '/analyse': LayoutGrid,
   '/income': Banknote,
+  '/retirement': Umbrella,
   '/budget': PieChart,
   '/subscriptions': Repeat,
   '/cashflow': CalendarRange,
