@@ -25,6 +25,7 @@ Social contributions (Code de la sécurité sociale), the annexes of the CGI and
 ```bash
 npm run -s tax -- search "location meublée amortissement"
 npm run -s tax -- article "39 C"
+npm run -s tax -- search "franchise TVA" --on 2027-01-01   # the law on another day
 npm run -s tax -- guidance "location meublée"
 npm run -s tax -- guidance BOI-BIC-CHAMP-40-20
 ```

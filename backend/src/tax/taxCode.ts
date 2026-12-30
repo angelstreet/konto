@@ -27,6 +27,8 @@ const SOURCE = 'LEGI, DILA, Licence Ouverte 2.0';
 /** Date the official files use for "ends on a day not set yet". */
 const DAY_NOT_SET = '2222-02-22';
 const STALE_DAYS = 30;
+/** Same as KEEP_ENDED_DAYS in scripts/update-tax-code.ts. */
+const KEPT_DAYS = 400;
 const PAGE_CHARS = 20_000;
 
 export const normalize = (s: string) =>
@@ -76,10 +78,16 @@ function load(): Index {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
-/** The copy cannot know a law voted after it was made. */
-function copyInfo(asOf: string, on: string) {
-  const days = Math.round((Date.parse(on) - Date.parse(asOf)) / 86_400_000);
-  return { source: SOURCE, updated: asOf, ...(days > STALE_DAYS ? { warning: `This copy is ${days} days old. Tell the user that the law may have changed since ${asOf}.` } : {}) };
+const daysFrom = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+/** The copy cannot know a law voted after it was made, nor the versions it no longer keeps. */
+function copyInfo(asOf: string, on: string, now: string) {
+  const age = daysFrom(asOf, now);
+  const warnings = [
+    age > STALE_DAYS && `This copy is ${age} days old. Tell the user that the law may have changed since ${asOf}.`,
+    on > now && daysFrom(asOf, on) > STALE_DAYS && `The law can still change before ${on}: this copy holds what was voted by ${asOf}.`,
+    daysFrom(on, asOf) > KEPT_DAYS && `Versions that ended more than ${KEPT_DAYS} days before ${asOf} are not in this copy, so the rule for ${on} may be missing. Say so.`,
+  ].filter(Boolean);
+  return { source: SOURCE, updated: asOf, on, ...(warnings.length ? { warning: warnings.join(' ') } : {}) };
 }
 const day = (d: string | null) => (d === DAY_NOT_SET ? 'date not set yet' : d);
 const inForce = (a: TaxArticle, on: string) => a.start <= on && (!a.end || a.end > on);
@@ -120,7 +128,7 @@ function excerpt(text: string, terms: string[]): string {
   return best.length > 300 ? `${best.slice(0, 300)}…` : best;
 }
 
-export function searchTaxCode(query: string, { limit = 8, on = today() } = {}) {
+export function searchTaxCode(query: string, { limit = 8, on = today(), now = today() } = {}) {
   const { docs, docFreq, averageLength, byKey, asOf } = load();
   // The law writes the name in full.
   const terms = [...new Set(words(query.replace(/\b(tva|vat)\b/gi, 'taxe valeur ajoutée')))];
@@ -145,7 +153,7 @@ export function searchTaxCode(query: string, { limit = 8, on = today() } = {}) {
   const wasInForce = (num: string) => !applies(num) && versions(num).some((v) => v.start <= on);
   scored.sort((a, b) => b.score - a.score);
   return {
-    ...copyInfo(asOf, on),
+    ...copyInfo(asOf, on, now),
     guide: matchTopics(query).map(({ title, articles, note }) => ({
       title,
       read_first: articles.filter((a) => applies(a.num)),
@@ -156,7 +164,7 @@ export function searchTaxCode(query: string, { limit = 8, on = today() } = {}) {
   };
 }
 
-export function getTaxArticle(num: string, { part = 1, on = today() } = {}) {
+export function getTaxArticle(num: string, { part = 1, on = today(), now = today() } = {}) {
   const { byKey, asOf } = load();
   const versions = byKey.get(articleKey(num)) || [];
   const a = versions.find((v) => inForce(v, on));
@@ -168,7 +176,7 @@ export function getTaxArticle(num: string, { part = 1, on = today() } = {}) {
   const parts = Math.max(1, Math.ceil(shown.text.length / PAGE_CHARS));
   const page = Math.min(Math.max(1, part), parts);
   return {
-    ...copyInfo(asOf, on),
+    ...copyInfo(asOf, on, now),
     code: shown.code,
     article: shown.num,
     in_force: shown === a,

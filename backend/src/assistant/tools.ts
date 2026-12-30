@@ -50,6 +50,7 @@ class ToolError extends Error {}
 const MAX_TRANSACTIONS = 100;
 const REASON = { type: 'string', description: 'One short sentence for the user: where the values come from.' };
 
+const TAX_DATE = { type: 'string', description: 'YYYY-MM-DD. Set it when the question is about another day or year than today, past or future, such as 2027-01-01 for "in 2027".' };
 const PART = { type: 'integer', minimum: 1, description: 'Part to read, 1 by default' };
 
 function tool(name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []): ToolDefinition {
@@ -77,14 +78,14 @@ export const TOOLS: ToolDefinition[] = [
   ),
   tool(
     'search_tax_code',
-    "Search French tax law as in force today: the Code général des impôts (CGI) and the Code des impositions sur les biens et services (CIBS), which holds VAT from 2027. Returns the articles to read first on common topics, then the best matches with an excerpt. An excerpt is not enough to answer: read the article with get_tax_article.",
-    { query: { type: 'string', description: 'Tax terms in French, such as "location meublée amortissement"' } },
+    "Search French tax law as in force on a day, today by default: the Code général des impôts (CGI) and the Code des impositions sur les biens et services (CIBS), which holds VAT from 2027. Returns the articles to read first on common topics, then the best matches with an excerpt. An excerpt is not enough to answer: read the article with get_tax_article.",
+    { query: { type: 'string', description: 'Tax terms in French, such as "location meublée amortissement"' }, date: TAX_DATE },
     ['query'],
   ),
   tool(
     'get_tax_article',
     'The full text of one article of the CGI or the CIBS, with the date it came into force. Long articles come in parts.',
-    { article: { type: 'string', description: 'Article number, such as "219", "150-0 A" or "L. 233-9"' }, part: PART },
+    { article: { type: 'string', description: 'Article number, such as "219", "150-0 A" or "L. 233-9"' }, date: TAX_DATE, part: PART },
     ['article'],
   ),
   tool(
@@ -361,10 +362,12 @@ async function runTaxTool(name: string, input: any): Promise<unknown | null> {
     return input[key].trim().slice(0, 200) as string;
   };
   const part = Number.isInteger(input.part) ? input.part : 1;
+  if (input.date != null && !isIsoDate(input.date)) throw new ToolError('date must be YYYY-MM-DD');
+  const on = input.date ?? undefined;
   switch (name) {
-    case 'search_tax_code': return searchTaxCode(text('query'));
+    case 'search_tax_code': return searchTaxCode(text('query'), { on });
     case 'get_tax_article': {
-      const found = getTaxArticle(text('article'), { part });
+      const found = getTaxArticle(text('article'), { part, on });
       if (!found) throw new ToolError('Neither tax code has an article with this number. Use search_tax_code.');
       return found;
     }
