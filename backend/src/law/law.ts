@@ -200,12 +200,26 @@ function link(t: LawText, a: Article): string {
 
 const CHART = 'pcg:1121-1';
 
+/** One account per line: "615 | Entretien", "44571 TVA collectée" or "471 à 473 | Comptes d'attente"; a long name goes on to the next line. */
+function chartAccounts(text: string) {
+  const all: { account: string; name: string }[] = [];
+  let open = false;
+  for (const line of text.split('\n')) {
+    const m = /^(\d{1,6})(?: à (\d{1,6}))? (?:\| )?(.+)$/.exec(line);
+    if (m) for (let n = +m[1]; n <= +(m[2] ?? m[1]); n++) all.push({ account: String(n), name: m[3] });
+    else if (/^CLASSE|^\d+\//.test(line)) { open = false; continue; }
+    else if (open && line.trim()) all[all.length - 1].name += ` ${line.replace(' | ', ' ')}`;
+    open = open || !!m;
+  }
+  return all;
+}
+
 /** Accounts of the French chart of accounts, by number ("615", with the ones above and below) or by words ("intérêts emprunts"). */
 export function accounts(query: string, { on = today(), now = today() }: Options = {}) {
   const [key, num] = CHART.split(':');
   const t = TEXTS.find((x) => x.key === key)!;
   const chart = latest(load(t).byKey.get(articleKey(num))!, dayIn(t, on))!;
-  const all = chart.text.split('\n').flatMap((l) => { const m = /^(\d{1,6}) \| (.+)$/.exec(l); return m ? [{ account: m[1], name: m[2] }] : []; });
+  const all = chartAccounts(chart.text);
   const above = (account: string) => all.filter((x) => x.account.length < account.length && account.startsWith(x.account));
   const number = /^\s*(\d{1,6})\s*$/.exec(query)?.[1];
   const terms = [...new Set(words(query))];
