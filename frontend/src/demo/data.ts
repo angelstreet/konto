@@ -6,6 +6,8 @@
 // subscriptions, the property cash-flow and the reconciliation page, and the tax
 // years follow the salaries.
 
+import type { StoredPensionDocument } from '../lib/pension';
+
 export const CRYPTO_PRICES: Record<string, { eur: number; usd: number; eur_24h_change: number }> = {
   bitcoin: { eur: 61200, usd: 72100, eur_24h_change: 2.3 },
   ethereum: { eur: 1820, usd: 2150, eur_24h_change: 3.1 },
@@ -556,6 +558,48 @@ export function buildCompanyDocuments(companyId: number, year: number, shift: 0 
   ];
 }
 
+/** Invented retirement documents, one per country. The totals add up like on a real one. */
+function buildPensionDocuments(now: Date): StoredPensionDocument[] {
+  const year = now.getFullYear();
+  const effective = `${year}-01-01`;
+  const side = { savings: 4200, risk: 900, statutory: 60, yearly: 5160, monthly: 430 };
+  const firstYear = year - 14;
+  const years = Array.from({ length: 13 }, (_, i) => ({
+    year: firstYear + i,
+    quarters: i === 0 ? 2 : 4,
+    points: (i < 2 ? { Ircantec: 40 + i * 20 } : { 'Agirc-Arrco': 90 + i * 6 }) as Record<string, number>,
+  }));
+  const points: Record<string, number> = {};
+  for (const y of years) for (const [scheme, n] of Object.entries(y.points)) points[scheme] = (points[scheme] ?? 0) + n;
+  return [
+    {
+      id: 2, country: 'CH', effective_on: effective, page_count: 0, created_at: now.toISOString(),
+      details: {
+        country: 'CH', provider: 'AXA', effectiveOn: effective, issuedOn: effective, contract: '1/00000/AA',
+        planName: 'Basisvorsorge', planCode: 'A1', foundation: 'AXA Stiftung Berufliche Vorsorge, Winterthur',
+        employer: 'Exemple SA', employerAddress: 'Rue de l’Exemple 1, 1200 Genève', name: 'Camille Exemple',
+        bornOn: `${year - 40}-05-14`, sex: null, maritalStatus: 'ledig', insuranceNumber: '756.0000.0000.00',
+        insuredSince: `${year - 4}-03-01`, retirementOn: `${year + 25}-06-01`, salary: 96000, insuredSalary: 70000, conversionRate: 5,
+        withInterest: { rate: 2, pension: 18000, capital: { mandatory: 300000, extra: 60000, total: 360000 } },
+        withoutInterest: { pension: { mandatory: 12500, extra: 2500, total: 15000 }, capital: { mandatory: 250000, extra: 50000, total: 300000 } },
+        raisedToMinimum: false,
+        contributions: { employer: side, employee: side },
+        disability: { pension: 28000, child: 5600, waitMonths: 24, waiverMonths: 3 },
+        death: { partner: 16800, orphan: 5600, lumpWithPartner: 0, lumpWithoutPartner: 42000 },
+        contacts: { phone: null, email: null, agency: null, agencyPhone: null, insurerAddress: null },
+        unread: [],
+      },
+    },
+    {
+      id: 1, country: 'FR', effective_on: effective, page_count: 0, created_at: now.toISOString(),
+      details: {
+        country: 'FR', provider: 'Info Retraite', effectiveOn: effective, issuedOn: effective, quartersRequired: 172,
+        quartersRecorded: years.reduce((n, y) => n + y.quarters, 0), points, years, unread: [],
+      },
+    },
+  ];
+}
+
 function buildFiscalDocuments(now: Date) {
   const y = now.getFullYear();
   return [
@@ -721,6 +765,7 @@ export function generateDemoData(now = new Date()) {
     payslips: buildPayslips(now),
     fiscal: buildFiscal(now),
     fiscal_documents: buildFiscalDocuments(now),
+    pension_documents: buildPensionDocuments(now),
     invoices: buildInvoices(transactions),
     drive: { connected: true, folder_id: 'demo-root', folder_path: 'Konto/Demo' },
     drive_mappings: {

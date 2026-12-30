@@ -1174,6 +1174,24 @@ export async function migrateDatabase() {
   )`);
   await db.execute('CREATE INDEX IF NOT EXISTS idx_fiscal_documents_user ON fiscal_documents(user_id, company_id, fiscal_year)');
 
+  // Retirement documents: what was read from them, and a picture of each page. Both
+  // are encrypted: they carry a name, a social insurance number and a salary.
+  await db.execute(`CREATE TABLE IF NOT EXISTS pension_documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    country TEXT NOT NULL,
+    effective_on TEXT NOT NULL,
+    extracted TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (user_id, country, effective_on)
+  )`);
+  await db.execute(`CREATE TABLE IF NOT EXISTS pension_document_pages (
+    document_id INTEGER NOT NULL REFERENCES pension_documents(id) ON DELETE CASCADE,
+    page INTEGER NOT NULL,
+    image TEXT NOT NULL,
+    PRIMARY KEY (document_id, page)
+  )`);
+
   // The AI provider a user connected. Kept out of user_preferences, which is
   // returned whole by the API. api_key is encrypted; key_hint is its last 4 characters.
   await db.execute(`CREATE TABLE IF NOT EXISTS ai_settings (

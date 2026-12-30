@@ -36,6 +36,7 @@ const menuGroups: MenuGroup[] = [
         icon: SCOPE_ICONS.personal,
         items: [
           { path: '/income', icon: PAGE_ICONS['/income'], labelKey: 'nav_income' },
+          { path: '/retirement', icon: PAGE_ICONS['/retirement'], labelKey: 'nav_retirement' },
           { path: '/budget', icon: PAGE_ICONS['/budget'], labelKey: 'nav_budget' },
           { path: '/trends', icon: PAGE_ICONS['/trends'], labelKey: 'nav_trends' },
           { path: '/ranking', icon: PAGE_ICONS['/ranking'], labelKey: 'nav_ranking' },
