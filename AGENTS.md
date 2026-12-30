@@ -37,6 +37,7 @@ API tests create and delete rows in the backend they target. Only point them at 
 - `backend/src/money.ts`: currency arithmetic.
 - `frontend/src/App.tsx`: routes. Pages are in `frontend/src/pages/`, translations in `frontend/src/i18n/`.
 - `frontend/src/sandbox.ts`: demo mode, which answers API calls in the browser.
+- `backend/src/tax/`: French tax rules for the assistant and `npm run -s tax`. See `docs/TAX-CODE.md`.
 - `api/index.ts`: entry point on Vercel.
 - `docs/ARCHITECTURE.md`: endpoints, schema, security. `docs/api.md`: public API.
 

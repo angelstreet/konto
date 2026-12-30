@@ -460,6 +460,7 @@ Memory leak prevention: a 60-second cleanup interval purges expired entries when
 - Keys go only to the fixed provider addresses in `providers.ts`. Personal API keys cannot call these routes; a signed-in browser session is required.
 - Documents that came from Google Drive are never sent to a provider: `frontend/public/privacy.html` promises it. Keep that filter when adding a tool.
 - Account numbers and saved tenant names are hidden from every tool result (`backend/src/assistant/privacy.ts`). The rest of a label or note is sent as written, and an attached PDF is sent whole.
+- Tax questions use a copy of the French tax code kept in the repo (`docs/TAX-CODE.md`). `search_tax_guidance` and `get_tax_guidance` call the finance ministry's open data API; the model is told to send general tax terms only.
 - Conversations are not stored on the server. Answers are shown without links or images, so a hostile document cannot make the browser send data out.
 
 ### Middleware Order
