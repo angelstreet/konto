@@ -18,6 +18,9 @@ async function makeDb() {
       counterparty_key TEXT,
       category_override TEXT,
       asset_id INTEGER,
+      coming INTEGER DEFAULT 0,
+      sync_batch TEXT,
+      duplicate_of INTEGER,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);
@@ -214,6 +217,7 @@ describe('syncPowensTransactions', () => {
     const after = await allRows(db);
     expect(result.reconciled).toBe(0);
     expect(after).toHaveLength(1);
-    expect(after[0]).toEqual(edited[0]);
+    // Only the sync stamp moves: it records that this run saw the row.
+    expect({ ...after[0], sync_batch: edited[0].sync_batch }).toEqual(edited[0]);
   });
 });

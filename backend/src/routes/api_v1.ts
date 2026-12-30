@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { isAdmin } from '../ownership.js';
+import { countableClause, uniqueClause } from '../transactions/countable.js';
+import { isPending } from '../transactions/pending.js';
 import db from '../db.js';
 import { categorizeTransaction } from '../categorizer.js';
 import { encrypt, decrypt } from '../crypto.js';
@@ -94,9 +96,9 @@ router.get('/api/v1/transactions', async (c) => {
   if (minAmount !== null) { where += ' AND t.amount >= ?'; params.push(minAmount); }
   if (maxAmount !== null) { where += ' AND t.amount <= ?'; params.push(maxAmount); }
   const rows = await db.execute({
-    sql: `SELECT t.id, t.date, t.amount, t.label, COALESCE(ba.custom_name, ba.name) as account_name
+    sql: `SELECT t.*, COALESCE(ba.custom_name, ba.name) as account_name
           FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id
-          WHERE ${where} ORDER BY t.date DESC, t.id DESC`,
+          WHERE ${where}${await uniqueClause(db, userId)} ORDER BY t.date DESC, t.id DESC`,
     args: params,
   });
   let transactions = (rows.rows as any[]).map((r) => {
@@ -109,6 +111,7 @@ router.get('/api/v1/transactions', async (c) => {
       category: cat.category,
       icon: cat.icon,
       account: r.account_name,
+      pending: isPending(r),
     };
   });
   if (categoryFilter) {
@@ -199,13 +202,14 @@ router.get('/api/v1/summary', async (c) => {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
   const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 3, 1).toISOString().split('T')[0];
+  const countable = await countableClause(db, userId);
   const [accountsRes, investmentsRes, assetsRes, loansRes, txsRes, subTxsRes] = await Promise.all([
     db.execute({ sql: `SELECT balance, balance_native, currency, type FROM bank_accounts WHERE user_id = ? AND hidden = 0`, args: [userId] }),
     db.execute({ sql: `SELECT i.valuation, i.code_type as asset_class, i.isin_code as code FROM investments i JOIN bank_accounts ba ON i.bank_account_id = ba.id WHERE ba.user_id = ?`, args: [userId] }),
     db.execute({ sql: `SELECT current_value, purchase_price FROM assets WHERE user_id = ?`, args: [userId] }),
     db.execute({ sql: `SELECT balance, balance_native, currency FROM bank_accounts WHERE user_id = ? AND type = 'loan'`, args: [userId] }),
-    db.execute({ sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND t.date >= ?`, args: [userId, monthStart] }),
-    db.execute({ sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND t.amount < 0 AND t.date >= ?`, args: [userId, prevMonthStart] }),
+    db.execute({ sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND t.date >= ?${countable}`, args: [userId, monthStart] }),
+    db.execute({ sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND t.amount < 0 AND t.date >= ?${countable}`, args: [userId, prevMonthStart] }),
   ]);
   const accounts = accountsRes.rows as any[];
   const investments = investmentsRes.rows as any[];
@@ -321,7 +325,7 @@ router.get('/api/v1/analytics/categories', async (c) => {
   from.setMonth(from.getMonth() - 3);
   const fromStr = from.toISOString().split('T')[0];
   const txs = await db.execute({
-    sql: `SELECT t.amount, t.label, ba.user_id FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE t.date >= ? AND t.amount < 0`,
+    sql: `SELECT t.amount, t.label, ba.user_id FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE t.date >= ? AND t.amount < 0${await countableClause(db, null)}`,
     args: [fromStr],
   });
   const userCatMap = new Map<number, Map<string, number>>();
@@ -388,7 +392,7 @@ router.get('/api/v1/analytics/subscriptions', async (c) => {
   from.setMonth(from.getMonth() - 3);
   const fromStr = from.toISOString().split('T')[0];
   const txs = await db.execute({
-    sql: `SELECT t.amount, t.label, ba.user_id FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE t.amount < 0 AND t.date >= ?`,
+    sql: `SELECT t.amount, t.label, ba.user_id FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE t.amount < 0 AND t.date >= ?${await countableClause(db, null)}`,
     args: [fromStr],
   });
   const totalUsersRes = await db.execute({ sql: 'SELECT COUNT(*) as cnt FROM users', args: [] });

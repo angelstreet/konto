@@ -14,6 +14,7 @@ import db from '../db.js';
 import { decrypt } from '../crypto.js';
 import { parseSmoobuCredentials, smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 import { dedupeTransactions } from '../dedupe.js';
+import { isPending } from '../transactions/pending.js';
 import {
   buildBookingCandidates,
   channelFromBankLabel,
@@ -412,8 +413,7 @@ async function loadCandidateCredits(
   allowedAssetIds: Set<number>,
 ): Promise<LoadedCredits> {
   const result = await db.execute({
-    sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label, t.tx_hash, t.asset_id,
-                 t.category, t.category_override, t.counterparty_key
+    sql: `SELECT t.*
           FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
           WHERE ba.user_id = ? AND t.amount > 0
             AND substr(t.date, 1, 10) >= ? AND substr(t.date, 1, 10) <= ?`,
@@ -438,7 +438,7 @@ async function loadCandidateCredits(
     // Pre-migration database: no overrides recorded yet.
   }
 
-  const rows = (result.rows as any[]).map((row) => {
+  const rows = (result.rows as any[]).filter((row) => !isPending(row)).map((row) => {
     const override = overrideByTx.get(Number(row.id));
     return override
       ? {

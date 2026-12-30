@@ -7,7 +7,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';
-import { counterpartyKey } from '../normalizer.js';
+import { importCsvRows } from '../transactions/csvImport.js';
 import { fetchClassifiedTransactions } from '../classificationService.js';
 import { getPersistedRecurringSeries } from '../classificationService.js';
 
@@ -29,7 +29,7 @@ router.get('/api/transactions', async (c) => {
 
   let rows = await fetchClassifiedTransactions(userId, {
     accountId, usage, companyId, year, month, search,
-  });
+  }, { includePending: true });
 
   if (assetFilter !== undefined && assetFilter !== '') {
     const wanted = String(assetFilter).trim().toLowerCase();
@@ -115,40 +115,7 @@ router.post('/api/import/csv', async (c) => {
   // Generate batch ID for this import (allows undo)
   const batchId = `import_${Date.now()}`;
 
-  // Load existing transactions for this account to deduplicate
-  const existing = await db.execute({
-    sql: 'SELECT date, amount, label FROM transactions WHERE bank_account_id = ?',
-    args: [account_id],
-  });
-  const existingKeys = new Set<string>();
-  for (const row of existing.rows as any[]) {
-    const amt = Math.round(Number(row.amount) * 100) / 100;
-    existingKeys.add(`${row.date}|${amt}`);
-  }
-
-  let imported = 0;
-  let skipped = 0;
-
-  for (const row of rows) {
-    const amt = Math.round(Number(row.amount) * 100) / 100;
-    const date = row.date;
-    const key = `${date}|${amt}`;
-
-    if (existingKeys.has(key)) {
-      skipped++;
-      continue;
-    }
-
-    const txHash = `${batchId}_${date}_${amt}_${(row.label || '').slice(0, 30).replace(/[^a-zA-Z0-9]/g, '')}`;
-    await db.execute({
-      sql: `INSERT INTO transactions (bank_account_id, date, amount, label, category, tx_hash, counterparty_key)
-            VALUES (?, ?, ?, ?, NULL, ?, ?)
-            ON CONFLICT(bank_account_id, tx_hash) DO NOTHING`,
-      args: [account_id, date, amt, row.label || '', txHash, counterpartyKey(row.label || '')],
-    });
-    existingKeys.add(key);
-    imported++;
-  }
+  const { imported, skipped } = await importCsvRows(db, Number(account_id), rows, batchId);
 
   return c.json({ imported, skipped, total: rows.length, batch_id: batchId });
 });
@@ -157,6 +124,14 @@ router.post('/api/import/csv', async (c) => {
 router.delete('/api/import/csv/:batchId', async (c) => {
   const userId = await getUserId(c);
   const batchId = c.req.param('batchId');
+
+  // A marked duplicate comes back if the row it repeats is deleted.
+  await db.execute({
+    sql: `UPDATE transactions SET duplicate_of = NULL WHERE duplicate_of IN (
+            SELECT id FROM transactions WHERE tx_hash LIKE ? || '%'
+              AND bank_account_id IN (SELECT id FROM bank_accounts WHERE user_id = ?))`,
+    args: [batchId + '_', userId],
+  });
 
   const result = await db.execute({
     sql: `DELETE FROM transactions WHERE tx_hash LIKE ? || '%'

@@ -8,6 +8,7 @@ import { useFilter } from '../FilterContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
 import ScopeSelect from '../components/ScopeSelect';
+import PendingBadge from '../components/PendingBadge';
 import { useAuth } from '@clerk/clerk-react';
 import { usePreferences } from '../PreferencesContext';
 import { formatAmount as formatMoneyAmount } from '../lib/money';
@@ -30,6 +31,7 @@ interface Transaction {
   counterparty_key?: string | null;
   display_name?: string | null;
   is_recurring?: boolean;
+  pending?: boolean;
   recurring_id?: number | null;
   recurring_cadence?: string | null;
   asset_id?: number | null;
@@ -847,6 +849,7 @@ export default function Transactions() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="text-sm text-white truncate">{tx.label || '—'}</p>
+                      {tx.pending && <PendingBadge />}
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-muted min-w-0">
                       <span className="sm:hidden">{formatDate(tx.date)}</span>

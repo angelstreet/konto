@@ -1,30 +1,15 @@
 import { normalizeLabel } from './normalizer.js';
+import { canonicalRawLabel, hasHash, splitBySyncRun } from './transactions/dedupeBatches.js';
+import type { DedupeRow } from './transactions/dedupe.types.js';
 
-export interface DedupeRow {
-  id: number | string;
-  bank_account_id: number;
-  date: string;
-  amount: number;
-  label?: string | null;
-  tx_hash?: string | null;
-  [key: string]: any;
-}
+export type { DedupeRow };
 
 function amountKey(amount: number): string {
-  return (Math.round(Number(amount) * 100) / 100).toFixed(2);
-}
-
-function hasHash(row: DedupeRow): boolean {
-  return row.tx_hash !== null && row.tx_hash !== undefined && String(row.tx_hash).trim() !== '';
+  return Number(amount).toFixed(8);
 }
 
 function normalizedKey(row: DedupeRow): string {
   return normalizeLabel(row.label || '').counterpartyKey;
-}
-
-/** Trimmed uppercase label used to tell literally identical labels apart. */
-function canonicalRawLabel(label: string | null | undefined): string {
-  return String(label || '').trim().replace(/\s+/g, ' ').toUpperCase();
 }
 
 /**
@@ -92,6 +77,11 @@ export function labelsArePrefixRelated(aLabel: string | null | undefined, bLabel
   return false;
 }
 
+/** Whether two labels can name the same charge. */
+export function labelsMatch(a: string | null | undefined, b: string | null | undefined): boolean {
+  return canonicalRawLabel(a) === canonicalRawLabel(b) || labelsArePrefixRelated(a, b);
+}
+
 /**
  * Richness comparison used to keep the more informative label. Raw label
  * length wins; on equal length, prefer the older row (lower id) when ids are
@@ -117,19 +107,6 @@ export function richerLabel(
   return false;
 }
 
-function isHashedReconnectDuplicate(a: DedupeRow, b: DedupeRow, allowIdenticalRaw: boolean): boolean {
-  if (!hasHash(a) || !hasHash(b)) return false;
-  const rawA = canonicalRawLabel(a.label);
-  const rawB = canonicalRawLabel(b.label);
-  // Two literally identical hashed labels are separate real charges, unless
-  // the group also carries a hashless duplicate (legacy collapse behaviour).
-  if (rawA === rawB) return allowIdenticalRaw;
-  const nkA = normalizedKey(a);
-  const nkB = normalizedKey(b);
-  if (nkA === nkB) return true;
-  return labelsArePrefixRelated(a.label, b.label);
-}
-
 function copyPreservedFields<T extends DedupeRow>(target: T, source: DedupeRow): T {
   const t = target as any;
   const s = source as any;
@@ -153,98 +130,76 @@ function copyPreservedFields<T extends DedupeRow>(target: T, source: DedupeRow):
   return copy as T;
 }
 
+/** Positive when `a` should represent the charge rather than `b`. */
+function compareRichness(a: DedupeRow, b: DedupeRow): number {
+  if (richerLabel(a.label, b.label, a.id, b.id)) return 1;
+  return richerLabel(b.label, a.label, b.id, a.id) ? -1 : 0;
+}
+
+/** Rows naming the same charge, by label. */
+function clusterBy<T extends DedupeRow>(rows: T[], same: (a: T, b: T) => boolean): T[][] {
+  let clusters: T[][] = [];
+  for (const row of rows) {
+    const linked = clusters.filter((cluster) => cluster.some((other) => same(other, row)));
+    clusters = clusters.filter((cluster) => !linked.includes(cluster));
+    clusters.push([...linked.flat(), row]);
+  }
+  return clusters;
+}
+
+/** The sync run that carried the most copies, richest label first on a tie. */
+function largestRun<T extends DedupeRow>(rows: T[]): T[] {
+  const best = (run: T[]) => [...run].sort((a, b) => compareRichness(b, a))[0];
+  return splitBySyncRun(rows).sort((a, b) => b.length - a.length || compareRichness(best(b), best(a)))[0] ?? [];
+}
+
+/** Keeps `kept`, carrying over the user edits of the rows it stands for. */
+function absorb<T extends DedupeRow>(kept: T[], all: T[]): T[] {
+  const result = [...kept];
+  const dropped = all.filter((row) => !kept.includes(row));
+  dropped.forEach((row, i) => {
+    const match = result.findIndex((r) => labelsMatch(r.label, row.label));
+    const at = match >= 0 && kept.length > 1 ? match : i % result.length;
+    result[at] = copyPreservedFields(result[at], row);
+  });
+  return result;
+}
+
+function dedupeGroup<T extends DedupeRow>(group: T[]): T[] {
+  const withHash = group.filter(hasHash);
+  const withoutHash = group.filter((r) => !hasHash(r));
+
+  if (withHash.length === 0) {
+    return clusterBy(group, (a, b) => normalizedKey(a) === normalizedKey(b))
+      .flatMap((cluster) => absorb(largestRun(cluster), cluster));
+  }
+
+  const kept = clusterBy(withHash, (a, b) => labelsMatch(a.label, b.label))
+    .flatMap((cluster) => absorb(largestRun(cluster), cluster));
+  if (withoutHash.length === 0) return kept;
+
+  // Legacy rows repeat the hashed ones; only copies beyond that count are real.
+  const extra = largestRun(withoutHash).slice(kept.length);
+  return [...absorb(kept, [...kept, ...withoutHash.filter((r) => !extra.includes(r))]), ...extra];
+}
+
 /**
- * Read-side deduplication: collapse duplicate rows sharing
- * (bank_account_id, date, amount) when at least one has a NULL tx_hash, when
- * their normalized labels match, or when both have a tx_hash and one label is
- * a shortened / prefix form of the other (Powens reconnect duplicates). Rows
- * are never deleted — this only picks one representative per duplicate group.
+ * Read-side deduplication of rows sharing (bank_account_id, date, amount).
  *
- * Two hashed rows with literally identical labels are distinct purchases
- * (two coffees the same day) and are both kept. Rows with unrelated labels
- * and hashes are also kept.
+ * A bank resync can send a charge again under a new id, so copies are counted
+ * per sync run: a charge is shown as many times as the run that carried the
+ * most copies of it (see transactions/dedupeBatches.ts). Rows are never deleted.
  */
 export function dedupeTransactions<T extends DedupeRow>(rows: T[]): T[] {
   const groups = new Map<string, T[]>();
-  const order: string[] = [];
   for (const row of rows) {
+    if (row.duplicate_of != null) continue;
     const key = `${row.bank_account_id}|${row.date}|${amountKey(row.amount)}`;
-    if (!groups.has(key)) {
-      groups.set(key, []);
-      order.push(key);
-    }
+    if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(row);
   }
 
-  const result: T[] = [];
-  for (const key of order) {
-    const group = groups.get(key)!;
-    if (group.length === 1) {
-      result.push(group[0]);
-      continue;
-    }
-
-    // Prefer rows that carry a tx_hash; among them, collapse matching/prefix labels.
-    const withHash = group.filter(hasHash);
-    const withoutHash = group.filter((r) => !hasHash(r));
-
-    if (withHash.length === 0) {
-      // All rows are hashless: keep distinct normalized labels, collapse true duplicates.
-      const kept: T[] = [];
-      const seen = new Set<string>();
-      for (const row of group) {
-        const nk = normalizedKey(row);
-        if (seen.has(nk)) {
-          const idx = kept.findIndex((r) => normalizedKey(r) === nk);
-          if (idx >= 0) kept[idx] = copyPreservedFields(kept[idx], row);
-          continue;
-        }
-        seen.add(nk);
-        kept.push(row);
-      }
-      result.push(...kept);
-      continue;
-    }
-
-    const kept: T[] = [];
-    const allowIdenticalRaw = withoutHash.length > 0;
-    for (const row of withHash) {
-      let matchedIdx = -1;
-      for (let i = 0; i < kept.length; i++) {
-        if (isHashedReconnectDuplicate(kept[i], row, allowIdenticalRaw)) {
-          matchedIdx = i;
-          break;
-        }
-      }
-      if (matchedIdx === -1) {
-        kept.push(row);
-        continue;
-      }
-      const existing = kept[matchedIdx];
-      // Keep the richer / longer label as the representative.
-      const incomingIsRicher = richerLabel(row.label, existing.label, row.id, existing.id);
-      let rep: T;
-      let dup: T;
-      if (incomingIsRicher) {
-        rep = row;
-        dup = existing;
-      } else {
-        rep = existing;
-        dup = row;
-      }
-      rep = copyPreservedFields(rep, dup);
-      kept[matchedIdx] = rep;
-    }
-
-    // Hashless rows are duplicates when the group already has a hash-bearing
-    // row (the spec: "when one has NULL tx_hash"), or when their normalized
-    // label matches a kept row.
-    if (kept.length === 0 && withoutHash.length > 0) {
-      kept.push(withoutHash[0]);
-    }
-
-    result.push(...kept);
-  }
+  const result = [...groups.values()].flatMap((group) => (group.length === 1 ? group : dedupeGroup(group)));
 
   // Preserve the caller's original ordering.
   const indexById = new Map<string, number>();

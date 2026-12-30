@@ -46,6 +46,7 @@ type TxRow = {
   date: string;
   amount: number;
   label?: string | null;
+  pending?: boolean;
   category?: string | null;
   account_name?: string | null;
   account_custom_name?: string | null;
@@ -240,7 +241,7 @@ export default function AssetClassShell({ title, assetClass, accountFilter, empt
         const allInv = (invJson?.investments || []) as InvestmentRow[];
         const filteredInv = allInv.filter(i => idSet.has(i.bank_account_id));
 
-        const allTx = (txJson?.transactions || []) as TxRow[];
+        const allTx = ((txJson?.transactions || []) as TxRow[]).filter((tx) => !tx.pending);
         const filteredTx = allTx.filter(t => idSet.has(t.bank_account_id));
 
         if (!mounted) return;

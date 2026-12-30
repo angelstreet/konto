@@ -1,6 +1,7 @@
 import db from './db.js';
 import { normalizeLabel } from './normalizer.js';
 import { dedupeTransactions } from './dedupe.js';
+import { isPending } from './transactions/pending.js';
 import {
   classifyTransaction,
   findMatchingUserRule,
@@ -254,12 +255,11 @@ export function resolveTransactionAsset(
 export async function fetchClassifiedTransactions(
   userId: number,
   q: TransactionQuery = {},
-  opts: { classify?: boolean; dedupe?: boolean } = {},
+  opts: { classify?: boolean; dedupe?: boolean; includePending?: boolean } = {},
 ): Promise<ClassifiedTransactionRow[]> {
   const { where, params } = buildTransactionWhere(userId, q);
   const rows = await db.execute({
-    sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label, t.category,
-                 t.category_override, t.counterparty_key, t.asset_id, t.tx_hash, t.created_at,
+    sql: `SELECT t.*,
                  o.id as asset_override_present, o.asset_id as asset_override_asset_id,
                  ba.name as account_name, ba.custom_name as account_custom_name,
                  ba.currency as account_currency, ba.usage as account_usage,
@@ -270,9 +270,12 @@ export async function fetchClassifiedTransactions(
           WHERE ${where} ORDER BY t.date DESC, t.id DESC`,
     args: params,
   });
-  const deduped = opts.dedupe === false
+  const unique = opts.dedupe === false
     ? (rows.rows as any[])
     : dedupeTransactions(rows.rows as any[]);
+  const deduped = unique
+    .map((row) => ({ ...row, pending: isPending(row) }))
+    .filter((row) => opts.includePending || !row.pending);
   if (opts.classify === false) return deduped as ClassifiedTransactionRow[];
   const ctx = await loadClassificationContext(userId);
   const resolution = await loadAssetResolutionContext(userId);
@@ -435,15 +438,14 @@ export async function detectAndPersistRecurring(
   const today = opts.today || new Date().toISOString().slice(0, 10);
 
   const rowsRes = await db.execute({
-    sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label,
-                 t.category_override, t.asset_id, t.counterparty_key, t.tx_hash,
+    sql: `SELECT t.*,
                  ba.usage as account_usage
           FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
           WHERE ba.user_id = ? AND t.amount < 0 AND t.date IS NOT NULL
           ORDER BY t.date ASC, t.id ASC`,
     args: [userId],
   });
-  const deduped = dedupeTransactions(rowsRes.rows as any[]);
+  const deduped = dedupeTransactions(rowsRes.rows as any[]).filter((row) => !isPending(row));
   const ctx = await loadClassificationContext(userId);
 
   const input: RecurringInputTx[] = deduped.map((row) => {
@@ -609,13 +611,12 @@ export function recurringToLegacySubscription(series: RecurringSeriesResponse) {
 
 export async function getCounterparties(userId: number, opts: { uncategorized?: boolean } = {}) {
   const rowsRes = await db.execute({
-    sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label,
-                 t.category_override, t.asset_id, t.counterparty_key, t.tx_hash, ba.usage as account_usage
+    sql: `SELECT t.*, ba.usage as account_usage
           FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
           WHERE ba.user_id = ? ORDER BY t.date DESC, t.id DESC`,
     args: [userId],
   });
-  const deduped = dedupeTransactions(rowsRes.rows as any[]);
+  const deduped = dedupeTransactions(rowsRes.rows as any[]).filter((row) => !isPending(row));
   const ctx = await loadClassificationContext(userId);
   const groups = new Map<string, {
     normalized_key: string;

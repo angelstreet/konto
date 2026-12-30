@@ -30,6 +30,7 @@ type TxRow = {
   date: string;
   category?: string | null;
   label?: string | null;
+  pending?: boolean;
 };
 
 type BankMetric = {
@@ -220,7 +221,7 @@ export default function BankingScore() {
         }
 
         const accounts = (accountsJson as AccountRow[]).filter(a => !a.hidden);
-        const txs = ((txJson?.transactions || []) as TxRow[]);
+        const txs = ((txJson?.transactions || []) as TxRow[]).filter((tx) => !tx.pending);
 
         // Use previous full year (e.g. 2025 if we're in 2026)
         const referenceYear = new Date().getFullYear() - 1;
