@@ -1,5 +1,6 @@
 import db from '../db.js';
 import { sanitizeLoanRaw } from '../loanDetails.js';
+import { countableClause } from '../transactions/countable.js';
 import { categorizeTransaction } from '../categorizer.js';
 import { getCryptoEurPrices, getFiatEurRates, accountBalanceEur } from '../shared.js';
 import { netWorthEur } from '../money.js';
@@ -79,13 +80,14 @@ async function getSummary(userId: number) {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
   const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 3, 1).toISOString().split('T')[0];
+  const countable = await countableClause(db, userId);
   const [accountsRes, investmentsRes, assetsRes, loansRes, txsRes, subTxsRes] = await Promise.all([
     db.execute({ sql: `SELECT balance, balance_native, currency, type FROM bank_accounts WHERE user_id = ? AND hidden = 0`, args: [userId] }),
     db.execute({ sql: `SELECT i.valuation, i.code_type as asset_class, i.isin_code as code FROM investments i JOIN bank_accounts ba ON i.bank_account_id = ba.id WHERE ba.user_id = ?`, args: [userId] }),
     db.execute({ sql: `SELECT current_value, purchase_price FROM assets WHERE user_id = ?`, args: [userId] }),
     db.execute({ sql: `SELECT balance, balance_native, currency FROM bank_accounts WHERE user_id = ? AND type = 'loan'`, args: [userId] }),
-    db.execute({ sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND t.date >= ?`, args: [userId, monthStart] }),
-    db.execute({ sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND t.amount < 0 AND t.date >= ?`, args: [userId, prevMonthStart] }),
+    db.execute({ sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND t.date >= ?${countable}`, args: [userId, monthStart] }),
+    db.execute({ sql: `SELECT t.amount, t.label FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND t.amount < 0 AND t.date >= ?${countable}`, args: [userId, prevMonthStart] }),
   ]);
 
   const accounts = accountsRes.rows as any[];

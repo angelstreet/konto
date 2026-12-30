@@ -612,6 +612,7 @@
   "change_category": "Change",
   "category_update_error": "Could not update category",
   "recurring_badge": "Recurring",
+  "pending_badge": "Upcoming",
   "recurring_invalid_amount": "Enter a positive amount",
   "asset": "Asset",
   "linked_asset": "Linked asset",

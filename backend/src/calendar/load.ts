@@ -1,6 +1,8 @@
 /** Reads one user's data for the calendar engine. Every query is scoped to that user. */
 import db from '../db.js';
 import { dedupeTransactions } from '../dedupe.js';
+import { isPending } from '../transactions/pending.js';
+import { loadInsertPasses } from '../transactions/insertPasses.js';
 import { normalizeLabel } from '../normalizer.js';
 import { getFiatEurRates, FIAT_CURRENCIES } from '../shared.js';
 import { getRecurringResponse } from '../classificationService.js';
@@ -18,8 +20,7 @@ export async function loadCalendarInput(userId: number, from: string, to: string
     await Promise.all([
       rows('SELECT id, name, legal_form, naf_code, ceased_at FROM companies WHERE user_id = ? ORDER BY name', [userId]),
       rows('SELECT id, name, custom_name, type, company_id, currency, hidden FROM bank_accounts WHERE user_id = ?', [userId]),
-      rows(`SELECT t.id, t.bank_account_id, t.date, t.amount, t.label, t.tx_hash, t.category, t.category_override,
-                   t.counterparty_key, t.asset_id
+      rows(`SELECT t.*
             FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
             WHERE ba.user_id = ? AND ba.hidden = 0 AND substr(t.date, 1, 10) >= ?`, [userId, since]),
       rows(`SELECT ba.id, ba.name, ba.custom_name, ba.company_id, ba.currency, ld.monthly_payment, ld.start_date, ld.end_date
@@ -55,7 +56,8 @@ export async function loadCalendarInput(userId: number, from: string, to: string
     currency === 'EUR' ? amount : FIAT_CURRENCIES.has(currency) && rates[currency] ? amount / rates[currency] : null;
 
   const seriesByKey = new Map(recurring.series.map(s => [`${s.bank_account_id}|${s.counterparty_key}`, s.id]));
-  const transactions: CalendarTx[] = dedupeTransactions(txRows as any[]).flatMap((t: any) => {
+  const passes = await loadInsertPasses(db, userId);
+  const transactions: CalendarTx[] = dedupeTransactions(txRows as any[], passes).filter((t: any) => !isPending(t)).flatMap((t: any) => {
     const amount = eur(Number(t.amount), byId.get(Number(t.bank_account_id))?.currency ?? 'EUR');
     if (amount == null) return [];
     const counterparty = t.counterparty_key || normalizeLabel(t.label || '').counterpartyKey;

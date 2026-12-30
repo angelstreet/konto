@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import db from '../db.js';
+import { countableClause } from '../transactions/countable.js';
+import { loadInsertPasses } from '../transactions/insertPasses.js';
 import { sanitizeLoanRaw, LEGACY_GUESS_SOURCES } from '../loanDetails.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
@@ -12,7 +14,7 @@ import { netWorthEur } from '../money.js';
 import { ownsAccount, ownsCompany } from '../ownership.js';
 import { parseSmoobuCredentials, smoobuFetch } from '../smoobu-client.js';
 import { estimatePropertyPrice } from '../services/propertyEstimation.js';
-import { createPatrimoineSnapshot, MAX_PLAUSIBLE_EUR } from '../services/snapshots.js';
+import { createPatrimoineSnapshot, refreshTodaySnapshot, MAX_PLAUSIBLE_EUR } from '../services/snapshots.js';
 import { assetClassBaselineQuery, assetClassHistoryQuery, scopedHistoryQuery } from '../services/patrimoineHistory.js';
 import { fetchClassifiedTransactions, getPersistedRecurringSeries } from '../classificationService.js';
 import { categoryMeta } from '../categorizer.js';
@@ -874,18 +876,8 @@ router.get('/api/dashboard/history', async (c) => {
   const range = c.req.query('range') || '6m';
   const category = c.req.query('category') || 'all';
 
-  // Auto-create snapshot for today if it doesn't exist
-  const today = new Date().toISOString().split('T')[0];
-  const existingSnapshot = await db.execute({
-    sql: 'SELECT 1 FROM patrimoine_snapshots WHERE user_id = ? AND date = ? LIMIT 1',
-    args: [userId, today]
-  });
-
-  if (existingSnapshot.rows.length === 0) {
-    // No snapshot exists for today, create one
-    await createPatrimoineSnapshot(userId, today);
-    console.log(`📸 Auto-created snapshot for user ${userId} on ${today}`);
-  }
+  // Balances move during the day, so today's snapshot is rewritten on every read.
+  await refreshTodaySnapshot(userId);
 
   let daysBack = 180;
   if (range === '1m') daysBack = 30;
@@ -1229,6 +1221,8 @@ router.get('/api/bilan/:year', async (c) => {
     accountFilter += ' AND ba.usage = ?';
     baseArgs.push(usage);
   }
+  const countable = await countableClause(db, userId);
+  accountFilter += countable;
 
   // Chiffre d'affaires (income)
   const caRes = await db.execute({
@@ -1386,18 +1380,19 @@ router.get('/api/bilan-pro/:year', async (c) => {
     args: [userId],
   });
 
+  const countable = await countableClause(db, userId);
   const summaries = await Promise.all(
     companiesRes.rows.map(async (company: any) => {
       const caRes = await db.execute({
         sql: `SELECT COALESCE(SUM(t.amount), 0) as total
               FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id
-              WHERE t.date >= ? AND t.date < ? AND ba.company_id = ? AND t.amount > 0`,
+              WHERE t.date >= ? AND t.date < ? AND ba.company_id = ? AND t.amount > 0${countable}`,
         args: [startDate, endDate, company.id],
       });
       const chargesRes = await db.execute({
         sql: `SELECT COALESCE(SUM(ABS(t.amount)), 0) as total
               FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id
-              WHERE t.date >= ? AND t.date < ? AND ba.company_id = ? AND t.amount < 0`,
+              WHERE t.date >= ? AND t.date < ? AND ba.company_id = ? AND t.amount < 0${countable}`,
         args: [startDate, endDate, company.id],
       });
       const ca = Math.round(Number(caRes.rows[0]?.total || 0) * 100) / 100;
@@ -1430,11 +1425,11 @@ router.get('/api/bilan-pro/:year', async (c) => {
     }
     const placeholders = companyIds.map(() => '?').join(',');
     const incRes = await db.execute({
-      sql: `SELECT COALESCE(SUM(t.amount), 0) as t FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE t.date >= ? AND t.date < ? AND ba.company_id IN (${placeholders}) AND t.amount > 0`,
+      sql: `SELECT COALESCE(SUM(t.amount), 0) as t FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE t.date >= ? AND t.date < ? AND ba.company_id IN (${placeholders}) AND t.amount > 0${countable}`,
       args: [mStart, mEnd, ...companyIds],
     });
     const expRes = await db.execute({
-      sql: `SELECT COALESCE(SUM(ABS(t.amount)), 0) as t FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE t.date >= ? AND t.date < ? AND ba.company_id IN (${placeholders}) AND t.amount < 0`,
+      sql: `SELECT COALESCE(SUM(ABS(t.amount)), 0) as t FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE t.date >= ? AND t.date < ? AND ba.company_id IN (${placeholders}) AND t.amount < 0${countable}`,
       args: [mStart, mEnd, ...companyIds],
     });
     monthly_breakdown.push({
@@ -1661,14 +1656,16 @@ router.get('/api/properties/roi', async (c) => {
   const txResult = await db.execute({
     sql: `SELECT t.id, t.bank_account_id, t.date, t.amount, t.label, t.tx_hash FROM transactions t
           LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id
-          WHERE t.date >= ? AND t.amount < 0 AND ba.user_id = ?`,
+          WHERE t.date >= ? AND t.amount < 0 AND ba.user_id = ?${await countableClause(db, userId)}`,
     args: [fromStr, userId]
   });
 
   // Match costs to properties. A mortgage direct debit is the same euro as the
   // instalment held in loan_details. Counting both charges the property twice,
   // so these are kept apart and only added when no loan is attributed to it.
-  const costsByApt = matchPropertyRoiCosts(txResult.rows as any[], apartments);
+  const costsByApt = matchPropertyRoiCosts(
+    txResult.rows as any[], apartments, undefined, await loadInsertPasses(db, userId),
+  );
 
   // Calculate occupancy rate (nights booked / total possible nights)
   const totalDays = Math.round((now.getTime() - fromDate.getTime()) / 86400000);

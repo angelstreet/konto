@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import db from '../db.js';
+import { countableClause } from '../transactions/countable.js';
 import { ownsAccount } from '../ownership.js';
 import { getUserId } from '../shared.js';
 import { sanitizeLoanRaw, LEGACY_GUESS_SOURCES } from '../loanDetails.js';
@@ -93,7 +94,7 @@ export async function inferAndPersistLoanDetails(userId: number): Promise<void> 
     sql: `SELECT t.bank_account_id, t.date, ABS(t.amount) as amount
           FROM transactions t
           JOIN bank_accounts ba ON ba.id = t.bank_account_id
-          WHERE ba.user_id = ? AND ba.type = 'loan' AND t.amount < 0 AND t.date >= date('now', '-540 day')
+          WHERE ba.user_id = ? AND ba.type = 'loan' AND t.amount < 0 AND t.date >= date('now', '-540 day')${await countableClause(db, userId)}
           ORDER BY t.date DESC`,
     args: [userId],
   });
@@ -153,7 +154,7 @@ async function loadMonthlyPaymentFallbacks(userId: number): Promise<Map<number, 
     sql: `SELECT t.bank_account_id, ABS(t.amount) as amount
           FROM transactions t
           JOIN bank_accounts ba ON ba.id = t.bank_account_id
-          WHERE ba.user_id = ? AND ba.type = 'loan' AND t.amount < 0 AND t.date >= date('now', '-120 day')
+          WHERE ba.user_id = ? AND ba.type = 'loan' AND t.amount < 0 AND t.date >= date('now', '-120 day')${await countableClause(db, userId)}
           ORDER BY t.date DESC`,
     args: [userId],
   });

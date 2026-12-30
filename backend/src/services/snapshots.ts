@@ -54,6 +54,13 @@ export async function createPatrimoineSnapshot(userId: number, date?: string) {
   // about 8 seconds, and could leave a day half written.
   const categorySql = 'INSERT OR REPLACE INTO patrimoine_snapshots (date, user_id, category, total_value) VALUES (?, ?, ?, ?)';
   const writes: { sql: string; args: (string | number)[] }[] = [];
+  // Today is rewritten as balances move, so a category or holding that is gone
+  // must not keep its morning value. Past days are never cleared.
+  if (snapshotDate === new Date().toISOString().split('T')[0]) {
+    for (const table of ['patrimoine_snapshots', 'holding_snapshots']) {
+      writes.push({ sql: `DELETE FROM ${table} WHERE date = ? AND user_id = ?`, args: [snapshotDate, userId] });
+    }
+  }
   let total = 0;
   for (const [cat, val] of Object.entries(categories)) {
     if (val !== 0) {
@@ -72,4 +79,13 @@ export async function createPatrimoineSnapshot(userId: number, date?: string) {
   await db.batch(writes, 'write');
 
   return { ok: true, date: snapshotDate, categories, total, holdings: holdings.length };
+}
+
+/** Brings today's snapshot up to the current balances. Never fails the caller. */
+export async function refreshTodaySnapshot(userId: number): Promise<void> {
+  try {
+    await createPatrimoineSnapshot(userId);
+  } catch (err: any) {
+    console.error(`Snapshot refresh failed for user ${userId}:`, err.message);
+  }
 }

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import db from '../db.js';
+import { countableClause } from '../transactions/countable.js';
 import { categorizeTransaction } from '../categorizer.js';
 import {
   fetchClassifiedTransactions,
@@ -113,7 +114,7 @@ router.get('/api/ranking', async (c) => {
   const txRes = await db.execute(
     `SELECT amount FROM transactions t 
      JOIN bank_accounts ba ON t.bank_account_id = ba.id 
-     WHERE ba.user_id = ? AND ba.usage = 'personal' AND date >= ?`,
+     WHERE ba.user_id = ? AND ba.usage = 'personal' AND date >= ?${await countableClause(db, userId)}`,
     [userId, oneYearAgo]
   );
   let sum_pos = 0;
@@ -167,7 +168,7 @@ router.get('/api/ranking', async (c) => {
         SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as pos,
         SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END) as neg
        FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id
-       WHERE ba.usage = 'personal' AND t.date >= ? AND ba.user_id != ?
+       WHERE ba.usage = 'personal' AND t.date >= ? AND ba.user_id != ?${await countableClause(db, null)}
        GROUP BY ba.user_id
        HAVING pos > 100`,
       [oneYearAgo, userId]
@@ -260,6 +261,8 @@ async function computeAnalytics(period: string, userId: number = 1, scope?: { us
     scopeClause += ' AND ba.company_id = ?';
     scopeArgs.push(Number.isFinite(companyId) ? companyId : scope.company_id);
   }
+
+  scopeClause += await countableClause(db, userId);
 
   const join = 'LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id';
 
@@ -428,7 +431,7 @@ router.get('/api/trends', async (c) => {
     sql: `SELECT t.date, t.amount, t.label, ba.usage
           FROM transactions t
           LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id
-          WHERE t.date >= ? AND ba.usage = ? AND t.amount < 0 AND ba.user_id = ?${companyFilter}
+          WHERE t.date >= ? AND ba.usage = ? AND t.amount < 0 AND ba.user_id = ?${companyFilter}${await countableClause(db, userId)}
           ORDER BY t.date`,
     args
   });
@@ -642,7 +645,7 @@ router.get('/api/analysis/cashflow', async (c) => {
   const txs = await db.execute({
     sql: `SELECT strftime('%Y-%m-%d', t.date) as day, t.amount
           FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id
-          WHERE ${where} AND t.date >= ? AND t.date <= ?`,
+          WHERE ${where} AND t.date >= ? AND t.date <= ?${await countableClause(db, userId)}`,
     args: [...params, from, to],
   });
 

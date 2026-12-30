@@ -1030,6 +1030,15 @@ export async function migrateDatabase() {
       ON transactions(bank_account_id, counterparty_key)
   `);
 
+  // --- Resync duplicates and pending transactions (issue #110) ---
+  for (const [column, type] of [['sync_batch', 'TEXT'], ['coming', 'INTEGER DEFAULT 0'], ['duplicate_of', 'INTEGER'], ['extra_copy', 'INTEGER DEFAULT 0']]) {
+    try {
+      await db.execute(`SELECT ${column} FROM transactions LIMIT 1`);
+    } catch {
+      await db.execute(`ALTER TABLE transactions ADD COLUMN ${column} ${type}`);
+    }
+  }
+
   // --- Asset ROI linking (issue #18) ---
   // A transaction, a recurring series or a user category rule can point at an
   // asset. All three are nullable and additive: existing rows stay untouched.

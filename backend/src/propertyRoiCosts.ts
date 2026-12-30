@@ -1,4 +1,5 @@
 import { dedupeTransactions } from './dedupe.js';
+import type { InsertPasses } from './transactions/dedupe.types.js';
 import { LOAN_REPAYMENT_RE } from './services/assetCashflow.js';
 import { PROPERTY_COST_PATTERNS } from './propertyCostPatterns.js';
 
@@ -31,6 +32,7 @@ export function matchPropertyRoiCosts(
   txRows: PropertyRoiTxRow[],
   apartments: { id: number }[],
   patterns: { apartmentId: number; patterns: string[] }[] = PROPERTY_COST_PATTERNS,
+  passes?: InsertPasses,
 ): RoiCostsByApartment {
   const costsByApt: RoiCostsByApartment = {};
   for (const apt of apartments) {
@@ -42,7 +44,7 @@ export function matchPropertyRoiCosts(
     };
   }
 
-  const deduped = dedupeTransactions(txRows);
+  const deduped = dedupeTransactions(txRows, passes);
   for (const tx of deduped) {
     const label = (tx.label || '').toLowerCase();
     for (const pattern of patterns) {

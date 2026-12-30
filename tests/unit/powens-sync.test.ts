@@ -18,6 +18,10 @@ async function makeDb() {
       counterparty_key TEXT,
       category_override TEXT,
       asset_id INTEGER,
+      coming INTEGER DEFAULT 0,
+      sync_batch TEXT,
+      duplicate_of INTEGER,
+      extra_copy INTEGER DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);

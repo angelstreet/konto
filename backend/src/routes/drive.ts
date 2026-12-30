@@ -1,5 +1,6 @@
 import { execSync } from 'child_process';
 import * as os from 'os';
+import { countableClause } from '../transactions/countable.js';
 import * as path from 'path';
 import * as fs from 'fs';
 
@@ -1009,12 +1010,13 @@ router.get('/api/invoices/stats', async (c) => {
   if (companyId) {
     const start = `${year}-01-01`, end = `${year + 1}-01-01`;
     const cid = Number(companyId);
+    const countable = await countableClause(db, userId);
     const totalRes = await db.execute({
-      sql: `SELECT COUNT(*) as c FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql}`,
+      sql: `SELECT COUNT(*) as c FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql}${countable}`,
       args: [userId, cid, start, end]
     });
     const matchedRes = await db.execute({
-      sql: `SELECT COUNT(*) as c FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql} AND EXISTS (SELECT 1 FROM invoice_cache ic WHERE ic.transaction_id = t.id AND ic.user_id = ba.user_id)`,
+      sql: `SELECT COUNT(*) as c FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ? AND ba.company_id = ? AND ba.type = 'checking' AND t.date >= ? AND t.date < ? AND ${blocklist_sql} AND EXISTS (SELECT 1 FROM invoice_cache ic WHERE ic.transaction_id = t.id AND ic.user_id = ba.user_id)${countable}`,
       args: [userId, cid, start, end]
     });
     const total = Number(totalRes.rows[0]?.c || 0);
@@ -1047,6 +1049,7 @@ router.get('/api/invoices/transactions', async (c) => {
   const args: any[] = [userId, Number(companyId), start, end];
   if (matched === 'true') sql += ' AND ic.id IS NOT NULL';
   else if (matched === 'false') sql += ' AND ic.id IS NULL';
+  sql += await countableClause(db, userId);
   sql += ' ORDER BY t.date DESC';
   const result = await db.execute({ sql, args });
   return c.json(result.rows);
