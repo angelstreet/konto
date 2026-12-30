@@ -53,8 +53,10 @@ export function parseArticle(xml: string, on: string): TaxArticle | null {
   // A renamed section appears once per name: keep the one used while this version applies.
   const lastDay = daysBefore(end, 1);
   const at = [on, start].sort()[1] < lastDay ? [on, start].sort()[1] : lastDay;
-  const path = [...tag(xml, 'CONTEXTE').matchAll(/<TITRE_TM\b([^>]*)>([\s\S]*?)<\/TITRE_TM>/g)]
+  const path = tag(xml, 'CONTEXTE').split(/<TM\b/).flatMap((level) => [...level.matchAll(/<TITRE_TM\b([^>]*)>([\s\S]*?)<\/TITRE_TM>/g)]
     .filter(([, attrs]) => (attrs.match(/debut="([^"]+)"/)?.[1] ?? '') <= at && (attrs.match(/fin="([^"]+)"/)?.[1] ?? NO_END) > at)
+    // An old name without an end date can overlap the new one: take the latest.
+    .sort(([, a], [, b]) => (b.match(/debut="([^"]+)"/)?.[1] ?? '').localeCompare(a.match(/debut="([^"]+)"/)?.[1] ?? '')).slice(0, 1))
     .map(([, , title]) => decode(title).replace(/\s+/g, ' ').trim());
   const note = plainText(tag(tag(xml, 'NOTA'), 'CONTENU'));
   return {

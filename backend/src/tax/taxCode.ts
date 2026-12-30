@@ -81,22 +81,32 @@ function copyInfo(asOf: string, on: string) {
   const days = Math.round((Date.parse(on) - Date.parse(asOf)) / 86_400_000);
   return { source: SOURCE, updated: asOf, ...(days > STALE_DAYS ? { warning: `This copy is ${days} days old. Tell the user that the law may have changed since ${asOf}.` } : {}) };
 }
+const day = (d: string | null) => (d === DAY_NOT_SET ? 'date not set yet' : d);
 const inForce = (a: TaxArticle, on: string) => a.start <= on && (!a.end || a.end > on);
 
 const MONTHS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
 
 /**
- * When most of an article is repealed but a part stays until a decree replaces
- * it, the official files leave the whole article in force with no end date, and
- * only the note says so. Returns the day of the repeal, once it has come.
+ * When an article is repealed but a part stays until a decree replaces it, the
+ * official files leave the whole article in force, and only the note says so.
+ * The note can sit on the version that ended the day a new one started. Returns
+ * the day of the repeal, once it has come, and the part that stays.
  */
-function mostlyRepealed(a: TaxArticle, on: string): string | null {
-  if (a.end !== DAY_NOT_SET || !a.note) return null;
-  const m = normalize(a.note).match(/a l exception de [^.]{0,300}? abrogees? a compter du (\d{1,2})(?:er)? ([a-z]+) (\d{4})/);
-  const month = m ? MONTHS.indexOf(m[2]) + 1 : 0;
-  if (!m || !month) return null;
-  const day = `${m[3]}-${String(month).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  return day <= on ? day : null;
+function partRepealed(a: TaxArticle, on: string): { day: string; stays: string } | null {
+  const before = load().byKey.get(articleKey(a.num))!.find((v) => v.end === a.start);
+  for (const v of a.end === DAY_NOT_SET ? [a, before] : [before]) {
+    const m = v?.note && normalize(v.note).match(/a l exception de [^.]{0,300}? abrogees? a compter du (\d{1,2})(?:er)? ([a-z]+) (\d{4})/);
+    const month = m ? MONTHS.indexOf(m[2]) + 1 : 0;
+    if (!m || !month) continue;
+    let day = `${m[3]}-${String(month).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    // Notes not refreshed since the VAT move was put back from September 2026 to January 2027.
+    if (day === '2026-09-01' && v!.note!.includes('2025-1247')) day = '2027-01-01';
+    if (day > on || (v === before && day !== a.start)) continue;
+    const stays = v!.note!.match(/les dispositions[^\n]*? (?:est|sont) maintenues? en vigueur[^\n]*/i)?.[0] ?? '';
+    // "les dispositions du présent article sont maintenues": all of it stays.
+    return /^les dispositions du present article /.test(normalize(stays)) ? null : { day, stays };
+  }
+  return null;
 }
 
 export function matchTopics(query: string): TaxTopic[] {
@@ -129,15 +139,20 @@ export function searchTaxCode(query: string, { limit = 8, on = today() } = {}) {
     // An article with every word beats a short one that repeats a single word.
     if (found) scored.push({ article, score: score * (found / terms.length) });
   }
+  const versions = (num: string) => byKey.get(articleKey(num)) || [];
+  const applies = (num: string) => versions(num).some((v) => inForce(v, on) && !partRepealed(v, on));
+  /** Rules that ended recently still apply to what happened before. */
+  const wasInForce = (num: string) => !applies(num) && versions(num).some((v) => v.start <= on);
   scored.sort((a, b) => b.score - a.score);
   return {
     ...copyInfo(asOf, on),
     guide: matchTopics(query).map(({ title, articles, note }) => ({
       title,
-      read_first: articles.filter((a) => byKey.get(articleKey(a.num))?.some((v) => inForce(v, on) && !mostlyRepealed(v, on))),
+      read_first: articles.filter((a) => applies(a.num)),
+      ...(articles.some((a) => wasInForce(a.num)) ? { before: articles.filter((a) => wasInForce(a.num)) } : {}),
       ...(note ? { note } : {}),
     })),
-    results: scored.slice(0, limit).map(({ article: a }) => ({ code: a.code, article: a.num, in_force_since: a.start, ...(mostlyRepealed(a, on) ? { mostly_repealed_since: mostlyRepealed(a, on) } : {}), section: a.path, excerpt: excerpt(a.text, terms) })),
+    results: scored.slice(0, limit).map(({ article: a }) => ({ code: a.code, article: a.num, in_force_since: a.start, ...(partRepealed(a, on) ? { partly_repealed_since: partRepealed(a, on)!.day } : {}), section: a.path, excerpt: excerpt(a.text, terms) })),
   };
 }
 
@@ -149,7 +164,7 @@ export function getTaxArticle(num: string, { part = 1, on = today() } = {}) {
   const ended = versions.filter((v) => v.end && v.end <= on).sort((x, y) => y.end!.localeCompare(x.end!))[0];
   const shown = a || next || ended;
   if (!shown) return null;
-  const repealed = shown === a ? mostlyRepealed(shown, on) : null;
+  const repealed = shown === a ? partRepealed(shown, on) : null;
   const parts = Math.max(1, Math.ceil(shown.text.length / PAGE_CHARS));
   const page = Math.min(Math.max(1, part), parts);
   return {
@@ -157,11 +172,11 @@ export function getTaxArticle(num: string, { part = 1, on = today() } = {}) {
     code: shown.code,
     article: shown.num,
     in_force: shown === a,
-    from: shown.start,
-    until: shown.end === DAY_NOT_SET ? 'date not set yet' : shown.end,
+    from: day(shown.start),
+    until: day(shown.end),
     ...(a && next && next.start !== DAY_NOT_SET ? { changes_on: next.start } : {}),
-    ...(repealed ? { mostly_repealed: `Most of this article was repealed on ${repealed}. The note says which part stays. Do not use the rest as the current rule.` } : {}),
-    ...(shown === ended ? { ended: `No longer in force since ${shown.end}. Search for the rule that replaced it: VAT moved to the CIBS on 2027-01-01.` } : {}),
+    ...(repealed ? { partly_repealed: `Partly repealed on ${repealed.day}. Only this part is still the current rule: ${repealed.stays || 'see the note'}` } : {}),
+    ...(shown === ended ? { ended: `No longer in force since ${shown.end}. Search for the rule that replaced it${shown.end === '2027-01-01' && /valeur ajoutée|chiffre d'affaires/i.test(shown.path) ? ': VAT moved to the CIBS on that day' : ''}.` } : {}),
     section: shown.path,
     text: shown.text.slice((page - 1) * PAGE_CHARS, page * PAGE_CHARS),
     ...(parts > 1 ? { part: page, parts } : {}),

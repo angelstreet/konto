@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getTaxArticle, matchTopics, searchTaxCode } from '../../backend/src/tax/taxCode';
 import { getGuidance, searchGuidance } from '../../backend/src/tax/guidance';
@@ -19,16 +20,23 @@ describe('tax code copy', () => {
     expect(guide('2026-12-31')).toEqual(['256', '261 D', '278', '278-0 bis', '279', '293 B']);
     expect(guide('2027-01-01')).toEqual(['L. 211-4', 'L. 213-151', 'L. 231-21', 'L. 231-22', 'L. 233-3', 'L. 233-9']);
     expect(getTaxArticle('293 B', { on: '2027-01-01' })).toMatchObject({ in_force: false, ended: expect.stringContaining('2027-01-01') });
-    expect(getTaxArticle('278-0 bis', { on: '2026-12-31' })).not.toHaveProperty('mostly_repealed');
-    expect(getTaxArticle('278-0 bis', { on: '2027-01-01' })).toHaveProperty('mostly_repealed', expect.stringContaining('2027-01-01'));
+    expect(getTaxArticle('278-0 bis', { on: '2026-12-31' })).not.toHaveProperty('partly_repealed');
+    expect(getTaxArticle('278-0 bis', { on: '2027-01-01' })).toHaveProperty('partly_repealed', expect.stringContaining('a à g du 2° du A'));
+    expect(getTaxArticle('256 C', { on: '2027-01-01' })).toHaveProperty('partly_repealed');
+    expect(getTaxArticle('290', { on: '2027-01-01' })).not.toHaveProperty('partly_repealed');
+    expect(getTaxArticle('298 quinquies', { on: '2026-12-31' })).not.toHaveProperty('partly_repealed');
+    expect(searchTaxCode('TVA', { on: '2026-12-31' }).guide[0]).not.toHaveProperty('before');
+    expect(searchTaxCode('TVA', { on: '2027-01-01' }).guide[0].before?.map((a) => a.num)).toContain('293 B');
     expect(getTaxArticle('L. 233-9', { on: '2027-01-01' })).toMatchObject({ code: 'CIBS', in_force: true });
     expect(searchTaxCode('TVA', { on: '2027-01-01' }).results.map((r) => r.code)).toContain('CIBS');
   });
 
   it('warns when the copy is old, and never shows the placeholder date', () => {
-    expect(searchTaxCode('TVA', { on: '2028-01-01' })).toHaveProperty('warning');
+    expect(searchTaxCode('TVA', { on: '2100-01-01' })).toHaveProperty('warning');
     expect(getTaxArticle('219', { on: '2026-12-31' })).not.toHaveProperty('warning');
     expect(JSON.stringify(getTaxArticle('1647', { on: '2026-12-31' }))).not.toContain('2222-02-22');
+    const undated = readFileSync('backend/data/tax-code-fr/articles.jsonl', 'utf8').split('\n').filter((l) => l.includes('"start":"2222-02-22"'));
+    for (const l of undated) expect(getTaxArticle(JSON.parse(l).num, { on: '2026-12-31' })?.from).not.toBe('2222-02-22');
   });
 
   it('sends the question on the company tax rate to article 219', () => {
@@ -67,7 +75,7 @@ describe('tax code copy', () => {
 describe('official file', () => {
   const xml = (etat: string, end: string) => `<ARTICLE><ID>LEGIARTI000000000001</ID><NUM>1 A</NUM><ETAT>${etat}</ETAT>
     <DATE_DEBUT>2020-01-01</DATE_DEBUT><DATE_FIN>${end}</DATE_FIN><CONTEXTE><TEXTE cid="LEGITEXT000006069577"><TM><TITRE_TM debut="1950-01-01" fin="2011-01-01" id="a">Old</TITRE_TM>
-    <TITRE_TM debut="2011-01-01" fin="2999-01-01" id="b">New</TITRE_TM>
+    <TITRE_TM debut="2011-01-01" fin="2999-01-01" id="b">New</TITRE_TM><TITRE_TM debut="1990-01-01" fin="2222-02-22" id="d">Overlap</TITRE_TM>
     <TITRE_TM debut="2027-01-01" fin="2999-01-01" id="c">Next</TITRE_TM></TM></TEXTE></CONTEXTE>
     <NOTA><CONTENU/></NOTA><BLOC_TEXTUEL><CONTENU><p>L&#39;impôt &amp; la taxe</p></CONTENU></BLOC_TEXTUEL></ARTICLE>`;
 
