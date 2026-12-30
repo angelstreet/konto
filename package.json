@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "tax": "tsx scripts/tax.ts",
     "tax:update": "tsx scripts/update-tax-code.ts",
+    "tax:ask": "tsx scripts/ask-tax-questions.ts",
     "build": "npm run build -w frontend && npm run build -w backend"
   },
   "devDependencies": {
