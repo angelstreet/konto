@@ -1,14 +1,16 @@
 /**
- * Search and read the French tax code (Code général des impôts) from the copy in
- * backend/data/tax-code-fr, made by scripts/update-tax-code.ts. It holds the
- * versions in force and those already voted for a later date, so the right one
- * applies on the day. Loaded and indexed on first use, then kept in memory.
+ * Search and read French tax law from the copy in backend/data/tax-code-fr, made
+ * by scripts/update-tax-code.ts: the Code général des impôts (CGI) and the Code
+ * des impositions sur les biens et services (CIBS), which holds VAT from 2027.
+ * It has the versions in force, those already voted for a later date and those
+ * ended recently, so the right one applies on the day. Loaded and indexed on first use, then kept in memory.
  */
 import { readFileSync } from 'fs';
 import { TAX_TOPICS, type TaxTopic } from './topics.js';
 
 export interface TaxArticle {
   id: string;
+  code: 'CGI' | 'CIBS';
   num: string;
   /** First day in force, YYYY-MM-DD. */
   start: string;
@@ -21,7 +23,10 @@ export interface TaxArticle {
 }
 
 const DATA = new URL('../../data/tax-code-fr/', import.meta.url);
-const SOURCE = 'Code général des impôts, DILA (LEGI), Licence Ouverte 2.0';
+const SOURCE = 'LEGI, DILA, Licence Ouverte 2.0';
+/** Date the official files use for "ends on a day not set yet". */
+const DAY_NOT_SET = '2222-02-22';
+const STALE_DAYS = 30;
 const PAGE_CHARS = 20_000;
 
 export const normalize = (s: string) =>
@@ -71,7 +76,28 @@ function load(): Index {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
+/** The copy cannot know a law voted after it was made. */
+function copyInfo(asOf: string, on: string) {
+  const days = Math.round((Date.parse(on) - Date.parse(asOf)) / 86_400_000);
+  return { source: SOURCE, updated: asOf, ...(days > STALE_DAYS ? { warning: `This copy is ${days} days old. Tell the user that the law may have changed since ${asOf}.` } : {}) };
+}
 const inForce = (a: TaxArticle, on: string) => a.start <= on && (!a.end || a.end > on);
+
+const MONTHS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+
+/**
+ * When most of an article is repealed but a part stays until a decree replaces
+ * it, the official files leave the whole article in force with no end date, and
+ * only the note says so. Returns the day of the repeal, once it has come.
+ */
+function mostlyRepealed(a: TaxArticle, on: string): string | null {
+  if (a.end !== DAY_NOT_SET || !a.note) return null;
+  const m = normalize(a.note).match(/a l exception de [^.]{0,300}? abrogees? a compter du (\d{1,2})(?:er)? ([a-z]+) (\d{4})/);
+  const month = m ? MONTHS.indexOf(m[2]) + 1 : 0;
+  if (!m || !month) return null;
+  const day = `${m[3]}-${String(month).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return day <= on ? day : null;
+}
 
 export function matchTopics(query: string): TaxTopic[] {
   const q = ` ${normalize(query).replace(/[^a-z0-9]+/g, ' ')} `;
@@ -85,8 +111,9 @@ function excerpt(text: string, terms: string[]): string {
 }
 
 export function searchTaxCode(query: string, { limit = 8, on = today() } = {}) {
-  const { docs, docFreq, averageLength, asOf } = load();
-  const terms = [...new Set(words(query))];
+  const { docs, docFreq, averageLength, byKey, asOf } = load();
+  // The law writes the name in full.
+  const terms = [...new Set(words(query.replace(/\b(tva|vat)\b/gi, 'taxe valeur ajoutée')))];
   const scored: { article: TaxArticle; score: number }[] = [];
   for (const { article, counts, length } of docs) {
     if (!inForce(article, on)) continue;
@@ -104,10 +131,13 @@ export function searchTaxCode(query: string, { limit = 8, on = today() } = {}) {
   }
   scored.sort((a, b) => b.score - a.score);
   return {
-    source: SOURCE,
-    updated: asOf,
-    guide: matchTopics(query).map(({ title, articles, note }) => ({ title, read_first: articles, ...(note ? { note } : {}) })),
-    results: scored.slice(0, limit).map(({ article: a }) => ({ article: a.num, in_force_since: a.start, section: a.path, excerpt: excerpt(a.text, terms) })),
+    ...copyInfo(asOf, on),
+    guide: matchTopics(query).map(({ title, articles, note }) => ({
+      title,
+      read_first: articles.filter((a) => byKey.get(articleKey(a.num))?.some((v) => inForce(v, on) && !mostlyRepealed(v, on))),
+      ...(note ? { note } : {}),
+    })),
+    results: scored.slice(0, limit).map(({ article: a }) => ({ code: a.code, article: a.num, in_force_since: a.start, ...(mostlyRepealed(a, on) ? { mostly_repealed_since: mostlyRepealed(a, on) } : {}), section: a.path, excerpt: excerpt(a.text, terms) })),
   };
 }
 
@@ -116,22 +146,26 @@ export function getTaxArticle(num: string, { part = 1, on = today() } = {}) {
   const versions = byKey.get(articleKey(num)) || [];
   const a = versions.find((v) => inForce(v, on));
   const next = versions.filter((v) => v.start > on).sort((x, y) => x.start.localeCompare(y.start))[0];
-  const shown = a || next;
+  const ended = versions.filter((v) => v.end && v.end <= on).sort((x, y) => y.end!.localeCompare(x.end!))[0];
+  const shown = a || next || ended;
   if (!shown) return null;
+  const repealed = shown === a ? mostlyRepealed(shown, on) : null;
   const parts = Math.max(1, Math.ceil(shown.text.length / PAGE_CHARS));
   const page = Math.min(Math.max(1, part), parts);
   return {
-    source: SOURCE,
-    updated: asOf,
+    ...copyInfo(asOf, on),
+    code: shown.code,
     article: shown.num,
     in_force: shown === a,
     from: shown.start,
-    until: shown.end,
-    ...(a && next ? { changes_on: next.start } : {}),
+    until: shown.end === DAY_NOT_SET ? 'date not set yet' : shown.end,
+    ...(a && next && next.start !== DAY_NOT_SET ? { changes_on: next.start } : {}),
+    ...(repealed ? { mostly_repealed: `Most of this article was repealed on ${repealed}. The note says which part stays. Do not use the rest as the current rule.` } : {}),
+    ...(shown === ended ? { ended: `No longer in force since ${shown.end}. Search for the rule that replaced it: VAT moved to the CIBS on 2027-01-01.` } : {}),
     section: shown.path,
     text: shown.text.slice((page - 1) * PAGE_CHARS, page * PAGE_CHARS),
     ...(parts > 1 ? { part: page, parts } : {}),
-    ...(shown.note ? { note: shown.note.slice(0, 3000) } : {}),
+    ...(shown.note ? { note: shown.note.slice(-3000) } : {}),
     link: `https://www.legifrance.gouv.fr/codes/article_lc/${shown.id}`,
   };
 }

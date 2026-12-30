@@ -47,7 +47,7 @@ export const TAX_TOPICS: TaxTopic[] = [
   {
     id: 'company_tax',
     title: 'Impôt sur les sociétés',
-    keywords: ['impot sur les societes', 'impot societe', 'impot societes', 'taux is', 'taux reduit', 'sasu', 'sas', 'eurl', 'sarl', 'acompte', 'acomptes', 'charges deductibles', 'corporate tax', 'corporation tax', 'company tax'],
+    keywords: ['impot sur les societes', 'impot societe', 'impot societes', 'taux is', 'taux reduit is', 'taux reduit d impot', 'sasu', 'sas', 'eurl', 'sarl', 'acompte is', 'acomptes is', 'acomptes d impot', 'charges deductibles', 'corporate tax', 'corporation tax', 'company tax'],
     articles: [
       { num: '206', about: 'which companies pay it' },
       { num: '209', about: 'taxable profit and loss carry-forward' },
@@ -71,6 +71,27 @@ export const TAX_TOPICS: TaxTopic[] = [
       { num: '216', about: 'parent company regime: effect' },
     ],
     note: 'Social contributions are in the Code de la sécurité sociale, which is not in this copy.',
+  },
+  {
+    // VAT moves from the CGI to the CIBS on 2027-01-01. Only the articles in force are shown.
+    id: 'vat',
+    title: 'TVA',
+    keywords: ['tva', 'taxe sur la valeur ajoutee', 'franchise en base', 'vat'],
+    articles: [
+      { num: '256', about: 'what is taxed' },
+      { num: '261 D', about: 'rentals: exemptions, and when furnished letting is taxed' },
+      { num: '278', about: 'standard rate' },
+      { num: '278-0 bis', about: 'reduced rate' },
+      { num: '279', about: 'intermediate rate' },
+      { num: '293 B', about: 'small businesses that charge no VAT: turnover limits' },
+      { num: 'L. 211-4', about: 'what is taxed' },
+      { num: 'L. 213-151', about: 'all the rates' },
+      { num: 'L. 231-21', about: 'renting out a home: exemption' },
+      { num: 'L. 231-22', about: 'furnished letting with services, which is not exempt' },
+      { num: 'L. 233-3', about: 'small businesses that charge no VAT: conditions' },
+      { num: 'L. 233-9', about: 'small businesses that charge no VAT: turnover limits' },
+    ],
+    note: 'Until 2026-12-31 VAT is in the CGI; from 2027-01-01 it is in the CIBS (articles L. 2xx-x). Use the code that applied on the date of the sale.',
   },
   {
     id: 'income_tax',

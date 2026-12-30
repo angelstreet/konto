@@ -77,14 +77,14 @@ export const TOOLS: ToolDefinition[] = [
   ),
   tool(
     'search_tax_code',
-    "Search the French tax code (Code général des impôts) as in force today. Returns the articles to read first on common topics, then the best matches with an excerpt. An excerpt is not enough to answer: read the article with get_tax_article.",
+    "Search French tax law as in force today: the Code général des impôts (CGI) and the Code des impositions sur les biens et services (CIBS), which holds VAT from 2027. Returns the articles to read first on common topics, then the best matches with an excerpt. An excerpt is not enough to answer: read the article with get_tax_article.",
     { query: { type: 'string', description: 'Tax terms in French, such as "location meublée amortissement"' } },
     ['query'],
   ),
   tool(
     'get_tax_article',
-    'The full text of one article of the French tax code, with the date it came into force. Long articles come in parts.',
-    { article: { type: 'string', description: 'Article number, such as "219" or "150-0 A"' }, part: PART },
+    'The full text of one article of the CGI or the CIBS, with the date it came into force. Long articles come in parts.',
+    { article: { type: 'string', description: 'Article number, such as "219", "150-0 A" or "L. 233-9"' }, part: PART },
     ['article'],
   ),
   tool(
@@ -365,7 +365,7 @@ async function runTaxTool(name: string, input: any): Promise<unknown | null> {
     case 'search_tax_code': return searchTaxCode(text('query'));
     case 'get_tax_article': {
       const found = getTaxArticle(text('article'), { part });
-      if (!found) throw new ToolError('The tax code in force has no article with this number. Use search_tax_code.');
+      if (!found) throw new ToolError('Neither tax code has an article with this number. Use search_tax_code.');
       return found;
     }
     case 'search_tax_guidance':

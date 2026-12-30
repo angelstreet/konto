@@ -8,8 +8,27 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('tax code copy', () => {
   it('has every article the topic guide points to, in force', () => {
-    const missing = TAX_TOPICS.flatMap((t) => t.articles).filter((a) => !getTaxArticle(a.num)?.in_force).map((a) => a.num);
-    expect(missing).toEqual([]);
+    for (const on of ['2026-12-31', '2027-01-01']) {
+      const missing = TAX_TOPICS.filter((t) => t.id !== 'vat').flatMap((t) => t.articles).filter((a) => !getTaxArticle(a.num, { on })?.in_force);
+      expect(missing).toEqual([]);
+    }
+  });
+
+  it('follows VAT from the CGI to the CIBS on 1 January 2027', () => {
+    const guide = (on: string) => searchTaxCode('TVA', { on }).guide[0].read_first.map((a) => a.num);
+    expect(guide('2026-12-31')).toEqual(['256', '261 D', '278', '278-0 bis', '279', '293 B']);
+    expect(guide('2027-01-01')).toEqual(['L. 211-4', 'L. 213-151', 'L. 231-21', 'L. 231-22', 'L. 233-3', 'L. 233-9']);
+    expect(getTaxArticle('293 B', { on: '2027-01-01' })).toMatchObject({ in_force: false, ended: expect.stringContaining('2027-01-01') });
+    expect(getTaxArticle('278-0 bis', { on: '2026-12-31' })).not.toHaveProperty('mostly_repealed');
+    expect(getTaxArticle('278-0 bis', { on: '2027-01-01' })).toHaveProperty('mostly_repealed', expect.stringContaining('2027-01-01'));
+    expect(getTaxArticle('L. 233-9', { on: '2027-01-01' })).toMatchObject({ code: 'CIBS', in_force: true });
+    expect(searchTaxCode('TVA', { on: '2027-01-01' }).results.map((r) => r.code)).toContain('CIBS');
+  });
+
+  it('warns when the copy is old, and never shows the placeholder date', () => {
+    expect(searchTaxCode('TVA', { on: '2028-01-01' })).toHaveProperty('warning');
+    expect(getTaxArticle('219', { on: '2026-12-31' })).not.toHaveProperty('warning');
+    expect(JSON.stringify(getTaxArticle('1647', { on: '2026-12-31' }))).not.toContain('2222-02-22');
   });
 
   it('sends the question on the company tax rate to article 219', () => {
@@ -41,21 +60,23 @@ describe('tax code copy', () => {
 
   it('matches a topic on whole words', () => {
     expect(matchTopics('Quel régime en LMNP ?').map((t) => t.id)).toEqual(['furnished_rental']);
-    for (const q of ['impôt sur la fortune immobilière barème', 'cession de parts sociales']) expect(matchTopics(q)).toEqual([]);
+    for (const q of ['impôt sur la fortune immobilière barème', 'cession de parts sociales', 'acompte prélèvement']) expect(matchTopics(q)).toEqual([]);
   });
 });
 
 describe('official file', () => {
   const xml = (etat: string, end: string) => `<ARTICLE><ID>LEGIARTI000000000001</ID><NUM>1 A</NUM><ETAT>${etat}</ETAT>
-    <DATE_DEBUT>2020-01-01</DATE_DEBUT><DATE_FIN>${end}</DATE_FIN><CONTEXTE><TM><TITRE_TM debut="1950-01-01" fin="2011-01-01" id="a">Old</TITRE_TM>
-    <TITRE_TM debut="2011-01-01" fin="2999-01-01" id="b">New</TITRE_TM></TM></CONTEXTE>
+    <DATE_DEBUT>2020-01-01</DATE_DEBUT><DATE_FIN>${end}</DATE_FIN><CONTEXTE><TEXTE cid="LEGITEXT000006069577"><TM><TITRE_TM debut="1950-01-01" fin="2011-01-01" id="a">Old</TITRE_TM>
+    <TITRE_TM debut="2011-01-01" fin="2999-01-01" id="b">New</TITRE_TM>
+    <TITRE_TM debut="2027-01-01" fin="2999-01-01" id="c">Next</TITRE_TM></TM></TEXTE></CONTEXTE>
     <NOTA><CONTENU/></NOTA><BLOC_TEXTUEL><CONTENU><p>L&#39;impôt &amp; la taxe</p></CONTENU></BLOC_TEXTUEL></ARTICLE>`;
 
   it('keeps the current version and drops one that is over or never applied', () => {
     expect(parseArticle(xml('VIGUEUR', '2999-01-01'), '2026-12-30')).toEqual({
-      id: 'LEGIARTI000000000001', num: '1 A', start: '2020-01-01', end: null, path: 'New', text: "L'impôt & la taxe",
+      id: 'LEGIARTI000000000001', code: 'CGI', num: '1 A', start: '2020-01-01', end: null, path: 'New', text: "L'impôt & la taxe",
     });
     expect(parseArticle(xml('ABROGE_DIFF', '2027-01-01'), '2026-12-30')?.end).toBe('2027-01-01');
+    expect(parseArticle(xml('ABROGE', '2026-06-01'), '2026-12-30')?.end).toBe('2026-06-01');
     expect(parseArticle(xml('MODIFIE', '2022-01-01'), '2026-12-30')).toBeNull();
     expect(parseArticle(xml('MODIFIE_MORT_NE', '2999-01-01'), '2026-12-30')).toBeNull();
   });
