@@ -162,13 +162,24 @@ describe('tools', () => {
     await db.execute({ sql: "INSERT INTO bank_accounts (user_id, name, type, balance, currency, iban, account_number) VALUES (?, 'Mine', 'checking', 10, 'EUR', 'FR00SECRETIBAN', 'SECRETNUM')", args: [me] });
     await db.execute({ sql: "INSERT INTO bank_accounts (user_id, name, type, balance, currency) VALUES (?, 'Theirs', 'checking', 99, 'EUR')", args: [other] });
     let all = '';
-    for (const t of tools.TOOLS.filter((x) => !/^suggest|_tax_/.test(x.name))) {
+    for (const t of tools.TOOLS.filter((x) => !/^suggest|_tax_|_law|chart_of_accounts/.test(x.name))) {
       const r = await run(t.name);
       expect(r.isError, `${t.name}: ${r.content}`).toBe(false);
       all += r.content;
     }
     expect(all).toContain('Mine');
     expect(all).not.toMatch(/Their|SECRET|Secret Tenant/);
+  });
+
+  it('looks up labour, housing and accounting law', async () => {
+    const deposit = JSON.parse((await run('search_law', { topic: 'housing', query: 'dépôt de garantie' })).content);
+    expect(deposit.guide.flatMap((g: any) => g.read_first)).toContainEqual(expect.objectContaining({ text: 'loi-89-462', num: '22' }));
+    expect(JSON.parse((await run('get_law_article', { text: 'loi-89-462', article: '22' })).content)).toMatchObject({ in_force: true });
+    expect(JSON.parse((await run('search_law', { topic: 'labour', query: 'délai de congé', country: 'ch' })).content).guide.length).toBeGreaterThan(0);
+    expect(JSON.parse((await run('search_chart_of_accounts', { query: '615' })).content).accounts.map((a: any) => a.account)).toContain('615');
+    expect(await run('search_law', { topic: 'family', query: 'mariage' })).toMatchObject({ isError: true });
+    expect(await run('get_law_article', { text: 'loi-89-462', article: '9999' })).toMatchObject({ isError: true });
+    expect(await run('get_law_article', { text: '../../.env', article: '1' })).toMatchObject({ isError: true });
   });
 
   it('answers tax questions from the law, untouched by the filter for private data', async () => {

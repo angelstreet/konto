@@ -1,0 +1,119 @@
+{
+  "code-travail": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 230,
+    "partial": true
+  },
+  "code-securite-sociale": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 82,
+    "partial": true
+  },
+  "ccn-3239": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 573
+  },
+  "ccn-3043": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 115
+  },
+  "code-commerce": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 132,
+    "partial": true
+  },
+  "pcg": {
+    "as_of": "2026-01-01",
+    "articles": 570
+  },
+  "loi-89-462": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 78
+  },
+  "loi-65-557": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 161
+  },
+  "decret-67-223": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 205
+  },
+  "decret-87-713": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 6
+  },
+  "decret-2002-120": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 12
+  },
+  "loi-70-9": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 39
+  },
+  "code-construction-habitation": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 41,
+    "partial": true
+  },
+  "code-civil": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 78,
+    "partial": true
+  },
+  "code-tourisme": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 713
+  },
+  "cgct-taxe-sejour": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 59
+  },
+  "code-procedures-execution": {
+    "as_of": "2026-12-29",
+    "last_file": "20261229-221310",
+    "articles": 59
+  },
+  "co": {
+    "as_of": "2026-12-30",
+    "articles": 301
+  },
+  "ltr": {
+    "as_of": "2026-12-30",
+    "articles": 73
+  },
+  "olt1": {
+    "as_of": "2026-12-30",
+    "articles": 82
+  },
+  "olt2": {
+    "as_of": "2026-12-30",
+    "articles": 73
+  },
+  "oblf": {
+    "as_of": "2026-12-30",
+    "articles": 32
+  },
+  "cc": {
+    "as_of": "2026-12-30",
+    "articles": 110
+  },
+  "lrs": {
+    "as_of": "2026-12-30",
+    "articles": 28
+  }
+}
