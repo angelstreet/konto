@@ -13,6 +13,8 @@ export interface LawText {
   source: { kind: 'legi' | 'kali'; ids: string[] } | { kind: 'fedlex'; eli: string } | { kind: 'pcg' };
   /** Keep only the articles whose place in the law matches: for a code of which we need one chapter. */
   only?: RegExp;
+  /** What the user must be told is not in the copy. */
+  missing?: string;
   /** For a law that covers several topics: the articles of each, by number range. */
   ranges?: Partial<Record<Domain, [number, number][]>>;
 }
@@ -20,8 +22,8 @@ export interface LawText {
 export const TEXTS: LawText[] = [
   { key: 'code-travail', title: 'Code du travail', country: 'fr', domains: ['labour'], source: { kind: 'legi', ids: ['LEGITEXT000006072050'] } },
   { key: 'code-securite-sociale', title: 'Code de la sécurité sociale', country: 'fr', domains: ['labour'], source: { kind: 'legi', ids: ['LEGITEXT000006073189'] } },
-  { key: 'ccn-3239', title: 'Convention collective des particuliers employeurs et de l’emploi à domicile (IDCC 3239)', country: 'fr', domains: ['labour'], source: { kind: 'kali', ids: ['KALITEXT000043941642'] } },
-  { key: 'ccn-3043', title: 'Convention collective des entreprises de propreté (IDCC 3043)', country: 'fr', domains: ['labour'], source: { kind: 'kali', ids: ['KALITEXT000027172340'] } },
+  { key: 'ccn-3239', title: 'Convention collective des particuliers employeurs et de l’emploi à domicile (IDCC 3239)', country: 'fr', missing: 'The pay scales of this agreement are not in this copy: give no figure from memory, send the user to legifrance.gouv.fr.', domains: ['labour'], source: { kind: 'kali', ids: ['KALITEXT000043941642'] } },
+  { key: 'ccn-3043', title: 'Convention collective des entreprises de propreté (IDCC 3043)', country: 'fr', missing: 'The pay scales of this agreement are not in this copy: give no figure from memory, send the user to legifrance.gouv.fr.', domains: ['labour'], source: { kind: 'kali', ids: ['KALITEXT000027172340'] } },
   { key: 'code-commerce', title: 'Code de commerce', country: 'fr', domains: ['accounting'], source: { kind: 'legi', ids: ['LEGITEXT000005634379'] } },
   { key: 'pcg', title: 'Plan comptable général (règlement ANC 2014-03)', country: 'fr', domains: ['accounting'], source: { kind: 'pcg' } },
   { key: 'loi-89-462', title: 'Loi n° 89-462 du 6 juillet 1989 (rapports locatifs)', country: 'fr', domains: ['housing'], source: { kind: 'legi', ids: ['JORFTEXT000000509310'] } },

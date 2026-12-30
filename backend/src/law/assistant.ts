@@ -28,7 +28,7 @@ export function lawTools({ topics, countries }: LawScope): LawTool[] {
       name: 'get_law_article',
       description: 'The full text of one article found with search_law, with its date and a link. Long articles come in parts.',
       properties: {
-        text: { type: 'string', description: 'The "text" value from search_law, such as "loi-89-462"' }, article: { type: 'string', description: 'Article number, such as "22" or "L1234-1"' },
+        text: { type: 'string', description: 'The "text" value from search_law, such as "loi-89-462"' }, article: { type: 'string', description: 'Article number, such as "22" or "L1234-1". For an annex, the "id" from search_law.' },
         date: DATE, part: { type: 'integer', description: 'Part to read, 1 by default' },
       },
       required: ['text', 'article'],
