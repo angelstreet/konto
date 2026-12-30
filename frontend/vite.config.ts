@@ -27,12 +27,15 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        // The reader of scanned retirement documents weighs several MB: fetched only when used.
+        globIgnores: ['**/documentReader-*.js', '**/reader-*.js', '**/tesseract*.js', '**/worker.min-*.js', '**/pdf.worker*'],
         // The app is one bundle, just over the 2 MiB default: keep it available offline.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api\//, /\/privacy(\.html)?(\?|$)/],
         runtimeCaching: [
           {
-            urlPattern: /\/api\//,
+            // Pension documents and their pages hold an insurance number: never kept on the device.
+            urlPattern: /\/api\/(?!retirement\/)/,
             handler: 'NetworkFirst',
             options: { cacheName: 'api-cache', expiration: { maxEntries: 50, maxAgeSeconds: 300 } }
           }
@@ -51,6 +54,7 @@ export default defineConfig({
           clerk: ['@clerk/clerk-react', '@clerk/themes'],
           charts: ['recharts'],
           pdf: ['pdf-lib', 'html-to-image'],
+          reader: ['pdfjs-dist/legacy/build/pdf.mjs', 'tesseract.js'],
         },
       },
     },

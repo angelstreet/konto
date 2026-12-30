@@ -247,6 +247,8 @@ async function deleteAccountData(userId: number, clerkUserId?: string): Promise<
   await db.execute({ sql: 'DELETE FROM bank_accounts WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM bank_connections WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM fiscal_documents WHERE user_id = ?', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM pension_document_pages WHERE document_id IN (SELECT id FROM pension_documents WHERE user_id = ?)', args: [userId] });
+  await db.execute({ sql: 'DELETE FROM pension_documents WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM companies WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'UPDATE user_preferences SET smoobu_api_key = NULL WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM ai_settings WHERE user_id = ?', args: [userId] });
@@ -296,6 +298,7 @@ async function exportUserData(userId: number) {
   });
   const companies = await db.execute({ sql: 'SELECT * FROM companies WHERE user_id = ?', args: [userId] });
   const fiscalDocuments = await db.execute({ sql: 'SELECT * FROM fiscal_documents WHERE user_id = ?', args: [userId] });
+  const pensionDocuments = await db.execute({ sql: 'SELECT country, effective_on, extracted, created_at FROM pension_documents WHERE user_id = ? ORDER BY effective_on DESC', args: [userId] });
   const accounts = await db.execute({ sql: 'SELECT id, name, custom_name, bank_name, account_number, iban, balance, type, usage, currency, created_at FROM bank_accounts WHERE user_id = ?', args: [userId] });
   const transactions = await db.execute({ sql: 'SELECT t.date, t.amount, t.label, t.category FROM transactions t JOIN bank_accounts ba ON t.bank_account_id = ba.id WHERE ba.user_id = ?', args: [userId] });
   const investments = await db.execute({ sql: 'SELECT i.name, i.type, i.quantity, i.purchase_price, i.current_price, i.currency FROM investments i JOIN bank_accounts ba ON i.bank_account_id = ba.id WHERE ba.user_id = ?', args: [userId] });
@@ -317,6 +320,7 @@ async function exportUserData(userId: number) {
     ai_insights: aiInsights.rows,
     companies: companies.rows,
     fiscal_documents: fiscalDocuments.rows,
+    pension_documents: pensionDocuments.rows.map((r: any) => ({ ...r, extracted: decrypt(r.extracted) })),
     bank_accounts: accounts.rows,
     transactions: transactions.rows,
     investments: investments.rows,

@@ -25,6 +25,7 @@ All routes are under the `/konto` base path.
 | `/assets` | `Assets` | Real estate, vehicles, valuables — with costs/revenues |
 | `/budget` | `Budget` | Cashflow analysis by category/month |
 | `/income` | `Income` | Income history by year/employer |
+| `/retirement` | `Retirement` | Pension documents (Info Retraite career statement, AXA pension certificate), read from the PDF in the browser |
 | `/reports` | `Report` | Patrimoine report generator |
 | `/simulators` | `CreditSimulator` | Credit simulation + borrowing capacity |
 | `/settings` | `Settings` | App settings |
@@ -219,6 +220,20 @@ All endpoints are prefixed with `/api/`.
 | POST | `/api/insights/dismissals` | Mark an unusual expense as normal |
 
 Konto computes every figure (`backend/src/insights/`). The provider gets topics, directions and placeholders only; an answer holding a number of its own is replaced by fixed templates. Holding means the professional side (companies and SCIs).
+
+#### Retirement documents
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/retirement/documents` | The user's pension documents, decrypted, newest first |
+| POST | `/api/retirement/documents` | Save one document from its recognised text and page images. Same country, date and contract replaces |
+| GET | `/api/retirement/documents/:id/pages` | Page images of one document |
+| DELETE | `/api/retirement/documents/:id` | Delete a document and its pages |
+
+The PDF never leaves the browser as a file: `frontend/src/lib/documentReader.ts` takes the text layer, or recognises
+scanned pages with the bundled Tesseract files, and sends text and page images. `backend/src/services/pensionDocuments.ts`
+turns the text into figures. A figure that fails its arithmetic check is left out and listed in `unread`; one that nothing confirms is listed in
+`unchecked`, and the page asks to compare it with the PDF. Amounts stay in
+the document's currency and are not part of net worth.
 
 #### Export / Import
 | Method | Path | Description |
@@ -416,6 +431,14 @@ neither has `ON DELETE CASCADE` — and unlink any asset referencing it through
 | api_key | TEXT | Key, encrypted with `DB_ENCRYPTION_KEY` |
 | key_hint | TEXT | Last 4 characters |
 | updated_at | TEXT | ISO datetime |
+
+### `pension_documents` / `pension_document_pages`
+| Column | Type | Description |
+|--------|------|-------------|
+| user_id, country, effective_on, identity | UNIQUE | One document per country, date and contract (`identity` is a keyed hash) |
+| extracted | TEXT | Figures and personal details as JSON, encrypted with `DB_ENCRYPTION_KEY` |
+| document_id, page | PK | Page of a document, deleted with it |
+| image | TEXT | Page image, encrypted with `DB_ENCRYPTION_KEY` |
 
 ### `market_rates`
 | Column | Type | Description |

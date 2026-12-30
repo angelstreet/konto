@@ -33,6 +33,7 @@ import preferencesRoutes from './routes/preferences.js';
 import apiV1Routes from './routes/api_v1.js';
 import loansRoutes from './routes/loans.js';
 import fiscalRoutes from './routes/fiscal.js';
+import retirementRoutes from './routes/retirement.js';
 import incomeRoutes from './routes/income.js';
 import integrationRoutes from './routes/integration.js';
 import classificationRoutes from './routes/classification.js';
@@ -407,6 +408,7 @@ app.route('', apiV1Routes);
 app.route('', loansRoutes);
 app.route('', calendarRoutes);
 app.route('', fiscalRoutes);
+app.route('', retirementRoutes);
 app.route('/api/income', incomeRoutes);
 
 // --- OAuth2 Server for ClawBox ---

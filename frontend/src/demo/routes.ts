@@ -1242,6 +1242,17 @@ export function demoTotals(data: any, params: URLSearchParams) {
 
 export { euroBalance };
 
+function retirementRoutes(route: string, method: string, data: any): any {
+  if (route === '/retirement/documents' && method === 'GET') return { documents: data.pension_documents ?? [] };
+  if (route === '/retirement/documents' && method === 'POST') return failure(501, 'Not available in the demo');
+  const one = route.match(/^\/retirement\/documents\/(\d+)(\/pages)?$/);
+  if (one?.[2] && method === 'GET') return { pages: [] };
+  if (one && !one[2] && method === 'DELETE') {
+    data.pension_documents = (data.pension_documents ?? []).filter((d: any) => d.id !== Number(one[1]));
+    return { ok: true };
+  }
+}
+
 /** Answers a demo request, or returns undefined when sandbox.ts handles the route itself. */
 export function routeDemoRequest(route: string, query: string, method: string, input: any, body: any, data: any, now = new Date()): any {
   const params = new URLSearchParams(query);
@@ -1252,6 +1263,7 @@ export function routeDemoRequest(route: string, query: string, method: string, i
   if (route.startsWith('/invoices')) return invoiceRoutes(route, method, params, input, body, data, now);
   if (route.startsWith('/drive/')) return driveRoutes(route, method, params, input, data);
   if (route.startsWith('/income') || route.startsWith('/payslips')) return incomeRoutes(route, method, params, input, body, data, now);
+  if (route.startsWith('/retirement/')) return retirementRoutes(route, method, data);
   if (route.startsWith('/companies')) return companyRoutes(route, method, input, data);
   if (route.startsWith('/calendar')) return demoCalendarRoute(route, params, method, input, data, now);
   if (route.startsWith('/settings/')) return settingsRoutes(route, method, input, data);
