@@ -355,7 +355,13 @@ export default function Accounts() {
 
   const saveEdit = async (id: number) => {
     const acc = (accounts || []).find(a => a.id === id);
-    const isManual = acc?.provider === 'manual';
+    if (!acc) { setEditingId(null); return; }
+    const isManual = acc.provider === 'manual';
+    const previous: Partial<BankAccount> = {
+      custom_name: acc.custom_name,
+      type: acc.type,
+      ...(isManual ? { balance: acc.balance } : {}),
+    };
     const patch: Partial<BankAccount> = { custom_name: editName, type: editType };
     const body: Record<string, unknown> = { custom_name: editName, type: editType };
     if (isManual) {
@@ -365,11 +371,27 @@ export default function Accounts() {
     }
     updateAccount(id, patch);
     setEditingId(null);
-    await authFetch(`${API}/bank/accounts/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    let saved: Partial<BankAccount> | null = null;
+    try {
+      const res = await authFetch(`${API}/bank/accounts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) saved = await res.json().catch(() => null);
+    } catch { saved = null; }
+    if (!saved) {
+      // Put the account back and say so, rather than letting the refetch quietly
+      // swap the old name back in as if the edit had never been made.
+      updateAccount(id, previous);
+      alert(t('account_save_failed'));
+    } else {
+      updateAccount(id, {
+        custom_name: saved.custom_name ?? editName,
+        type: saved.type ?? editType,
+        ...(isManual && saved.balance != null ? { balance: saved.balance } : {}),
+      });
+    }
     refetchAll();
   };
 
@@ -1462,19 +1484,20 @@ export default function Accounts() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     {editingId === acc.id ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
                           value={editName}
                           onChange={e => setEditName(e.target.value)}
-                          className="bg-black/30 border border-border rounded px-2 py-1 text-sm w-36"
+                          className="bg-black/30 border border-border rounded px-2 py-1 text-sm w-24 sm:w-36 min-w-0"
                           autoFocus
+                          enterKeyHint="done"
                           onKeyDown={e => e.key === 'Enter' && saveEdit(acc.id)}
                           placeholder={t('account_name')}
                         />
                         <select
                           value={editType}
                           onChange={e => setEditType(e.target.value)}
-                          className="bg-black/30 border border-border rounded px-2 py-1 text-sm w-28"
+                          className="bg-black/30 border border-border rounded px-2 py-1 text-sm w-24 sm:w-28 min-w-0"
                         >
                           <option value="checking">{t('account_type_checking')}</option>
                           <option value="savings">{t('account_type_savings')}</option>
@@ -1487,16 +1510,16 @@ export default function Accounts() {
                             step="0.01"
                             value={editBalance}
                             onChange={e => setEditBalance(e.target.value)}
-                            className="bg-black/30 border border-border rounded px-2 py-1 text-sm w-28 text-right"
+                            className="bg-black/30 border border-border rounded px-2 py-1 text-sm w-24 sm:w-28 text-right min-w-0"
                             onKeyDown={e => e.key === 'Enter' && saveEdit(acc.id)}
                             placeholder="0.00"
                           />
                         )}
-                        <button onClick={() => saveEdit(acc.id)} className="text-green-400 hover:text-green-300">
-                          <Check size={16} />
+                        <button onClick={() => saveEdit(acc.id)} aria-label={t('save')} className="text-green-400 hover:text-green-300 inline-flex items-center justify-center w-8 h-8 flex-shrink-0">
+                          <Check size={18} />
                         </button>
-                        <button onClick={() => setEditingId(null)} className="text-red-400 hover:text-red-300">
-                          <X size={16} />
+                        <button onClick={() => setEditingId(null)} aria-label={t('cancel')} className="text-red-400 hover:text-red-300 inline-flex items-center justify-center w-8 h-8 flex-shrink-0">
+                          <X size={18} />
                         </button>
                       </div>
                     ) : (

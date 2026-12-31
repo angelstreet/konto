@@ -30,6 +30,7 @@
   "confirm_delete_fiscal": "Delete this tax return?",
   "confirm_delete_account": "Delete this account and all its transactions?",
   "delete_account_failed": "Delete failed — the account was not removed.",
+  "account_save_failed": "Could not save the account — the change was undone.",
   "edit": "Edit",
   "hide": "Hide",
   "show": "Show",

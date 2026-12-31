@@ -30,6 +30,7 @@
   "confirm_delete_fiscal": "Supprimer cette déclaration fiscale ?",
   "confirm_delete_account": "Supprimer ce compte et toutes ses transactions ?",
   "delete_account_failed": "Suppression impossible : le compte n'a pas été supprimé.",
+  "account_save_failed": "Enregistrement impossible : la modification a été annulée.",
   "edit": "Modifier",
   "hide": "Masquer",
   "show": "Afficher",
