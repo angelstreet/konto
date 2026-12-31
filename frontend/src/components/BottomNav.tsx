@@ -1,8 +1,9 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Menu } from 'lucide-react';
+import { Github, Menu } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { PAGE_ICONS } from '../lib/icons';
+import { REPO_URL } from './GitHubLink';
 
 // Mobile: 4 items max with hamburger for more
 const mobileItems = [
@@ -116,6 +117,16 @@ export default function BottomNav() {
                 {t(labelKey)}
               </button>
             ))}
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setShowDrawer(false)}
+              className="mt-1 flex items-center gap-2 w-full px-4 py-3 text-sm rounded hover:bg-white/10 text-muted border-t border-border"
+            >
+              <Github size={16} aria-hidden />
+              {t('github')}
+            </a>
           </div>
         </div>
       )}
