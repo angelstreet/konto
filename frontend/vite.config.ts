@@ -60,7 +60,8 @@ export default defineConfig({
         globIgnores: ['**/documentReader-*.js', '**/reader-*.js', '**/tesseract*.js', '**/worker.min-*.js', '**/pdf.worker*'],
         // The app is one bundle, just over the 2 MiB default: keep it available offline.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        navigateFallbackDenylist: [/^\/api\//, /\/privacy(\.html)?(\?|$)/],
+        // The Android app and the file that proves it is ours must come from the server, not the app page.
+        navigateFallbackDenylist: [/^\/api\//, /\/privacy(\.html)?(\?|$)/, /\/konto\.apk(\?|$)/, /^\/\.well-known\//],
         runtimeCaching: [
           {
             // Pension documents and their pages hold an insurance number: never kept on the device.

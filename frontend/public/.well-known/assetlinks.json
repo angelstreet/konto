@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.angelstreet.konto",
+      "sha256_cert_fingerprints": ["07:43:C1:7A:A7:2B:67:3C:2F:C1:AE:64:2A:96:3A:D0:A3:39:D2:0D:AB:49:5A:25:E0:3F:5A:55:17:4E:82:79"]
+    }
+  }
+]
