@@ -8,6 +8,7 @@ import './index.css';
 import './i18n/i18n';
 import { enableSandbox, installSandboxInterceptor } from './sandbox';
 import { pathForBase } from './bankReturn';
+import { startUpdateChecks } from './lib/appVersion';
 
 const basePath = import.meta.env.VITE_BASE_PATH || '/konto';
 const knownPath = pathForBase(window.location.pathname, basePath);
@@ -29,6 +30,8 @@ if (demoParam) {
 
 // Install sandbox fetch interceptor before rendering (if sandbox mode is active)
 installSandboxInterceptor();
+
+if (import.meta.env.PROD) startUpdateChecks();
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
