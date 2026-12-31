@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { Github, Menu } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { PAGE_ICONS } from '../lib/icons';
+import { checkForUpdate, useUpdateStatus } from '../lib/appVersion';
 import { REPO_URL } from './GitHubLink';
+import VersionRow from './VersionRow';
 
 // Mobile: 4 items max with hamburger for more
 const mobileItems = [
@@ -35,6 +37,7 @@ export default function BottomNav() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const [showDrawer, setShowDrawer] = useState(false);
+  const updateAvailable = useUpdateStatus() === 'available';
 
   // Lock body scroll when drawer is open
   useEffect(() => {
@@ -59,6 +62,7 @@ export default function BottomNav() {
   const handleItemClick = (item: typeof items[0]) => {
     if (item.isHamburger) {
       setShowDrawer(true);
+      void checkForUpdate();
     } else {
       navigate(item.path);
     }
@@ -85,7 +89,12 @@ export default function BottomNav() {
                   active ? 'text-accent-400' : 'text-muted hover:text-white'
                 }`}
               >
-                <Icon size={20} />
+                <span className="relative">
+                  <Icon size={20} />
+                  {isHamburger && updateAvailable && (
+                    <span role="status" aria-label={t('app_update_available')} className="absolute -right-1.5 -top-1 h-2 w-2 rounded-full bg-accent-400" />
+                  )}
+                </span>
                 <span className="mt-1">{isHamburger ? t('more') : t(labelKey)}</span>
               </button>
             );
@@ -100,7 +109,7 @@ export default function BottomNav() {
           onClick={() => setShowDrawer(false)}
         >
           <div 
-            className="absolute bottom-20 left-2 right-2 bg-surface border border-border rounded-lg shadow-xl p-2"
+            className="absolute bottom-20 left-2 right-2 bg-surface border border-border rounded-lg shadow-xl p-2 max-h-[calc(100dvh-6rem)] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {moreLinks.map(({ path, labelKey }) => (
@@ -127,6 +136,7 @@ export default function BottomNav() {
               <Github size={16} aria-hidden />
               {t('github')}
             </a>
+            <VersionRow className="rounded px-4 py-3" />
           </div>
         </div>
       )}

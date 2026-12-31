@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import AccountButton from './AccountButton';
 import KontoMark from './KontoMark';
+import VersionRow from './VersionRow';
 import { PAGE_ICONS, SCOPE_ICONS } from '../lib/icons';
 import { isSandbox } from '../sandbox';
 import { usePreferences } from '../PreferencesContext';
@@ -431,6 +432,7 @@ export default function Sidebar({ onLogout }: Props) {
           <Shield size={16} />
           {!collapsed && <span className="text-xs">{t('privacy')}</span>}
         </button>
+        <VersionRow collapsed={collapsed} className={`rounded-xl ${collapsed ? 'py-2.5' : 'px-3 py-2.5 short:py-1.5'}`} />
       </div>
     </aside>
   );
