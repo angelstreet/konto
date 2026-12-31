@@ -22,4 +22,30 @@ describe('PATCH /api/bank/accounts/:id', () => {
     const body = await res.json();
     expect(body.error).toBeDefined();
   });
+
+  it('a saved name is in the very next GET', async () => {
+    const created = await fetch(`${API}/api/accounts/manual`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '__test_rename__', balance: 10, type: 'checking' }),
+    });
+    expect(created.status).toBe(200);
+    const account = await created.json();
+
+    // Warm the list first, the way the page does before the user edits.
+    await fetch(`${API}/api/bank/accounts`);
+    const res = await fetch(`${API}/api/bank/accounts/${account.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ custom_name: '__test_rename_new__' }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).custom_name).toBe('__test_rename_new__');
+
+    const list = await (await fetch(`${API}/api/bank/accounts`)).json();
+    const row = list.find((a: { id: number }) => a.id === account.id);
+    expect(row?.custom_name).toBe('__test_rename_new__');
+
+    await fetch(`${API}/api/bank/accounts/${account.id}`, { method: 'DELETE' });
+  });
 });
