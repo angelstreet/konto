@@ -83,7 +83,7 @@
   "connection_expired_title": "Bank connection expired",
   "connection_expired_desc": "Some accounts may not sync. Reconnect to restore access.",
   "auth_required_title": "Some banks need your approval",
-  "auth_required_desc": "{{count}} connection(s) to re-approve. Only accounts marked \"Auth required\" are waiting, the others keep updating.",
+  "auth_required_desc": "{{count}} connection(s) to re-approve.",
   "bank_action_title": "{{bank}} is waiting for you on its own site",
   "bank_action_message": "Message from the bank: {{message}}",
   "bank_action_step_login": "Log in to the {{bank}} site or app.",
