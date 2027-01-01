@@ -50,11 +50,11 @@ export default function MobileMenu({ onNavigate }: { onNavigate?: () => void }) 
         onClick={() => { navigate(item.path); onNavigate?.(); }}
         disabled={item.disabled}
         aria-current={active ? 'page' : undefined}
-        className={`w-full flex items-center gap-3 min-h-[44px] pr-4 text-left text-sm rounded ${depth === 0 ? 'pl-4' : depth === 1 ? 'pl-11' : 'pl-[3.75rem]'} ${
+        className={`w-full flex items-center gap-3 min-h-[44px] pr-4 text-left text-sm rounded ${depth === 0 ? 'pl-4' : depth === 1 ? 'pl-10' : 'pl-16'} ${
           item.disabled ? 'text-muted/30 cursor-not-allowed' : active ? 'text-accent-400 hover:bg-white/10' : 'text-muted hover:bg-white/10'
         }`}
       >
-        {depth === 0 && <item.icon size={16} aria-hidden />}
+        <item.icon size={16} aria-hidden className="shrink-0" />
         <span className="flex-1">{t(item.labelKey)}</span>
         {item.disabled && <Lock size={12} aria-hidden />}
       </button>
@@ -68,7 +68,7 @@ export default function MobileMenu({ onNavigate }: { onNavigate?: () => void }) 
         <button
           onClick={() => toggle(section.labelKey)}
           aria-expanded={isOpen}
-          className={`w-full flex items-center gap-3 min-h-[44px] pr-4 text-left text-sm rounded hover:bg-white/10 ${depth === 0 ? 'pl-4' : 'pl-11'} ${
+          className={`w-full flex items-center gap-3 min-h-[44px] pr-4 text-left text-sm rounded hover:bg-white/10 ${depth === 0 ? 'pl-4' : 'pl-10'} ${
             holdsCurrent(section.children) ? 'text-accent-400' : 'text-muted'
           }`}
         >
