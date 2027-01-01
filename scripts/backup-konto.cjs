@@ -1,6 +1,6 @@
 /**
  * backup-konto.cjs — Konto Turso DB backup (CJS)
- * Cron: 0 3 * * * node /home/jndoye/shared/projects/konto/scripts/backup-konto.cjs
+ * Not scheduled by the repository: see docs/BACKUP.md.
  *
  * The dump is ordered so restore-konto.cjs can replay it into an empty
  * database in one pass: tables and rows parents-first (foreign keys), then
