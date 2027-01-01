@@ -221,7 +221,10 @@ async function deleteAccountData(userId: number, clerkUserId?: string): Promise<
   await db.execute({ sql: 'DELETE FROM holding_snapshots WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM oauth_access_tokens WHERE user_id = ?', args: [userId] });
   await db.execute({ sql: 'DELETE FROM visual_reports WHERE user_id = ?', args: [userId] });
-  for (const table of ['calendar_templates', 'calendar_events', 'calendar_marks']) {
+  for (const table of ['transaction_tag_links', 'transaction_tag_rules']) {
+    await db.execute({ sql: `DELETE FROM ${table} WHERE tag_id IN (SELECT id FROM transaction_tags WHERE user_id = ?)`, args: [userId] });
+  }
+  for (const table of ['transaction_tags', 'calendar_templates', 'calendar_events', 'calendar_marks']) {
     await db.execute({ sql: `DELETE FROM ${table} WHERE user_id = ?`, args: [userId] });
   }
   await db.execute({ sql: 'DELETE FROM oauth_states WHERE user_id = ?', args: [userId] });

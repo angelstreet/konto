@@ -120,7 +120,8 @@ function copyPreservedFields<T extends DedupeRow>(target: T, source: DedupeRow):
   const missingManualOverride =
     (t.asset_override_present === null || t.asset_override_present === undefined) &&
     s.asset_override_present !== null && s.asset_override_present !== undefined;
-  if (!missingCategory && !missingAsset && !missingManualOverride) return target;
+  const moreTags = s.tag_links && s.tag_links !== t.tag_links;
+  if (!missingCategory && !missingAsset && !missingManualOverride && !moreTags) return target;
   const copy: any = { ...target };
   if (missingCategory) copy.category_override = s.category_override;
   if (missingAsset) copy.asset_id = s.asset_id;
@@ -128,6 +129,8 @@ function copyPreservedFields<T extends DedupeRow>(target: T, source: DedupeRow):
     copy.asset_override_present = s.asset_override_present;
     copy.asset_override_asset_id = s.asset_override_asset_id;
   }
+  // The last choice of a tag wins, so the row that stays goes last.
+  if (moreTags) copy.tag_links = [s.tag_links, t.tag_links].filter(Boolean).join(',');
   return copy as T;
 }
 

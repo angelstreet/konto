@@ -1277,6 +1277,32 @@ export async function migrateDatabase() {
     PRIMARY KEY (user_id, event_key)
   )`);
 
+  // Transaction tags: a link is a choice made on one payment (state 0 = kept off
+  // despite a rule); a rule covers every payment alike.
+  await db.execute(`CREATE TABLE IF NOT EXISTS transaction_tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL COLLATE NOCASE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (user_id, name)
+  )`);
+  await db.execute(`CREATE TABLE IF NOT EXISTS transaction_tag_links (
+    transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES transaction_tags(id) ON DELETE CASCADE,
+    state INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (transaction_id, tag_id)
+  )`);
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_transaction_tag_links_tag ON transaction_tag_links(tag_id)');
+  await db.execute(`CREATE TABLE IF NOT EXISTS transaction_tag_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tag_id INTEGER NOT NULL REFERENCES transaction_tags(id) ON DELETE CASCADE,
+    match_key TEXT NOT NULL,
+    direction INTEGER NOT NULL,
+    amount REAL,
+    state INTEGER NOT NULL DEFAULT 1
+  )`);
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_transaction_tag_rules_tag ON transaction_tag_rules(tag_id)');
+
   // Generic key-value cache table (survives Vercel cold starts)
   await db.execute(`CREATE TABLE IF NOT EXISTS kv_cache (
     key TEXT PRIMARY KEY,
