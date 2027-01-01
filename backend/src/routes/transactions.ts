@@ -13,6 +13,8 @@ import { fetchClassifiedTransactions } from '../classificationService.js';
 import { getPersistedRecurringSeries } from '../classificationService.js';
 import { isCashAccount, ownTransferIds } from '../transactions/ownTransfers.js';
 import { previousMonth, summarizeCategories } from '../transactions/categorySummary.js';
+import { summarizeTags, tagMatcher } from '../transactions/tags.js';
+import { withTags } from '../transactions/tagStore.js';
 
 const router = new Hono();
 
@@ -23,6 +25,14 @@ function assetMatcher(filter: string | undefined): ((tx: { asset_id?: unknown })
   if (['none', 'unlinked', 'null'].includes(wanted)) return (tx) => tx.asset_id == null;
   const id = Number(wanted);
   return Number.isFinite(id) ? (tx) => tx.asset_id != null && Number(tx.asset_id) === id : null;
+}
+
+/** Test for the `category` filter: a category name, or uncategorized. */
+function categoryMatcher(filter: string | undefined): (tx: { category?: unknown }) => boolean {
+  if (!filter) return () => true;
+  const asked = filter.trim().toLowerCase();
+  const wanted = ['uncategorized', 'non_classe', 'non-classe'].includes(asked) ? 'autre' : asked;
+  return (tx) => String(tx.category || '').toLowerCase() === wanted;
 }
 
 /** What spending and income leave out: own transfers, and accounts that hold no day-to-day money unless asked for. */
@@ -50,33 +60,27 @@ router.get('/api/transactions', async (c) => {
   const month = c.req.query('month'); // 1-12
   const categoryFilter = c.req.query('category');
   const assetFilter = c.req.query('asset_id');
-  // debit | credit: only the rows counted on that side by /api/transactions/categories
+  // debit | credit: only the rows counted on that side by /api/transactions/categories; all: on both sides
   const direction = c.req.query('direction');
-  const counted = direction === 'debit' || direction === 'credit';
+  const counted = ['debit', 'credit', 'all'].includes(direction ?? '');
 
   let rows = await fetchClassifiedTransactions(userId, {
     accountId, usage, companyId, year, month, search,
-    amountSign: counted ? direction : null,
+    amountSign: direction === 'debit' || direction === 'credit' ? direction : null,
   }, { includePending: !counted });
 
   const onAsset = assetMatcher(assetFilter);
   if (!onAsset) return c.json({ error: 'invalid asset_id' }, 400);
-  rows = rows.filter(onAsset);
+  const onTag = tagMatcher(c.req.query('tag'));
+  if (!onTag) return c.json({ error: 'invalid tag' }, 400);
+  rows = (await withTags(userId, rows.filter(onAsset))).rows.filter(onTag);
 
   if (counted) {
     const { own, onCountedAccount } = await loadCounting(userId, accountId);
     rows = rows.filter((tx) => tx.amount !== 0 && !own.has(tx.id) && onCountedAccount(tx));
   }
 
-  if (categoryFilter) {
-    const wanted = categoryFilter.trim().toLowerCase();
-    rows = rows.filter((tx) => {
-      if (wanted === 'uncategorized' || wanted === 'non_classe' || wanted === 'non-classe') {
-        return tx.category === 'autre';
-      }
-      return String(tx.category || '').toLowerCase() === wanted;
-    });
-  }
+  rows = rows.filter(categoryMatcher(categoryFilter));
 
   // Mark recurring transactions so the list can show a badge.
   try {
@@ -120,9 +124,11 @@ router.get('/api/transactions', async (c) => {
 // Spending and income per category for the same filters as the list, without the category filter itself.
 router.get('/api/transactions/categories', async (c) => {
   const userId = await getUserId(c);
-  const { account_id: accountId, usage, company_id: companyId, year, month, search, asset_id: assetFilter } = c.req.query();
+  const { account_id: accountId, usage, company_id: companyId, year, month, search, asset_id: assetFilter, tag } = c.req.query();
   const onAsset = assetMatcher(assetFilter);
   if (!onAsset) return c.json({ error: 'invalid asset_id' }, 400);
+  const onTag = tagMatcher(tag);
+  if (!onTag) return c.json({ error: 'invalid tag' }, 400);
   const fetchPeriod = (period: { year?: string; month?: string }) =>
     fetchClassifiedTransactions(userId, { accountId, usage, companyId, search, ...period });
   const [rows, before, { own, onCountedAccount }, prices, rates] = await Promise.all([
@@ -132,8 +138,29 @@ router.get('/api/transactions/categories', async (c) => {
     getCryptoEurPrices(),
     getFiatEurRates(),
   ]);
-  const keep = (list: any[]) => list.filter((row) => onAsset(row) && onCountedAccount(row));
-  return c.json(summarizeCategories(keep(rows), before && keep(before), own,
+  const keep = async (list: any[]) => {
+    const counted = list.filter((row) => onAsset(row) && onCountedAccount(row));
+    return tag ? (await withTags(userId, counted)).rows.filter(onTag) : counted;
+  };
+  return c.json(summarizeCategories(await keep(rows), before && await keep(before), own,
+    (amount, currency) => accountBalanceEur({ balance: amount, currency }, prices, rates)));
+});
+
+// Money in and out per tag for the same filters as the list, without the tag filter itself.
+router.get('/api/transactions/tags', async (c) => {
+  const userId = await getUserId(c);
+  const { account_id: accountId, usage, company_id: companyId, year, month, search, category, asset_id: assetFilter } = c.req.query();
+  const onAsset = assetMatcher(assetFilter);
+  if (!onAsset) return c.json({ error: 'invalid asset_id' }, 400);
+  const [rows, { own, onCountedAccount }, prices, rates] = await Promise.all([
+    fetchClassifiedTransactions(userId, { accountId, usage, companyId, year, month, search }),
+    loadCounting(userId, accountId),
+    getCryptoEurPrices(),
+    getFiatEurRates(),
+  ]);
+  const inCategory = categoryMatcher(category);
+  const tagged = await withTags(userId, rows.filter((row) => onAsset(row) && inCategory(row) && onCountedAccount(row)));
+  return c.json(summarizeTags(tagged.rows, tagged.tags, own,
     (amount, currency) => accountBalanceEur({ balance: amount, currency }, prices, rates)));
 });
 

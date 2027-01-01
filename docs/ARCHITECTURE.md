@@ -116,6 +116,9 @@ All endpoints are prefixed with `/api/`.
 |--------|------|-------------|
 | GET | `/api/transactions` | List transactions (filter: `account_id`, `search`, `usage`, `company_id`, `year`, `month`, `category`, `asset_id`, `direction`, `limit`, `offset`) |
 | GET | `/api/transactions/categories` | EUR totals per category, same filters except `category` and `direction`. Transfers between own accounts are left out and returned as `own_transfers`; without `account_id`, only visible current and savings accounts count, as in insights. `direction` (`debit`/`credit`) on the list keeps only the rows counted here |
+| GET | `/api/transactions/tags` | EUR in, out and net per tag, counted like the categories above. A payment with two tags counts in both, so tag totals are never added up. `tag` (an id, or `none`) filters the list and the categories. `direction=all` keeps the list to the rows counted here |
+| PATCH | `/api/transactions/:id/tags` | `{ tags: [names], scope }`: the full tag list of a payment; missing tags are created. `scope` is `one`, `similar` (same payee and direction, past and future) or `same_amount`, and carries only the tags added or removed (all of them when none changed) |
+| GET, PATCH, DELETE | `/api/tags`, `/api/tags/:id` | List, rename, delete tags |
 
 #### Assets
 | Method | Path | Description |

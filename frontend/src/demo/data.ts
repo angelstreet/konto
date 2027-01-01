@@ -172,7 +172,7 @@ const chargeDue = (c: ChargeDef, month: number) =>
 
 export interface DemoTx {
   id: number; bank_account_id: number; date: string; amount: number; label: string; category: string;
-  asset_id?: number; recurring_id?: number;
+  asset_id?: number; recurring_id?: number; tag_links?: string;
 }
 
 // Net salary per month; employer names are invented.
@@ -674,7 +674,10 @@ export function generateDemoData(now = new Date()) {
     { id: 2, user_id: 1, siren: '912345678', name: 'TechVision SAS', address: "42 Avenue de l'Innovation 75008 Paris", naf_code: '62.01Z', capital: 10000, legal_form: 'SAS', siret: '91234567800012', tva_number: 'FR55912345678', rcs: '912345678 R.C.S. Paris', date_creation: '2023-03-01', city: 'Paris', postal_code: '75008', created_at: `${daysAgo(now, 350)} 09:00:00` },
   ];
 
-  const transactions = buildTransactions(now);
+  // The apartment and the studio each have a tag, to show money in and out per property.
+  const tags = [{ id: 1, name: 'Maison 1' }, { id: 2, name: 'Maison 2' }];
+  const transactions = buildTransactions(now).map(t =>
+    (tags.some(tag => tag.id === t.asset_id) ? { ...t, tag_links: `${t.asset_id}:1` } : t));
   const gain = (price: number, value: number) => ({
     pnl: value - price, pnl_percent: Math.round(((value - price) / price) * 1000) / 10,
   });
@@ -756,7 +759,7 @@ export function generateDemoData(now = new Date()) {
   ];
 
   return {
-    accounts, connections, companies, transactions, investments, assets,
+    accounts, connections, companies, transactions, tags, tag_rules: [], investments, assets,
     loan_details: loans.map(l => l.details),
     loan_notifications: [{ loan_id: 8, loan_name: 'Prêt appartement', milestone: 20, repaid_pct: 20 }],
     preferences: { onboarded: 1, display_currency: 'EUR', crypto_display: 'native', kozy_enabled: 0 },

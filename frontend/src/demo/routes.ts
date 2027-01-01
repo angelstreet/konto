@@ -5,6 +5,10 @@
 import { isCashAccount as isCountedAccount, ownTransferIds } from '../../../backend/src/transactions/ownTransfers';
 import { previousMonth, summarizeCategories } from '../../../backend/src/transactions/categorySummary';
 import {
+  changeRules, cleanTagName, makeTagResolver, ruleMatches, sameTagName, summarizeTags, tagChanges, tagMatcher, tagMatchKey, directionOf,
+} from '../../../backend/src/transactions/tags';
+import type { Tag, TagScope } from '../../../backend/src/transactions/tags.types';
+import {
   CRYPTO_EUR, DEMO_CATEGORIES, frenchIncomeTax, isoDate, loanPayment,
   NIGHT_PRICE, perMonth, round2, type Cadence, type DemoTx,
 } from './data';
@@ -46,9 +50,13 @@ function cashTransactions(data: any, params: URLSearchParams, keepTransfers = fa
     ids.has(t.bank_account_id) && (keepTransfers || !TRANSFERS.has(t.category)));
 }
 
+const sortedTags = (data: any): Tag[] =>
+  [...(data.tags || [])].sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' }));
+
 function decorate(data: any, rows: DemoTx[]) {
   const accounts = new Map<number, any>((data.accounts || []).map((a: any) => [a.id, a]));
   const assets = new Map<number, any>((data.assets || []).map((a: any) => [a.id, a]));
+  const tagsOf = makeTagResolver(sortedTags(data), data.tag_rules || []);
   return rows.map(t => {
     const account = accounts.get(t.bank_account_id);
     const cat = CATEGORY.get(t.category);
@@ -57,6 +65,7 @@ function decorate(data: any, rows: DemoTx[]) {
       account_name: account?.name ?? null, account_custom_name: account?.custom_name ?? null,
       account_currency: account?.currency ?? 'EUR', asset_id: t.asset_id ?? null,
       asset_name: t.asset_id ? assets.get(t.asset_id)?.name ?? null : null, is_recurring: !!t.recurring_id,
+      tags: tagsOf(t), tag_links: undefined,
     };
   });
 }
@@ -1202,6 +1211,63 @@ function reportHtml(report: any) {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport de patrimoine</title><style>body{font-family:sans-serif;max-width:720px;margin:40px auto;padding:0 16px}table{width:100%}td:last-child,th:last-child{text-align:right}th{text-align:left}</style></head><body><h1>Rapport de patrimoine</h1>${body}<h2>Total : ${euros(report.grandTotal)}</h2></body></html>`;
 }
 
+// ---------- Tags ----------
+
+/** Same outcome as `saveTags` in the backend, on the demo's own rows. */
+function saveDemoTags(data: any, row: DemoTx, names: string[], asked: TagScope): Tag[] {
+  const scope = tagMatchKey(row.label) ? asked : 'one';
+  const setLink = (t: DemoTx, tagId: number, state: number | null) => {
+    const others = (t.tag_links || '').split(',').filter(link => link && Number(link.split(':')[0]) !== tagId);
+    t.tag_links = [...others, ...(state === null ? [] : [`${tagId}:${state}`])].join(',');
+  };
+  const setTag = (tagId: number, on: boolean) => {
+    if (scope === 'one') return setLink(row, tagId, on ? 1 : 0);
+    data.tag_rules = changeRules(data.tag_rules, tagId, on, scope, row);
+    const reach = { match_key: tagMatchKey(row.label), direction: directionOf(row.amount), amount: scope === 'same_amount' ? row.amount : null };
+    for (const t of data.transactions) if (t.tag_links && ruleMatches(reach, t)) setLink(t, tagId, null);
+  };
+  const current = makeTagResolver(data.tags, data.tag_rules)(row);
+  const wanted = new Set<Tag>();
+  for (const name of names) {
+    let tag = data.tags.find((known: Tag) => sameTagName(known.name, name));
+    if (!tag) data.tags.push(tag = { id: nextId(data.tags), name });
+    wanted.add(tag);
+  }
+  const { on, off } = tagChanges(current, [...wanted], scope);
+  for (const tag of on) setTag(tag.id, true);
+  for (const tag of off) setTag(tag.id, false);
+  return [...wanted];
+}
+
+function tagRoutes(route: string, method: string, input: any, data: any) {
+  data.tags ??= [];
+  data.tag_rules ??= [];
+  if (route === '/tags' && method === 'GET') return { tags: sortedTags(data) };
+  const ofTransaction = route.match(/^\/transactions\/(\d+)\/tags$/);
+  if (ofTransaction && method === 'PATCH') {
+    const row = data.transactions.find((t: DemoTx) => t.id === Number(ofTransaction[1]));
+    return row ? { tags: saveDemoTags(data, row, input.tags.map(cleanTagName), input.scope ?? 'one') } : failure(404, 'Not found');
+  }
+  const one = route.match(/^\/tags\/(\d+)$/);
+  if (!one) return NOT_HANDLED;
+  const tag = data.tags.find((t: Tag) => t.id === Number(one[1]));
+  if (!tag) return failure(404, 'Not found');
+  if (method === 'PATCH') {
+    const name = cleanTagName(input.name);
+    if (data.tags.some((t: Tag) => t !== tag && sameTagName(t.name, name))) return failure(409, 'name already used');
+    tag.name = name;
+    return { tag };
+  }
+  if (method !== 'DELETE') return NOT_HANDLED;
+  data.tags = data.tags.filter((t: Tag) => t !== tag);
+  data.tag_rules = data.tag_rules.filter((r: any) => r.tag_id !== tag.id);
+  // Ids are reused here, so a leftover link would come back with the next tag.
+  for (const t of data.transactions) {
+    if (t.tag_links) t.tag_links = t.tag_links.split(',').filter((link: string) => Number(link.split(':')[0]) !== tag.id).join(',');
+  }
+  return { ok: true };
+}
+
 // ---------- Transactions ----------
 
 function transactionRoutes(route: string, method: string, params: URLSearchParams, input: any, data: any) {
@@ -1216,16 +1282,20 @@ function transactionRoutes(route: string, method: string, params: URLSearchParam
     }
     return { transaction: decorate(data, [target])[0], updated: same.length };
   }
-  if (!['/transactions', '/transactions/categories'].includes(route) || method !== 'GET') return NOT_HANDLED;
+  if (!['/transactions', '/transactions/categories', '/transactions/tags'].includes(route) || method !== 'GET') return NOT_HANDLED;
   const accounts = new Set(accountsIn(data, params).map((a: any) => a.id));
   const [accountId, search, year, month, category, assetId] = ['account_id', 'search', 'year', 'month', 'category', 'asset_id'].map(k => params.get(k));
   const direction = params.get('direction');
+  const onTag = tagMatcher(route === '/transactions/tags' ? null : params.get('tag'));
+  if (!onTag) return failure(400, 'invalid tag');
+  const tagsOf = makeTagResolver(data.tags || [], data.tag_rules || []);
   const matches = (t: any, period: { year: string | null; month: string | null }) =>
     (accountId ? t.bank_account_id === Number(accountId) : accounts.has(t.bank_account_id))
     && (!search || t.label.toLowerCase().includes(search.toLowerCase()))
     && (!period.year || t.date.startsWith(period.year))
     && (!period.month || t.date.slice(5, 7) === period.month.slice(-2).padStart(2, '0'))
-    && (!assetId || String(t.asset_id ?? '') === assetId);
+    && (!assetId || String(t.asset_id ?? '') === assetId)
+    && onTag({ tags: tagsOf(t) });
   // Same rules as the backend: no transfers between own accounts, day-to-day accounts only unless one is picked.
   const own = direction || route !== '/transactions' ? ownTransferIds(data.transactions, data.accounts) : new Set<number>();
   const cash = new Set(data.accounts.filter(isCountedAccount).map((a: any) => a.id));
@@ -1236,9 +1306,13 @@ function transactionRoutes(route: string, method: string, params: URLSearchParam
     return summarizeCategories(inPeriod({ year, month }), year && month ? inPeriod(previousMonth(year, month)) : null, own,
       (amount, currency) => euroBalance({ balance: amount, currency }));
   }
+  if (route === '/transactions/tags') {
+    const rows = data.transactions.filter((t: DemoTx) => matches(t, { year, month }) && counted(t) && (!category || t.category === category));
+    return summarizeTags(decorate(data, rows), sortedTags(data), own, (amount, currency) => euroBalance({ balance: amount, currency }));
+  }
   const rows = data.transactions.filter((t: DemoTx) => matches(t, { year, month })
     && (!category || t.category === category)
-    && (!direction || ((direction === 'debit' ? t.amount < 0 : t.amount > 0) && !own.has(t.id) && counted(t))));
+    && (!direction || ((direction === 'debit' ? t.amount < 0 : direction === 'credit' ? t.amount > 0 : t.amount !== 0) && !own.has(t.id) && counted(t))));
   const years = [...new Set(data.transactions.map((t: DemoTx) => t.date.slice(0, 4)))].sort().reverse();
   const offset = Number(params.get('offset')) || 0;
   const limit = Number(params.get('limit')) || 25;
@@ -1276,6 +1350,7 @@ export function routeDemoRequest(route: string, query: string, method: string, i
   const get = method === 'GET';
 
   if (route.startsWith('/fiscal')) return fiscalRoutes(route, method, params, input, body, data, now);
+  if (route.startsWith('/tags') || /^\/transactions\/\d+\/tags$/.test(route)) return tagRoutes(route, method, input, data);
   if (route.startsWith('/transactions')) return transactionRoutes(route, method, params, input, data);
   if (route.startsWith('/invoices')) return invoiceRoutes(route, method, params, input, body, data, now);
   if (route.startsWith('/drive/')) return driveRoutes(route, method, params, input, data);

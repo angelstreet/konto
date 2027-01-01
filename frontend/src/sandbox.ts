@@ -12,7 +12,7 @@ const INVOICE_COMPANY_KEY = 'konto_invoices_company';
 const PREVIOUS_COMPANY_KEY = 'konto_sandbox_previous_company';
 const SANDBOX_DATA_KEY = 'konto_sandbox_data';
 // Raise this when the demo data changes shape: visitors who already have a copy get the new one.
-const SANDBOX_DATA_VERSION = 3;
+const SANDBOX_DATA_VERSION = 4;
 const SANDBOX_PROFILE = {
   id: 1,
   email: 'sandbox@konto.demo',

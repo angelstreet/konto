@@ -264,7 +264,9 @@ export async function fetchClassifiedTransactions(
                  o.id as asset_override_present, o.asset_id as asset_override_asset_id,
                  ba.name as account_name, ba.custom_name as account_custom_name,
                  ba.currency as account_currency, ba.usage as account_usage,
-                 ba.company_id as company_id
+                 ba.company_id as company_id,
+                 (SELECT group_concat(l.tag_id || ':' || l.state) FROM transaction_tag_links l
+                  WHERE l.transaction_id = t.id) as tag_links
           FROM transactions t JOIN bank_accounts ba ON ba.id = t.bank_account_id
           LEFT JOIN transaction_asset_overrides o
             ON o.user_id = ba.user_id AND o.transaction_id = t.id

@@ -36,6 +36,8 @@ export async function markDuplicates(db: QueryDb): Promise<AccountDuplicates[]> 
   } catch {
     await db.execute({ sql: 'ALTER TABLE transactions ADD COLUMN duplicate_of INTEGER', args: [] });
   }
+  const tagged = await db.execute({ sql: 'SELECT 1 FROM transaction_tag_links LIMIT 1', args: [] })
+    .then((res) => res.rows.length > 0, () => false);
   const { accounts, kept } = await findDuplicates(db);
   const keptById = new Map(kept.map((r: any) => [Number(r.id), r]));
   for (const { pairs } of accounts) {
@@ -46,6 +48,13 @@ export async function markDuplicates(db: QueryDb): Promise<AccountDuplicates[]> 
                 asset_id = COALESCE(asset_id, ?) WHERE id = ?`,
         args: [row.category_override ?? null, row.asset_id ?? null, keptId],
       });
+      if (tagged) {
+        await db.execute({
+          sql: `INSERT OR IGNORE INTO transaction_tag_links (transaction_id, tag_id, state)
+                SELECT ?, tag_id, state FROM transaction_tag_links WHERE transaction_id = ?`,
+          args: [keptId, duplicateId],
+        });
+      }
       await db.execute({ sql: 'UPDATE transactions SET duplicate_of = ? WHERE id = ?', args: [keptId, duplicateId] });
     }
   }

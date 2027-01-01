@@ -3,7 +3,7 @@ import { openBankPage } from '../bankReturn';
 import { useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, SlidersHorizontal, X, RefreshCw, AlertTriangle, TrendingUp, TrendingDown, ChevronDown, Bitcoin, ArrowUp, Repeat, Pencil, Check, Link2 } from 'lucide-react';
+import { ArrowLeftRight, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, SlidersHorizontal, X, RefreshCw, AlertTriangle, TrendingUp, TrendingDown, ChevronDown, Bitcoin, ArrowUp, Repeat, Pencil, Check, Link2, Tag as TagIcon } from 'lucide-react';
 import { useFilter } from '../FilterContext';
 import { useAmountVisibility } from '../AmountVisibilityContext';
 import EyeToggle from '../components/EyeToggle';
@@ -16,6 +16,9 @@ import { useCategoryLabel } from '../categoryI18n';
 import CategoryIcon from '../components/CategoryIcon';
 import { mergeCategoryOptions } from '../lib/categories';
 import TransactionCategories, { type Direction } from '../components/TransactionCategories';
+import TransactionTags from '../components/TransactionTags';
+import TagEditor from '../components/TagEditor';
+import type { Tag, TagSummary } from '../../../backend/src/transactions/tags.types';
 import type { CategorySummary } from '../../../backend/src/transactions/categorySummary.types';
 const clerkEnabledTx = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -39,6 +42,7 @@ interface Transaction {
   asset_id?: number | null;
   asset_name?: string | null;
   asset_source?: string | null;
+  tags?: Tag[];
   account_name: string;
   account_custom_name: string | null;
   account_currency: string | null;
@@ -138,10 +142,15 @@ export default function Transactions() {
   const [monthFilter, setMonthFilter] = useState(() => linked.get('month') ?? '');
   const [categoryFilter, setCategoryFilter] = useState(() => linked.get('category') ?? '');
   const [assetFilter, setAssetFilter] = useState('');
+  // A tag id, or 'none'
+  const [tagFilter, setTagFilter] = useState(() => linked.get('tag') ?? '');
+  const [allTags, setAllTags] = useState<Tag[]>([]);
+  const [overview, setOverview] = useState<'categories' | 'tags'>(() => (linked.get('tag') ? 'tags' : 'categories'));
+  const [tagSummary, setTagSummary] = useState<{ key: string; data: TagSummary } | null>(null);
   // Spending or income in the overview. It filters the list only with a category picked there.
   const [direction, setDirection] = useState<Direction>('debit');
   const [pickedInOverview, setPickedInOverview] = useState(false);
-  const directionFilter = pickedInOverview && categoryFilter ? direction : '';
+  const directionFilter = pickedInOverview && categoryFilter ? direction : overview === 'tags' && tagFilter ? 'all' : '';
   const [summary, setSummary] = useState<{ key: string; data: CategorySummary } | null>(null);
   const [assets, setAssets] = useState<AssetOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
@@ -156,7 +165,7 @@ export default function Transactions() {
   const [savingCategory, setSavingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [availableYears, setAvailableYears] = useState<string[]>([]);
-  const hasActiveFilters = !!accountFilter || !!search || !!yearFilter || !!monthFilter || !!categoryFilter || !!assetFilter;
+  const hasActiveFilters = !!accountFilter || !!search || !!yearFilter || !!monthFilter || !!categoryFilter || !!assetFilter || !!tagFilter;
   const [syncing, setSyncing] = useState(false);
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [investmentsTotal, setInvestmentsTotal] = useState({ valuation: 0, diff: 0 });
@@ -173,7 +182,7 @@ export default function Transactions() {
   const hasPowensAccounts = powensAccounts.length > 0;
 
   // Synchronous cache read during render — prevents flicker
-  const txCacheKey = `${accountFilter}|${page}|${search}|${scope}|${yearFilter}|${monthFilter}|${categoryFilter}|${directionFilter}|${assetFilter}`;
+  const txCacheKey = `${accountFilter}|${page}|${search}|${scope}|${yearFilter}|${monthFilter}|${categoryFilter}|${directionFilter}|${assetFilter}|${tagFilter}`;
   const invCacheKey = `inv|${accountFilter}`;
   const [prevTxKey, setPrevTxKey] = useState('');
   const [prevInvKey, setPrevInvKey] = useState('');
@@ -233,12 +242,15 @@ export default function Transactions() {
     }
   };
 
+  // Filters the list on screen was loaded for: the same list again refreshes in place.
+  const loadedKey = useRef('');
+
   // Always fetch transactions (even for investment accounts) so data is ready when switching back
   useEffect(() => {
     const controller = new AbortController();
 
     // Only show loading if no cached data (cache is read synchronously in render above)
-    if (!txCache.current.has(txCacheKey)) {
+    if (!txCache.current.has(txCacheKey) && loadedKey.current !== txCacheKey) {
       setLoading(true);
     }
 
@@ -253,6 +265,7 @@ export default function Transactions() {
     if (monthFilter) params.set('month', monthFilter);
     if (categoryFilter) params.set('category', categoryFilter);
     if (assetFilter) params.set('asset_id', assetFilter);
+    if (tagFilter) params.set('tag', tagFilter);
     if (directionFilter) params.set('direction', directionFilter);
     if (scope === 'personal') params.set('usage', 'personal');
     else if (scope === 'pro') params.set('usage', 'professional');
@@ -262,6 +275,12 @@ export default function Transactions() {
       .then(r => r.json())
       .then(res => {
         if (!controller.signal.aborted) {
+          // Tagging or deleting can leave fewer pages than before
+          if (page > 0 && res.total > 0 && res.transactions.length === 0) {
+            setPage(Math.ceil(res.total / effectivePageSize) - 1);
+            return;
+          }
+          loadedKey.current = txCacheKey;
           setTransactions(res.transactions);
           setTotal(res.total);
           if (res.years) setAvailableYears(res.years);
@@ -274,10 +293,10 @@ export default function Transactions() {
       });
 
     return () => controller.abort();
-  }, [page, accountFilter, search, yearFilter, monthFilter, categoryFilter, directionFilter, assetFilter, scope, fetchVersion]);
+  }, [page, accountFilter, search, yearFilter, monthFilter, categoryFilter, directionFilter, assetFilter, tagFilter, scope, fetchVersion]);
 
   // Totals per category, for the same filters as the list except the category itself
-  const summaryKey = [accountFilter, search, scope, yearFilter, monthFilter, assetFilter].join('|');
+  const summaryKey = [accountFilter, search, scope, yearFilter, monthFilter, assetFilter, tagFilter].join('|');
   useEffect(() => {
     if (isInvestmentView) return;
     const controller = new AbortController();
@@ -287,12 +306,51 @@ export default function Transactions() {
     if (yearFilter) params.set('year', yearFilter);
     if (monthFilter) params.set('month', monthFilter);
     if (assetFilter) params.set('asset_id', assetFilter);
+    if (tagFilter) params.set('tag', tagFilter);
     apiFetch(appendScope(`${API}/transactions/categories?${params}`), { signal: controller.signal })
       .then(r => (r.ok ? r.json() : null))
       .then(res => { if (!controller.signal.aborted) setSummary(Array.isArray(res?.expenses) ? { key: summaryKey, data: res } : null); })
       .catch(() => { if (!controller.signal.aborted) setSummary(null); });
     return () => controller.abort();
-  }, [accountFilter, search, yearFilter, monthFilter, assetFilter, scope, isInvestmentView, summaryVersion, fetchVersion]);
+  }, [accountFilter, search, yearFilter, monthFilter, assetFilter, tagFilter, scope, isInvestmentView, summaryVersion, fetchVersion]);
+
+  // Money in and out per tag, for the same filters as the list except the tag itself
+  const tagSummaryKey = [accountFilter, search, scope, yearFilter, monthFilter, categoryFilter, assetFilter].join('|');
+  useEffect(() => {
+    if (isInvestmentView || overview !== 'tags') return;
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (accountFilter) params.set('account_id', accountFilter);
+    if (search) params.set('search', search);
+    if (yearFilter) params.set('year', yearFilter);
+    if (monthFilter) params.set('month', monthFilter);
+    if (categoryFilter) params.set('category', categoryFilter);
+    if (assetFilter) params.set('asset_id', assetFilter);
+    apiFetch(appendScope(`${API}/transactions/tags?${params}`), { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(res => { if (!controller.signal.aborted) setTagSummary(Array.isArray(res?.tags) ? { key: tagSummaryKey, data: res } : null); })
+      .catch(() => { if (!controller.signal.aborted) setTagSummary(null); });
+    return () => controller.abort();
+  }, [overview, tagSummaryKey, isInvestmentView, summaryVersion, fetchVersion]);
+
+  const fetchTags = () => {
+    apiFetchJson(`${API}/tags`)
+      .then((d: { tags?: Tag[] }) => setAllTags(d.tags || []))
+      .catch(() => {});
+  };
+  useEffect(fetchTags, []);
+
+  const reloadTags = () => {
+    txCache.current.clear();
+    fetchTags();
+    setFetchVersion(v => v + 1);
+  };
+  const pickTag = (tag: string) => { setTagFilter(tag); setPage(0); };
+  const pickOverview = (next: 'categories' | 'tags') => {
+    setOverview(next);
+    // The category picked in the overview has no other control once that view is gone
+    if (pickedInOverview) { setCategoryFilter(''); setPickedInOverview(false); setPage(0); }
+  };
 
   const pickCategory = (category: string) => {
     const clear = category === categoryFilter;
@@ -565,6 +623,18 @@ export default function Transactions() {
               </option>
             ))}
           </select>
+          {allTags.length > 0 && (
+            <select
+              value={tagFilter}
+              onChange={e => pickTag(e.target.value)}
+              aria-label={t('tags')}
+              className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent-500"
+            >
+              <option value="">{t('all_tags')}</option>
+              <option value="none">{t('tag_none')}</option>
+              {allTags.map(tag => <option key={tag.id} value={String(tag.id)}>{tag.name}</option>)}
+            </select>
+          )}
           {availableYears.length > 0 && (
             <select
               value={yearFilter}
@@ -580,7 +650,7 @@ export default function Transactions() {
           <ScopeSelect />
           {hasActiveFilters && (
             <button
-              onClick={() => { setAccountFilter(''); setYearFilter(''); setMonthFilter(''); setCategoryFilter(''); setAssetFilter(''); setSearch(''); setSearchInput(''); setPage(0); }}
+              onClick={() => { setAccountFilter(''); setYearFilter(''); setMonthFilter(''); setCategoryFilter(''); setAssetFilter(''); setTagFilter(''); setSearch(''); setSearchInput(''); setPage(0); }}
               className="flex items-center gap-1 text-xs text-muted hover:text-white"
             >
               <X size={12} /> {t('clear_filters')}
@@ -591,7 +661,7 @@ export default function Transactions() {
 
       {/* Desktop filters */}
       <div className="hidden md:flex flex-row gap-3 mb-2">
-        <form onSubmit={handleSearch} className="flex-1">
+        <form onSubmit={handleSearch} className="flex-1 min-w-[160px]">
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
@@ -606,7 +676,7 @@ export default function Transactions() {
         <select
           value={accountFilter}
           onChange={e => { setAccountFilter(e.target.value); setPage(0); }}
-          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
+          className="min-w-0 max-w-[180px] text-ellipsis bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
         >
           <option value="">{t('all_accounts_filter')}</option>
           {accounts.map(acc => (
@@ -618,7 +688,7 @@ export default function Transactions() {
         <select
           value={categoryFilter}
           onChange={e => { setCategoryFilter(e.target.value); setPickedInOverview(false); setPage(0); }}
-          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
+          className="min-w-0 max-w-[180px] text-ellipsis bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
         >
           <option value="">{t('all_categories', 'All categories')}</option>
           <option value="uncategorized">{t('uncategorized', 'Uncategorized')}</option>
@@ -631,7 +701,7 @@ export default function Transactions() {
         <select
           value={assetFilter}
           onChange={e => { setAssetFilter(e.target.value); setPage(0); }}
-          className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
+          className="min-w-0 max-w-[180px] text-ellipsis bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
         >
           <option value="">{t('all_assets', 'All assets')}</option>
           <option value="none">{t('unlinked_asset', 'Unlinked')}</option>
@@ -641,11 +711,23 @@ export default function Transactions() {
             </option>
           ))}
         </select>
+        {allTags.length > 0 && (
+          <select
+            value={tagFilter}
+            onChange={e => pickTag(e.target.value)}
+            aria-label={t('tags')}
+            className="min-w-0 max-w-[180px] text-ellipsis bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
+          >
+            <option value="">{t('all_tags')}</option>
+            <option value="none">{t('tag_none')}</option>
+            {allTags.map(tag => <option key={tag.id} value={String(tag.id)}>{tag.name}</option>)}
+          </select>
+        )}
         {availableYears.length > 0 && (
           <select
             value={yearFilter}
             onChange={e => { setYearFilter(e.target.value); setMonthFilter(''); setPage(0); }}
-            className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
+            className="min-w-0 max-w-[180px] text-ellipsis bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
           >
             <option value="">{t('all_years', 'All years')}</option>
             {availableYears.map(y => (
@@ -677,7 +759,34 @@ export default function Transactions() {
         })}
       </div>
 
-      {!isInvestmentView && summary && (summary.data.expenses.length > 0 || summary.data.income.length > 0) && (
+      {!isInvestmentView && (
+        <div className="flex gap-1 mb-2">
+          {(['categories', 'tags'] as const).map(id => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={overview === id}
+              onClick={() => pickOverview(id)}
+              className={`h-11 md:h-8 px-3 rounded-lg text-[13px] font-medium transition-colors ${
+                overview === id ? 'bg-accent-500/25 text-accent-400' : 'text-muted hover:text-white'
+              }`}
+            >
+              {t(id)}
+            </button>
+          ))}
+        </div>
+      )}
+      {!isInvestmentView && overview === 'tags' && tagSummary && (
+        <TransactionTags
+          summary={tagSummary.data}
+          loading={tagSummary.key !== tagSummaryKey}
+          selected={tagFilter}
+          onSelect={pickTag}
+          onChanged={reloadTags}
+          apiFetch={apiFetch}
+        />
+      )}
+      {!isInvestmentView && overview === 'categories' && summary && (summary.data.expenses.length > 0 || summary.data.income.length > 0) && (
         <TransactionCategories
           summary={summary.data}
           loading={summary.key !== summaryKey}
@@ -950,6 +1059,16 @@ export default function Transactions() {
                           {tx.asset_name}
                         </span>
                       )}
+                      {!!tx.tags?.length && (
+                        <span
+                          title={tx.tags.map(tag => tag.name).join(', ')}
+                          className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-accent-500/15 text-accent-400 text-[10px] font-medium flex-shrink-0 max-w-[160px]"
+                        >
+                          <TagIcon size={10} className="flex-shrink-0" />
+                          <span className="truncate">{tx.tags[0].name}</span>
+                          {tx.tags.length > 1 && <span>+{tx.tags.length - 1}</span>}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className={`text-sm font-semibold flex-shrink-0 text-right ${
@@ -959,6 +1078,7 @@ export default function Transactions() {
                     {tx.category && <p className="text-[10px] text-accent-400 font-normal sm:hidden flex items-center justify-end gap-1 ml-auto max-w-[96px]"><CategoryIcon category={tx.category} size={12} /><span className="truncate">{categoryLabel(tx.category)}</span></p>}
                     {tx.is_recurring && <p className="text-[10px] text-accent-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Repeat size={10} />{t('recurring_badge', 'Recurring')}</p>}
                     {tx.asset_id != null && tx.asset_name && <p className="text-[10px] text-blue-400 font-normal sm:hidden truncate max-w-[80px] inline-flex items-center gap-0.5"><Link2 size={10} />{tx.asset_name}</p>}
+                    {!!tx.tags?.length && <p className="text-[10px] text-accent-400 font-normal sm:hidden flex items-center justify-end gap-0.5 ml-auto max-w-[96px]"><TagIcon size={10} className="flex-shrink-0" /><span className="truncate">{tx.tags[0].name}</span>{tx.tags.length > 1 && <span>+{tx.tags.length - 1}</span>}</p>}
                   </div>
                 </div>
                 {expandedId === tx.id && (
@@ -1051,6 +1171,22 @@ export default function Transactions() {
                           </button>
                         </div>
                       )}
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-muted">{t('tags')}</span>
+                      <TagEditor
+                        // Starts over when a tag is renamed or deleted, or saving would bring the old name back
+                        key={allTags.map(tag => `${tag.id}:${tag.name}`).join('|')}
+                        transactionId={tx.id}
+                        label={tx.label}
+                        tags={tx.tags ?? []}
+                        allTags={allTags}
+                        apiFetch={apiFetch}
+                        onSaved={tags => {
+                          setTransactions(prev => prev.map(item => (item.id === tx.id ? { ...item, tags } : item)));
+                          reloadTags();
+                        }}
+                      />
                     </div>
                     <div className="col-span-2">
                       <span className="text-muted">{t('label')}</span>
