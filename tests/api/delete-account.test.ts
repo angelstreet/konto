@@ -124,4 +124,32 @@ describe('account deletion', () => {
     expect(await count('bank_connections')).toBe(0);
     expect(await count('users')).toBe(0);
   });
+
+  it("is not blocked by someone else's link, and leaves their row in place", async () => {
+    await connect();
+    await db.execute("INSERT INTO users (id, email, name, role) VALUES (902, 'b@example.com', 'B', 'user')");
+    await db.execute("INSERT INTO companies (id, user_id, name) VALUES (5, 901, 'Invented')");
+    await db.execute("INSERT INTO bank_accounts (user_id, company_id, name) VALUES (902, 5, 'Theirs')");
+    await mod.deleteAccount(901);
+    expect((await db.execute('SELECT user_id, company_id FROM bank_accounts')).rows.map((r: any) => [r.user_id, r.company_id])).toEqual([[902, null]]);
+  });
+
+  it('keeps the Google access when an older connection may use the same account', async () => {
+    await connect();
+    await db.execute("INSERT INTO drive_connections (user_id, access_token, refresh_token, status, google_account_id) VALUES (901, 'access', 'other', 'active', 'g1')");
+    const newer = (await db.execute("SELECT * FROM drive_connections WHERE google_account_id = 'g1'")).rows;
+    expect(await mod.revokeDrive(newer as any[])).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  it('a page still open cannot bring the account or its history back', async () => {
+    const { ensureUser } = await import('../../backend/src/db.js');
+    const { createPatrimoineSnapshot } = await import('../../backend/src/services/snapshots.js');
+    const id = await ensureUser('clerk_gone');
+    await mod.deleteAccount(id);
+    await expect(ensureUser('clerk_gone')).rejects.toMatchObject({ status: 401 });
+    await createPatrimoineSnapshot(id);
+    expect(await count('users')).toBe(0);
+    expect(await count('patrimoine_snapshots')).toBe(0);
+  });
 });

@@ -14,6 +14,8 @@ const { refreshTodaySnapshot } = await import('../../backend/src/services/snapsh
 describe("today's snapshot", () => {
   test('follows a same-day balance change and leaves past days alone', async () => {
     await db.executeMultiple(`
+      CREATE TABLE users (id INTEGER PRIMARY KEY);
+      INSERT INTO users VALUES (1);
       CREATE TABLE bank_accounts (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, custom_name TEXT,
         type TEXT, balance REAL, hidden INTEGER DEFAULT 0);
       CREATE TABLE assets (id INTEGER PRIMARY KEY, user_id INTEGER);

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { HTTPException } from 'hono/http-exception';
 import { createClient, Client } from '@libsql/client';
 import { mkdirSync } from 'node:fs';
 import { syncSystemRules } from './systemRules.js';
@@ -1340,6 +1342,9 @@ export async function prepareDatabase(version?: string): Promise<void> {
   }
 }
 
+/** Marks a login whose account was deleted. Hashed: it says nothing about the person. */
+export const deletedLoginKey = (clerkId: string) => `deleted_login:${createHash('sha256').update(clerkId).digest('hex')}`;
+
 // Find or create user by Clerk ID. On first login, migrates existing user_id=1 data.
 export async function ensureUser(clerkId: string): Promise<number> {
   // Try to find existing user with this clerk_id
@@ -1360,6 +1365,13 @@ export async function ensureUser(clerkId: string): Promise<number> {
     await db.execute({ sql: 'UPDATE users SET clerk_id = ? WHERE id = 1', args: [clerkId] });
     await db.execute({ sql: 'INSERT OR IGNORE INTO user_profiles (user_id) VALUES (1)', args: [] });
     return 1;
+  }
+
+  // A page still open when the account was deleted carries a valid token for a
+  // little longer: it must not bring the account back.
+  const deleted = await db.execute({ sql: 'SELECT 1 FROM kv_cache WHERE key = ?', args: [deletedLoginKey(clerkId)] });
+  if (deleted.rows.length > 0) {
+    throw new HTTPException(401, { res: Response.json({ error: 'Unauthorized' }, { status: 401 }) });
   }
 
   // Create new user (PII placeholder in users; real data goes in user_profiles)

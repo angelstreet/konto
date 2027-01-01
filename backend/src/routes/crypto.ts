@@ -13,6 +13,7 @@ async function loadBitcoinModules() {
 
 import { Hono } from 'hono';
 import db from '../db.js';
+import { ownsCompany } from '../ownership.js';
 import { createState, rememberBrowser, consumeState } from '../browserState.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { isExcludedProviderAccount } from '../shared.js';
@@ -294,6 +295,7 @@ router.post('/api/accounts/blockchain', async (c) => {
   const userId = await getUserId(c);
   const body = await c.req.json() as any;
   if (!body.address || !body.network) return c.json({ error: 'Address and network required' }, 400);
+  if (body.company_id && !(await ownsCompany(userId, body.company_id))) return c.json({ error: 'Unknown company' }, 400);
 
   const network = body.network.toLowerCase();
   let balance = 0;

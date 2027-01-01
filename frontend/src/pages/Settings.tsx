@@ -71,6 +71,8 @@ export default function Settings() {
       alert([t('delete_my_account_partial'), ...unrevoked.map(s => `- ${t(`delete_my_account_unrevoked_${s}`)}`)].join('\n'));
     }
     localStorage.clear();
+    // The offline copy of recent answers holds balances too.
+    await window.caches?.delete('api-cache').catch(() => {});
     window.location.href = `${BASE_PATH}/`;
   };
   const [showCurrency, setShowCurrency] = useState(false);
