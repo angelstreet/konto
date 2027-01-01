@@ -14,6 +14,7 @@ import { TYPE_COLORS } from '../lib/patrimoineRows';
 import DistributionDonut from '../components/DistributionDonut';
 import PatrimoineCard from '../components/PatrimoineCard';
 import ExportPdfButton from '../components/ExportPdfButton';
+import { useIsPhone } from '../lib/useIsPhone';
 import KontoMark from '../components/KontoMark';
 import { HOLDING_ICONS } from '../lib/icons';
 
@@ -84,6 +85,7 @@ export default function Dashboard() {
     setShowNetState(net);
   };
   const [range, setRange] = useState<ChartRange>('6m');
+  const isPhone = useIsPhone();
   const [speaking, setSpeaking] = useState(false);
   const fc = (n: number) => hideAmounts ? <span className="amount-masked">{formatCurrencyRounded(n)}</span> : formatCurrencyRounded(n);
 
@@ -206,6 +208,9 @@ export default function Dashboard() {
     );
   }
 
+  const chart = (
+    <PatrimoineChart compact={isPhone} total={showNet ? netTotal : brutTotal} range={range} showNet={showNet} hideAmounts={hideAmounts} />
+  );
   const emptyScope = !!data && data.accountCount === 0 && data.patrimoine.assets.length === 0;
   const scopeName = scope === 'personal' ? t('scope_personal')
     : scope === 'pro' ? t('scope_pro')
@@ -214,7 +219,7 @@ export default function Dashboard() {
   return (
     <div>
       {/* Period pills: centred in the title row on wide screens, a row of their own below that. */}
-      <div className="grid grid-cols-[1fr_auto] xl:grid-cols-[1fr_auto_1fr] items-center gap-y-2 min-h-[44px] mt-1 mb-3">
+      <div className="grid grid-cols-[1fr_auto] xl:grid-cols-[1fr_auto_1fr] items-center sm:gap-y-2 min-h-[44px] sm:mt-1 mb-2 sm:mb-3">
         <div className="flex items-center sm:gap-2 min-w-0">
           <h1 className="num text-xl sm:text-2xl font-medium">{t('nav_dashboard')}</h1>
           <EyeToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
@@ -232,7 +237,7 @@ export default function Dashboard() {
               key={r}
               onClick={() => setRange(r)}
               aria-pressed={range === r}
-              className={`flex-1 xl:flex-none h-[38px] xl:min-w-[60px] px-3 rounded-full text-sm font-medium transition-colors ${
+              className={`flex-1 xl:flex-none h-8 sm:h-[38px] xl:min-w-[60px] px-3 rounded-full text-sm font-medium transition-colors ${
                 range === r ? 'bg-white/10 text-accent-400' : 'text-white/80 hover:bg-white/5'
               }`}
             >
@@ -260,14 +265,16 @@ export default function Dashboard() {
         </div>
       ) : data ? (
         <>
-          <div className="card px-4 py-4 sm:py-5 mb-4 text-center">
-            <p className="text-sm text-muted">{showNet ? t('net_worth') : t('gross_worth')}</p>
-            <p className="num text-3xl sm:text-4xl font-medium tracking-tight mt-1">{fc(showNet ? netTotal : brutTotal)}</p>
-          </div>
+          {isPhone ? chart : (
+            <div className="card px-4 py-5 mb-4 text-center">
+              <p className="text-sm text-muted">{showNet ? t('net_worth') : t('gross_worth')}</p>
+              <p className="num text-4xl font-medium tracking-tight mt-1">{fc(showNet ? netTotal : brutTotal)}</p>
+            </div>
+          )}
 
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4 mb-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4 mb-2 sm:mb-4">
             {summaryBlocks.map(({ icon: Icon, label, value, color, to }) => (
-              <Link key={label} to={to} className="card group p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3 min-w-0 transition-colors hover:border-white/20">
+              <Link key={label} to={to} className="card group px-3 py-2 sm:p-4 flex items-center gap-2.5 sm:gap-3 min-w-0 transition-colors hover:border-white/20">
                 <span className="icon-tile w-8 h-8 sm:w-10 sm:h-10" style={{ color }}>
                   <Icon size={20} aria-hidden />
                 </span>
@@ -281,7 +288,7 @@ export default function Dashboard() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <PatrimoineChart total={showNet ? netTotal : brutTotal} range={range} showNet={showNet} hideAmounts={hideAmounts} />
+            {!isPhone && chart}
             {donutData.length > 0 && (
               <DistributionDonut data={donutData} total={showNet ? netTotal : posTotal} loans={showNet ? loans : 0} hideAmounts={hideAmounts} />
             )}
