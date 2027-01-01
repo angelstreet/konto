@@ -215,9 +215,11 @@ export default function PatrimoineChart({ total, range, showNet, hideAmounts, co
   ) : null;
 
   if (compact) {
+    // Nothing to open when the history has no earlier day.
+    const canOpen = !history || hasCurve;
     return (
       <section className="card mb-2 min-w-0">
-        <button type="button" onClick={() => { setOpen(!open); setHover(null); }} aria-expanded={open} className="w-full px-4 py-3 text-left">
+        <button type="button" onClick={() => { setOpen(!open); setHover(null); }} disabled={!canOpen} aria-expanded={canOpen ? open : undefined} className="w-full px-4 py-3 text-left">
           <span className="flex items-center justify-between gap-3">
             <span className="min-w-0">
               <span className="block text-xs text-muted">{hover != null ? day : showNet ? t('net_worth') : t('gross_worth')}</span>
@@ -227,10 +229,10 @@ export default function PatrimoineChart({ total, range, showNet, hideAmounts, co
           </span>
           <span className="flex items-center gap-1.5 h-6 mt-1">
             {changeLine}
-            <ChevronDown size={16} aria-hidden className={`ml-auto flex-shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+            {canOpen && <ChevronDown size={16} aria-hidden className={`ml-auto flex-shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />}
           </span>
         </button>
-        {open && <div className="h-44 mx-4 mb-3 relative">{plot}</div>}
+        {open && canOpen && <div className="h-44 mx-4 mb-3 relative">{plot}</div>}
       </section>
     );
   }

@@ -45,11 +45,11 @@ function TreemapTiles({ slices, onSelect }: { slices: Slice[]; onSelect: (key: s
             const Icon = (HOLDING_ICONS as Record<string, LucideIcon>)[s.key] || HOLDING_ICONS.other;
             const fits = stackShare >= 0.1 && s.share / stackShare >= 0.2;
             return tile(s, fits && (
-              <div className="h-full px-2 flex items-center justify-center gap-1.5 text-[13px] font-medium">
+              <div className={`h-full flex items-center gap-1.5 text-[13px] font-medium ${stackShare >= 0.4 ? 'px-2.5' : 'justify-center'}`}>
                 <Icon size={18} aria-hidden className="flex-shrink-0" />
                 {stackShare >= 0.4 && <span className="truncate">{TYPE_LABELS[s.key] || s.key}</span>}
               </div>
-            ), s.share * 100);
+            ), (s.share / stackShare) * 100);
           })}
         </div>
       )}
