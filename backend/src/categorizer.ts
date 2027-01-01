@@ -15,6 +15,7 @@ export const CATEGORY_META: Record<string, CategoryMeta> = {
   'alimentation': { icon: '🛒', color: '#84cc16' },
   'logement': { icon: '🏠', color: '#22c55e' },
   'loyer': { icon: '🏠', color: '#16a34a' },
+  'location courte durée': { icon: '🏠', color: '#0891b2' },
   'pension': { icon: '🤝', color: '#0f766e' },
   'charges/syndic': { icon: '🏘️', color: '#059669' },
   'électricité': { icon: '⚡', color: '#eab308' },
@@ -27,7 +28,6 @@ export const CATEGORY_META: Record<string, CategoryMeta> = {
   'telecom': { icon: '📱', color: '#a855f7' },
   'impôts': { icon: '🏛️', color: '#ef4444' },
   'logiciels pro': { icon: '💻', color: '#6366f1' },
-  'hébergement': { icon: '☁️', color: '#0891b2' },
   'frais bancaires': { icon: '🏦', color: '#78716c' },
   'auto': { icon: '🚗', color: '#f97316' },
   'transport': { icon: '🚆', color: '#14b8a6' },
@@ -94,10 +94,10 @@ export const SYSTEM_RULES: SystemRule[] = [
   { id: 'sys-energie', pattern: /\bENERGIE\b|\bENERGY\b/, category: 'énergie', scope: 'all', priority: 77 },
   // Telecom.
   { id: 'sys-telecom', pattern: /BOUYGUES|SFR\b|\bFREE\b|FREE\s+MOBILE|\bORANGE\b|TELECOM|NUMERICABLE|BYTEL|SOSH|RED\s+BY\s+SFR|B&YOU/, category: 'telecom', scope: 'all', priority: 75 },
-  // Hosting (before generic SaaS and travel).
-  { id: 'sys-hebergement', pattern: /AIRBNB|BOOKING\.COM|ABRITEL|SMOOBU|LODGIS|HERBERGEMENT|HEBERGEMENT|\bHOSTING\b|OVH\s+(?:VPS|SERVEUR|HOSTING)|GANDI|INFOMANIAK|HETZNER|DIGITALOCEAN|LINODE|SCALEWAY\s+(?:VPS|SERVEUR)/, category: 'hébergement', scope: 'all', priority: 74 },
-  // Professional SaaS — must run before shopping so card payments keep the merchant.
-  { id: 'sys-logiciels-pro', pattern: /MICROSOFT|OFFICE\s*365|GOOGLE\s+WORKSPACE|GOOGLE\s+CLOUD|GSUITE|\bAWS\b|AMAZON\s+WEB|OVH|SCALEWAY|GITHUB|GITLAB|SLACK|NOTION|FIGMA|ATLASSIAN|JIRA|CONFLUENCE|OPENAI|ANTHROPIC|\bCLAUDE\b|ADOBE|STRIPE|HUBSPOT|SALESFORCE|TWILIO|VERCEL|NETLIFY|DATADOG|SENTRY|ZOHO|DROPBOX|LINKEDIN|ZOOM|DOCUSIGN|PENNYLANE|QONTO|SHINE|SQUARE|HOLDED|SILAE|ACCOMPLIS|SWILE|MIRO|ASANA|TRELLO|LINEAR|SUPABASE|CLOUDFLARE|HEROKU|APPLE\.COM\/BILL|ICLOUD|MICROSOFT\s*365|\bCURSOR\b/, category: 'logiciels pro', scope: 'all', priority: 72 },
+  // Guest stays booked through a platform.
+  { id: 'sys-location-courte-duree', pattern: /AIRBNB|BOOKING\.COM|ABRITEL|LODGIS/, category: 'location courte durée', scope: 'all', priority: 74 },
+  // Professional SaaS, booking software and web hosting — must run before shopping so card payments keep the merchant.
+  { id: 'sys-logiciels-pro', pattern: /MICROSOFT|OFFICE\s*365|GOOGLE\s+WORKSPACE|GOOGLE\s+CLOUD|GSUITE|\bAWS\b|AMAZON\s+WEB|OVH|SCALEWAY|GITHUB|GITLAB|SLACK|NOTION|FIGMA|ATLASSIAN|JIRA|CONFLUENCE|OPENAI|ANTHROPIC|\bCLAUDE\b|ADOBE|STRIPE|HUBSPOT|SALESFORCE|TWILIO|VERCEL|NETLIFY|DATADOG|SENTRY|ZOHO|DROPBOX|LINKEDIN|ZOOM|DOCUSIGN|PENNYLANE|QONTO|SHINE|SQUARE|HOLDED|SILAE|ACCOMPLIS|SWILE|MIRO|ASANA|TRELLO|LINEAR|SUPABASE|CLOUDFLARE|HEROKU|APPLE\.COM\/BILL|ICLOUD|MICROSOFT\s*365|\bCURSOR\b|SMOOBU|HERBERGEMENT|HEBERGEMENT|\bHOSTING\b|GANDI|INFOMANIAK|HETZNER|DIGITALOCEAN|LINODE/, category: 'logiciels pro', scope: 'all', priority: 72 },
   // Bank fees.
   { id: 'sys-frais-bancaires', pattern: /COTISATION|TENUE\s+DE\s+COMPTE|COMMISSION\s+D'?INTERVENTION|FRAIS\s+CONVENTION|FRAIS\s+PAIE\s+CB|F\s*COTIS|FRAIS\s+GESTION|FRAIS\s+DE\s+TENUE|FRAIS\s+DOSSIER|FACT\s+SGT|FACTURE\s+SGT|\bSGT\b|FRAIS\s+BANCAIRES|AGIOS|INTERETS\s+DEBITEURS/, category: 'frais bancaires', scope: 'all', priority: 70 },
   // Auto.

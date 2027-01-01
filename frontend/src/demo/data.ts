@@ -25,6 +25,7 @@ export const DEMO_CATEGORIES = [
   { name: 'alimentation', color: '#84cc16' },
   { name: 'logement', color: '#22c55e' },
   { name: 'loyer', color: '#16a34a' },
+  { name: 'location courte durée', color: '#0891b2' },
   { name: 'pension', color: '#0f766e' },
   { name: 'charges/syndic', color: '#059669' },
   { name: 'électricité', color: '#eab308' },
@@ -34,7 +35,6 @@ export const DEMO_CATEGORIES = [
   { name: 'telecom', color: '#a855f7' },
   { name: 'impôts', color: '#ef4444' },
   { name: 'logiciels pro', color: '#6366f1' },
-  { name: 'hébergement', color: '#0891b2' },
   { name: 'frais bancaires', color: '#78716c' },
   { name: 'auto', color: '#f97316' },
   { name: 'transport', color: '#14b8a6' },
@@ -153,7 +153,7 @@ const CHARGES: ChargeDef[] = [
   { id: 35, name: 'Taxe foncière bureau', label: 'PRLV DGFIP TAXE FONCIERE PRO', account: 14, amount: 1690, day: 15, category: 'impôts', cadence: 'annual', month: 10, asset: 4 },
   // TechVision SAS
   { id: 40, name: 'URSSAF', label: 'PRLV URSSAF ILE DE FRANCE', account: 17, amount: 1650, day: 15, category: 'impôts', varies: true },
-  { id: 41, name: 'AWS', label: 'AWS EMEA SARL', account: 17, amount: 216, day: 3, category: 'hébergement', varies: true },
+  { id: 41, name: 'AWS', label: 'AWS EMEA SARL', account: 17, amount: 216, day: 3, category: 'logiciels pro', varies: true },
   { id: 42, name: 'Notion', label: 'NOTION LABS INC', account: 17, amount: 48, day: 7, category: 'logiciels pro' },
   { id: 43, name: 'Figma', label: 'FIGMA INC', account: 17, amount: 36, day: 9, category: 'logiciels pro' },
   { id: 44, name: 'GitHub', label: 'GITHUB INC', account: 17, amount: 30, day: 13, category: 'logiciels pro' },
@@ -161,7 +161,7 @@ const CHARGES: ChargeDef[] = [
   { id: 46, name: 'Expert-comptable', label: 'PRLV CABINET COMPTA PLUS TV', account: 17, amount: 192, day: 20, category: 'services' },
   { id: 47, name: 'Orange Pro', label: 'PRLV ORANGE PRO', account: 17, amount: 54, day: 18, category: 'telecom' },
   { id: 48, name: 'RC professionnelle', label: 'PRLV HISCOX RC PRO', account: 17, amount: 55, day: 12, category: 'assurance' },
-  { id: 49, name: 'Nom de domaine', label: 'OVH DOMAINE', account: 17, amount: 60, day: 22, category: 'hébergement', cadence: 'annual', month: 3 },
+  { id: 49, name: 'Nom de domaine', label: 'OVH DOMAINE', account: 17, amount: 60, day: 22, category: 'logiciels pro', cadence: 'annual', month: 3 },
 ];
 
 const CADENCE_MONTHS: Record<Cadence, number> = { monthly: 1, quarterly: 3, semiannual: 6, annual: 12 };
@@ -231,7 +231,7 @@ function buildTransactions(now: Date): DemoTx[] {
       const payouts = 2 + Math.floor(rand() * 2);
       for (let i = 0; i < payouts; i++) {
         const channel = rand() < 0.6 ? 'AIRBNB PAYMENTS' : 'BOOKING.COM BV';
-        add(y, m, 6 + i * 9, 1, ((STUDIO_RENT * SEASON[m - 1]) / payouts) * vary(0.12), `VIR ${channel}`, 'loyer', { asset_id: 2 });
+        add(y, m, 6 + i * 9, 1, ((STUDIO_RENT * SEASON[m - 1]) / payouts) * vary(0.12), `VIR ${channel}`, 'location courte durée', { asset_id: 2 });
       }
 
       add(y, m, 3, 14, 1800, 'VIR LOYER ATELIER GRAPHIQUE MERCIER', 'loyer', { asset_id: 4 });

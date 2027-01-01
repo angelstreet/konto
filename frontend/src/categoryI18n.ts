@@ -4,6 +4,7 @@ export const CATEGORY_KEYS: Record<string, string> = {
   'alimentation': 'cat_alimentation',
   'logement': 'cat_logement',
   'loyer': 'cat_loyer',
+  'location courte durée': 'cat_location_courte_duree',
   'pension': 'cat_pension',
   'charges/syndic': 'cat_charges_syndic',
   'électricité': 'cat_electricite',

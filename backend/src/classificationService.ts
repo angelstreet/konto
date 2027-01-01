@@ -293,7 +293,7 @@ function inferKind(category: string | null | undefined): string {
   if (!category) return 'merchant';
   if (category === 'prêt' || category === 'assurance emprunteur') return 'loan';
   if (['électricité', 'gaz', 'eau', 'énergie', 'telecom'].includes(category)) return 'utility';
-  if (['loisirs', 'logiciels pro', 'hébergement', 'assurance'].includes(category)) return 'subscription';
+  if (['loisirs', 'logiciels pro', 'assurance'].includes(category)) return 'subscription';
   if (['impôts', 'frais bancaires'].includes(category)) return 'institution';
   return 'merchant';
 }

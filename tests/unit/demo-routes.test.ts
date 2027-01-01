@@ -27,7 +27,7 @@ describe('demo analytics scoping', () => {
     expect(perso.topCategories.map((c: any) => c.category)).toContain('alimentation');
     expect(perso.topCategories.map((c: any) => c.category)).toContain('prêt');
     expect(pro.topCategories.map((c: any) => c.category)).toContain('services');
-    expect(pro.topCategories.map((c: any) => c.category)).toContain('hébergement');
+    expect(pro.topCategories.map((c: any) => c.category)).toContain('logiciels pro');
     expect(pro.topCategories.map((c: any) => c.category)).not.toContain('alimentation');
     expect(pro.recurring.map((r: any) => r.label)).toContain('URSSAF');
     expect(pro.recurring.map((r: any) => r.label)).toContain('AWS');
@@ -52,7 +52,7 @@ describe('demo analytics scoping', () => {
     );
     expect(c1.topCategories.map((c: any) => c.category)).not.toContain('logiciels pro');
     expect(c2.topCategories.map((c: any) => c.category)).toEqual(
-      expect.arrayContaining(['salaire', 'impôts', 'loyer', 'hébergement', 'logiciels pro']),
+      expect.arrayContaining(['salaire', 'impôts', 'loyer', 'logiciels pro']),
     );
     expect(c2.topCategories.map((c: any) => c.category)).not.toContain('prêt');
     expect(all.totalIncome).toBeCloseTo(c1.totalIncome + c2.totalIncome, 2);

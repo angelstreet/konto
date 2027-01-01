@@ -401,3 +401,23 @@ describe('read-side deduplication', () => {
     expect(out.map((r) => r.id)).toEqual([1, 2]);
   });
 });
+
+describe('short-term rental and business software', () => {
+  const category = (label: string) => categorizeTransaction(label).category;
+
+  test.each(['VIR AIRBNB PAYMENTS LUXEMBOURG', 'VIR SEPA BOOKING.COM B.V.', 'VIR ABRITEL'])(
+    'platform payout is a short-term rental: %s',
+    (label) => expect(category(label)).toBe('location courte durée'),
+  );
+
+  test.each(['PAIEMENT CB SMOOBU GMBH', 'PRLV SEPA HETZNER ONLINE', 'CB GANDI', 'CB DIGITALOCEAN', 'PRLV OVH SERVEUR', 'WEB HOSTING'])(
+    'booking software and servers are business software: %s',
+    (label) => expect(category(label)).toBe('logiciels pro'),
+  );
+
+  test('the old hosting category is no longer offered', () => {
+    const names = listCategories().map((c) => c.name);
+    expect(names).toContain('location courte durée');
+    expect(names).not.toContain('hébergement');
+  });
+});

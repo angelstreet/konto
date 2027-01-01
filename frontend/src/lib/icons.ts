@@ -79,6 +79,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   'alimentation': ShoppingCart,
   'logement': Home,
   'loyer': KeyRound,
+  'location courte durée': Home,
   'pension': HeartHandshake,
   'charges/syndic': Building2,
   'électricité': Zap,
@@ -91,7 +92,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   'telecom': Smartphone,
   'impôts': Landmark,
   'logiciels pro': Laptop,
-  'hébergement': Server,
+  'hébergement': Server, // no longer offered; may still be saved on a transaction
   'frais bancaires': CreditCard,
   'auto': Car,
   'transport': TrainFront,

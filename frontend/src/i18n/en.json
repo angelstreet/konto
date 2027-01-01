@@ -545,6 +545,7 @@
   "cat_alimentation": "Groceries",
   "cat_logement": "Housing",
   "cat_loyer": "Rent",
+  "cat_location_courte_duree": "Short-term rental",
   "cat_pension": "Child support",
   "cat_charges_syndic": "Co-ownership charges",
   "cat_electricite": "Electricity",
