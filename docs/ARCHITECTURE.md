@@ -114,7 +114,8 @@ All endpoints are prefixed with `/api/`.
 #### Transactions
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/transactions` | List transactions (filter: `account_id`, `search`, `usage`, `company_id`, `limit`, `offset`) |
+| GET | `/api/transactions` | List transactions (filter: `account_id`, `search`, `usage`, `company_id`, `year`, `month`, `category`, `asset_id`, `direction`, `limit`, `offset`) |
+| GET | `/api/transactions/categories` | EUR totals per category, same filters except `category` and `direction`. Transfers between own accounts are left out and returned as `own_transfers`. `direction` (`debit`/`credit`) on the list keeps only the rows counted here |
 
 #### Assets
 | Method | Path | Description |

@@ -2,6 +2,7 @@
 // Shapes follow the backend; figures are derived from the demo transactions, so
 // the budget, trends, year-end and property pages all tell the same story.
 
+import { ownTransferIds, previousMonth, summarizeCategories } from '../../../backend/src/transactions/categorySummary';
 import {
   CRYPTO_EUR, DEMO_CATEGORIES, frenchIncomeTax, isoDate, loanPayment,
   NIGHT_PRICE, perMonth, round2, type Cadence, type DemoTx,
@@ -1214,18 +1215,33 @@ function transactionRoutes(route: string, method: string, params: URLSearchParam
     }
     return { transaction: decorate(data, [target])[0], updated: same.length };
   }
-  if (route !== '/transactions' || method !== 'GET') return NOT_HANDLED;
+  if (!['/transactions', '/transactions/categories'].includes(route) || method !== 'GET') return NOT_HANDLED;
   const accounts = new Set(accountsIn(data, params).map((a: any) => a.id));
   const [accountId, search, year, month, category, assetId] = ['account_id', 'search', 'year', 'month', 'category', 'asset_id'].map(k => params.get(k));
-  const rows = data.transactions.filter((t: DemoTx) => (accountId ? t.bank_account_id === Number(accountId) : accounts.has(t.bank_account_id))
+  const direction = params.get('direction');
+  const matches = (t: any, period: { year: string | null; month: string | null }) =>
+    (accountId ? t.bank_account_id === Number(accountId) : accounts.has(t.bank_account_id))
     && (!search || t.label.toLowerCase().includes(search.toLowerCase()))
-    && (!year || t.date.startsWith(year))
-    && (!month || t.date.slice(5, 7) === month.slice(-2).padStart(2, '0'))
+    && (!period.year || t.date.startsWith(period.year))
+    && (!period.month || t.date.slice(5, 7) === period.month.slice(-2).padStart(2, '0'))
+    && (!assetId || String(t.asset_id ?? '') === assetId);
+  if (route === '/transactions/categories') {
+    const before = year && month ? previousMonth(year, month) : null;
+    return summarizeCategories(
+      decorate(data, data.transactions) as any[],
+      (amount, currency) => euroBalance({ balance: amount, currency }),
+      t => matches(t, { year, month }),
+      before && (t => matches(t, before)),
+    );
+  }
+  const own = direction ? ownTransferIds(decorate(data, data.transactions) as any[]) : new Set<number>();
+  const rows = data.transactions.filter((t: DemoTx) => matches(t, { year, month })
     && (!category || t.category === category)
-    && (!assetId || String(t.asset_id ?? '') === assetId));
+    && (!direction || ((direction === 'debit' ? t.amount < 0 : t.amount >= 0) && !own.has(t.id))));
+  const years = [...new Set(data.transactions.map((t: DemoTx) => t.date.slice(0, 4)))].sort().reverse();
   const offset = Number(params.get('offset')) || 0;
   const limit = Number(params.get('limit')) || 25;
-  return { transactions: decorate(data, rows.slice(offset, offset + limit)), total: rows.length, limit, offset };
+  return { transactions: decorate(data, rows.slice(offset, offset + limit)), total: rows.length, limit, offset, years };
 }
 
 // ---------- Entry point ----------
