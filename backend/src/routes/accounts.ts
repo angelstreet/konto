@@ -376,16 +376,20 @@ router.get('/api/bank-callback', async (c) => {
     if (stateRes.rows.length === 0) {
       return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Session expirée', detail: 'Relancez la connexion depuis la page Comptes.' }), 403);
     }
-    stateUserId = (stateRes.rows[0] as any).user_id;
+    stateUserId = Number((stateRes.rows[0] as any).user_id);
     // Consume the state (one-time use)
     await db.execute({ sql: 'DELETE FROM oauth_states WHERE state = ?', args: [state] });
+  } else if (process.env.CLERK_SECRET_KEY) {
+    // The bank's redirect carries no login: without a state there is no way to
+    // tell whose connection this is, so it must not be stored for anyone.
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Session expirée', detail: 'Relancez la connexion depuis la page Comptes.' }), 403);
   }
+  const userId = stateUserId ?? await getUserId(c);
 
   // Powens reconnect flow: redirects back with connection_id but no code when SCA is resolved
   // In this case the existing token is still valid — just clear the flags and
   // re-read the connection's state so the UI is right the moment he lands.
   if (!code && connectionId) {
-    const userId = stateUserId ?? await getUserId(c);
     await db.execute({
       sql: 'UPDATE bank_connections SET status = ? WHERE user_id = ? AND powens_connection_id = ? AND status = ?',
       args: ['active', userId, connectionId, 'sca_required'],
@@ -454,7 +458,6 @@ router.get('/api/bank-callback', async (c) => {
 
     const accessToken = tokenData.access_token || tokenData.token;
     const refreshToken = tokenData.refresh_token || null;
-    const userId = await getUserId(c);
 
     console.log('Powens token received:', { has_access: !!accessToken, has_refresh: !!refreshToken, expires_in: tokenData.expires_in });
 

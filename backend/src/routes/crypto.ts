@@ -1,4 +1,4 @@
-import { createHmac, sign, randomUUID } from 'node:crypto';
+import { createHmac, sign, randomBytes, randomUUID } from 'node:crypto';
 
 // Lazy-load Bitcoin modules (contain WASM that breaks Vercel serverless)
 let bip32: any = null;
@@ -402,10 +402,14 @@ const COINBASE_CLIENT_SECRET = process.env.COINBASE_CLIENT_SECRET || '';
 const COINBASE_REDIRECT_URI = process.env.COINBASE_REDIRECT_URI || process.env.APP_URL ? `${process.env.APP_URL}/api/coinbase-callback` : 'http://localhost:3003/api/coinbase-callback';
 const COINBASE_API = 'https://api.coinbase.com/v2';
 
-router.get('/api/coinbase/connect-url', (c) => {
+router.get('/api/coinbase/connect-url', async (c) => {
   if (!COINBASE_CLIENT_ID) return c.json({ error: 'Coinbase not configured' }, 400);
+  const userId = await getUserId(c);
+  const state = randomBytes(16).toString('hex');
+  await db.execute({ sql: 'INSERT INTO oauth_states (state, user_id) VALUES (?, ?)', args: [state, userId] });
+  await db.execute({ sql: "DELETE FROM oauth_states WHERE created_at < datetime('now', '-10 minutes')", args: [] });
   const scopes = 'wallet:accounts:read,wallet:transactions:read,wallet:user:read';
-  const url = `https://www.coinbase.com/oauth/authorize?response_type=code&client_id=${COINBASE_CLIENT_ID}&redirect_uri=${encodeURIComponent(COINBASE_REDIRECT_URI)}&scope=${scopes}&account=all`;
+  const url = `https://www.coinbase.com/oauth/authorize?response_type=code&client_id=${COINBASE_CLIENT_ID}&redirect_uri=${encodeURIComponent(COINBASE_REDIRECT_URI)}&scope=${scopes}&account=all&state=${state}`;
   return c.json({ url });
 });
 
@@ -420,6 +424,16 @@ router.get('/api/coinbase-callback', async (c) => {
     }));
   }
 
+  // The redirect carries no login: the one-time state says who started it.
+  const stateRes = await db.execute({
+    sql: "DELETE FROM oauth_states WHERE state = ? AND created_at >= datetime('now', '-10 minutes') RETURNING user_id",
+    args: [c.req.query('state') ?? ''],
+  });
+  if (stateRes.rows.length === 0) {
+    return c.html(connectionPage({ service: 'coinbase', status: 'error', title: 'Session expirée', detail: 'Relancez la connexion depuis la page Comptes.' }), 403);
+  }
+  const userId = Number((stateRes.rows[0] as any).user_id);
+
   try {
     const tokenRes = await fetch('https://api.coinbase.com/oauth/token', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -430,7 +444,6 @@ router.get('/api/coinbase-callback', async (c) => {
 
     const accessToken = tokenData.access_token;
     const refreshToken = tokenData.refresh_token;
-    const userId = await getUserId(c);
 
     await db.execute({
       sql: `INSERT INTO coinbase_connections (user_id, access_token, refresh_token, expires_at, status) VALUES (?, ?, ?, ?, 'active')`,

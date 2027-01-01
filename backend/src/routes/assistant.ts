@@ -19,7 +19,7 @@ const MAX_PDF_TEXT_CHARS = 100_000;
 const MAX_BODY_BYTES = 4_500_000;
 
 // The assistant spends the user's money at their provider, so it answers a
-// signed-in person only: not an API key, not the shared API token.
+// signed-in person only, not an API key.
 export async function requireSignedIn(c: any, next: () => Promise<void>) {
   if (c.apiKeyUserId || (process.env.CLERK_SECRET_KEY && !c.clerkUserId)) {
     return c.json({ error: 'sign_in_required' }, 403);

@@ -53,15 +53,15 @@ So code path was valid locally but failed against production data.
   - `frontend/src/PreferencesContext.tsx`
 
 ## Verification checklist
-Run all checks after deploy:
+Run all checks after deploy, with a Konto API key (`konto_...`) in `KONTO_API_KEY`:
 
 ```bash
 # 1) Endpoint should be healthy
-curl -sS -D - -H "Authorization: Bearer $API_TOKEN" https://konto.angelstreet.io/api/preferences -o /tmp/prefs.json
+curl -sS -D - -H "Authorization: Bearer $KONTO_API_KEY" https://konto.angelstreet.io/api/preferences -o /tmp/prefs.json
 cat /tmp/prefs.json
 
 # 2) Status must be 200
-curl -sS -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $API_TOKEN" https://konto.angelstreet.io/api/preferences
+curl -sS -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $KONTO_API_KEY" https://konto.angelstreet.io/api/preferences
 
 # 3) Response must be valid JSON with preference keys
 jq . /tmp/prefs.json

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
 import { verifyToken } from '@clerk/backend';
 import db, { prepareDatabase, ensureUser } from './db.js';
 import { encrypt, decrypt } from './crypto.js';
@@ -68,6 +69,7 @@ const app = new Hono();
 
 // Global error handler — return JSON instead of plain text "Internal Server Error"
 app.onError((err, c) => {
+  if (err instanceof HTTPException) return err.getResponse();
   console.error('[api] Unhandled error:', err.message, err.stack);
   return c.json({ error: 'Internal Server Error', message: err.message }, 500);
 });
@@ -283,12 +285,6 @@ app.use('/api/*', async (c, next) => {
   if (path === '/api/oauth/token') return next();
 
   const authHeader = c.req.header('Authorization');
-
-  // Allow API token access for agents (backward compatible)
-  const API_TOKEN = process.env.API_TOKEN;
-  if (API_TOKEN && authHeader === `Bearer ${API_TOKEN}`) {
-    return next();
-  }
 
   // Verify Clerk JWT
   if (authHeader?.startsWith('Bearer ')) {
