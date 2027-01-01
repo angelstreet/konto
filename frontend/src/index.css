@@ -70,6 +70,13 @@ select option {
   transition: filter 0.2s, opacity 0.2s;
 }
 
+/* Charts: no square outline around the graph or a slice after a tap or click. */
+.recharts-wrapper,
+.recharts-wrapper *:focus {
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* Menu: no scrollbar; on very short screens the edges fade to show there is more. */
 .menu-fade {
   mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent);
