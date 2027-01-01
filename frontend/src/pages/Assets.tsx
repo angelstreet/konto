@@ -79,6 +79,14 @@ export default function Assets() {
   const [summaryRefresh, setSummaryRefresh] = useState(0);
   const [matchingBookings, setMatchingBookings] = useState(false);
   const [summaryAssetType, setSummaryAssetType] = useState<'real_estate' | 'all'>('real_estate');
+  const [summaryCollapsed, setSummaryCollapsed] = useState(() => {
+    try { return localStorage.getItem('konto_asset_summary_collapsed') === 'true'; } catch { return false; }
+  });
+  const toggleSummaryCollapsed = () => setSummaryCollapsed(c => {
+    const next = !c;
+    try { localStorage.setItem('konto_asset_summary_collapsed', String(next)); } catch { /* storage unavailable */ }
+    return next;
+  });
   const [summary, setSummary] = useState<any | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState<string | null>(null);
@@ -414,12 +422,28 @@ export default function Assets() {
 
       {/* Global portfolio cashflow summary — Personal / Pro / All */}
       <div className="bg-surface rounded-xl border border-border p-3.5 mb-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-            {summaryAssetType === 'real_estate'
-              ? t('asset_summary_title', 'Global real estate: income vs loans & spending')
-              : t('asset_summary_title_all', 'Global assets: income vs loans & spending')}
+        <div className={`flex items-center justify-between gap-2 flex-wrap ${summaryCollapsed ? '' : 'mb-2'}`}>
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted min-w-0">
+            <button
+              type="button"
+              onClick={toggleSummaryCollapsed}
+              aria-expanded={!summaryCollapsed}
+              aria-controls="asset-summary-body"
+              className="flex items-center gap-1.5 text-left hover:text-white transition-colors"
+            >
+              <span>
+                {summaryAssetType === 'real_estate'
+                  ? t('asset_summary_title', 'Global real estate: income vs loans & spending')
+                  : t('asset_summary_title_all', 'Global assets: income vs loans & spending')}
+              </span>
+              <ChevronDown
+                size={14}
+                aria-hidden
+                className={`flex-shrink-0 transition-transform ${summaryCollapsed ? '-rotate-90' : ''}`}
+              />
+            </button>
           </h2>
+          {!summaryCollapsed && (
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex gap-1 text-[11px]">
               <button
@@ -459,8 +483,11 @@ export default function Assets() {
               ))}
             </div>
           </div>
+          )}
         </div>
 
+        {!summaryCollapsed && (
+        <div id="asset-summary-body">
         {summaryLoading ? (
           <p className="text-xs text-muted">{t('asset_summary_loading', 'Loading portfolio cashflow...')}</p>
         ) : summaryError ? (
@@ -524,6 +551,8 @@ export default function Assets() {
               );
             })}
           </div>
+        )}
+        </div>
         )}
       </div>
 
