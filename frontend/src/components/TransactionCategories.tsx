@@ -11,6 +11,8 @@ export type Direction = 'debit' | 'credit';
 
 interface Props {
   summary: CategorySummary;
+  /** The totals are still those of the filters before. */
+  loading: boolean;
   direction: Direction;
   onDirection: (direction: Direction) => void;
   /** Selected category, or '' for all. */
@@ -25,7 +27,7 @@ const FALLBACK_COLOR = '#9ca3af';
 const colorOf = (entry: CategoryTotal) => (entry.category === 'virement' ? '#7c9cc9' : entry.color || FALLBACK_COLOR);
 
 /** Where the money went, per category. Picking a category filters the list below. */
-export default function TransactionCategories({ summary, direction, onDirection, selected, onSelect }: Props) {
+export default function TransactionCategories({ summary, loading, direction, onDirection, selected, onSelect }: Props) {
   const { t } = useTranslation();
   const categoryLabel = useCategoryLabel();
   const { formatCurrencyRounded } = usePreferences();
@@ -58,7 +60,8 @@ export default function TransactionCategories({ summary, direction, onDirection,
   ];
 
   return (
-    <section aria-label={t('tx_overview_title')} className="card p-3 md:p-4 mb-3">
+    <section aria-label={t('tx_overview_title')} aria-busy={loading}
+      className={`card p-3 md:p-4 mb-3 transition-opacity ${loading ? 'opacity-40 pointer-events-none' : ''}`}>
       <div className="flex border border-border rounded-full p-[3px] mb-3 md:max-w-md">
         {tabs.map(([key, label, sum]) => (
           <button

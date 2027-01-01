@@ -1,39 +1,42 @@
 import { describe, expect, test } from 'vitest';
-import { ownTransferIds, previousMonth, summarizeCategories } from '../../backend/src/transactions/categorySummary';
+import { ownTransferIds } from '../../backend/src/transactions/ownTransfers';
+import { previousMonth, summarizeCategories } from '../../backend/src/transactions/categorySummary';
 import { generateDemoData } from '../../frontend/src/demo/data';
 import { routeDemoRequest } from '../../frontend/src/demo/routes';
 
 let id = 0;
-const tx = (bank_account_id: number, date: string, amount: number, category: string | null, account_currency = 'EUR') =>
-  ({ id: ++id, bank_account_id, date, amount, category, account_currency });
-const eur = (n: number, currency: string) => (currency === 'CHF' ? n / 0.5 : n);
+const accounts = [{ id: 1, currency: 'EUR' }, { id: 2, currency: 'EUR' }, { id: 3, currency: 'CHF' }];
+const tx = (bank_account_id: number, date: string, amount: number, category: string | null, label = 'CARTE') => ({
+  id: ++id, bank_account_id, date, amount, category: category as string, label, asset_id: null,
+  account_currency: accounts.find((a) => a.id === bank_account_id)!.currency,
+});
+const eur = (n: number, currency: string) => (currency === 'CHF' ? n * 2 : n);
 
 describe('own transfers', () => {
-  test('matches both sides once, and leaves payments to others alone', () => {
-    const sent = tx(1, '2026-05-31', -100, 'virement');
-    const received = tx(2, '2026-06-02', 100, 'autre');
-    const second = tx(3, '2026-06-02', 100, 'virement');
-    const friend = tx(1, '2026-06-02', -40, 'virement');
-    expect([...ownTransferIds([sent, received, second, friend])].sort()).toEqual([sent.id, received.id].sort());
+  test.each([
+    ['across a month end', tx(1, '2026-05-31', -100, 'virement'), tx(2, '2026-06-02', 100, 'virement')],
+    ['by label, whatever the category', tx(1, '2026-06-01', -100, 'loyer', 'VIR SEPA LOYER'), tx(2, '2026-06-01', 100, 'autre', 'VIR SEPA LOYER')],
+  ])('%s: both sides match', (_, a, b) => {
+    expect([...ownTransferIds([a, b], accounts)].sort()).toEqual([a.id, b.id].sort());
   });
 
   test.each([
     ['same account', tx(1, '2026-06-01', -100, 'virement'), tx(1, '2026-06-01', 100, 'virement')],
-    ['too far apart', tx(1, '2026-06-01', -100, 'virement'), tx(2, '2026-06-05', 100, 'virement')],
-    ['another currency', tx(1, '2026-06-01', -100, 'virement'), tx(2, '2026-06-01', 100, 'virement', 'CHF')],
-    ['no side is a transfer', tx(1, '2026-06-01', -100, 'autre'), tx(2, '2026-06-01', 100, 'autre')],
-    ['another category', tx(1, '2026-06-01', -100, 'virement'), tx(2, '2026-06-01', 100, 'loyer')],
+    ['too far apart', tx(1, '2026-06-01', -100, 'virement'), tx(2, '2026-06-09', 100, 'virement')],
+    ['another currency', tx(1, '2026-06-01', -100, 'virement'), tx(3, '2026-06-01', 100, 'virement')],
+    ['a card payment and money from a friend', tx(1, '2026-06-01', -50, 'autre', 'CB BOUTIQUE'), tx(2, '2026-06-01', 50, 'virement', 'VIR INST')],
+    ['amounts that only look equal in cents', tx(1, '2026-06-01', -0.0012, 'virement'), tx(2, '2026-06-01', 0.0031, 'virement')],
   ])('%s is not a match', (_, a, b) => {
-    expect(ownTransferIds([a, b]).size).toBe(0);
+    expect(ownTransferIds([a, b], accounts).size).toBe(0);
   });
 });
 
 test('totals are in euros, sorted, and compared with the month before', () => {
-  const rows = [
-    tx(1, '2026-06-01', -10, 'eau'), tx(1, '2026-06-02', -30, 'loyer', 'CHF'), tx(1, '2026-06-03', 5, null),
-    tx(1, '2026-05-01', -4, 'eau'), tx(1, '2026-05-31', -100, 'virement'), tx(2, '2026-06-01', 100, 'virement'),
+  const may = [tx(1, '2026-05-01', -4, 'eau'), tx(1, '2026-05-31', -100, 'virement')];
+  const june = [
+    tx(1, '2026-06-01', -10, 'eau'), tx(3, '2026-06-02', -30, 'loyer'), tx(1, '2026-06-03', 5, null), tx(2, '2026-06-01', 100, 'virement'),
   ];
-  const s = summarizeCategories(rows, eur, r => r.date.startsWith('2026-06'), r => r.date.startsWith('2026-05'));
+  const s = summarizeCategories(june, may, ownTransferIds([...may, ...june], accounts), eur);
   expect(s.expenses.map(e => [e.category, e.total, e.previous])).toEqual([['loyer', 60, 0], ['eau', 10, 4]]);
   expect(s.income.map(e => [e.category, e.total])).toEqual([['autre', 5]]);
   // The other side of this transfer falls in May.

@@ -142,7 +142,7 @@ export default function Transactions() {
   const [direction, setDirection] = useState<Direction>('debit');
   const [pickedInOverview, setPickedInOverview] = useState(false);
   const directionFilter = pickedInOverview && categoryFilter ? direction : '';
-  const [summary, setSummary] = useState<CategorySummary | null>(null);
+  const [summary, setSummary] = useState<{ key: string; data: CategorySummary } | null>(null);
   const [assets, setAssets] = useState<AssetOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const categoryOptions = useMemo(
@@ -277,6 +277,7 @@ export default function Transactions() {
   }, [page, accountFilter, search, yearFilter, monthFilter, categoryFilter, directionFilter, assetFilter, scope, fetchVersion]);
 
   // Totals per category, for the same filters as the list except the category itself
+  const summaryKey = [accountFilter, search, scope, yearFilter, monthFilter, assetFilter].join('|');
   useEffect(() => {
     if (isInvestmentView) return;
     const controller = new AbortController();
@@ -288,7 +289,7 @@ export default function Transactions() {
     if (assetFilter) params.set('asset_id', assetFilter);
     apiFetch(appendScope(`${API}/transactions/categories?${params}`), { signal: controller.signal })
       .then(r => (r.ok ? r.json() : null))
-      .then(res => { if (!controller.signal.aborted) setSummary(Array.isArray(res?.expenses) ? res : null); })
+      .then(res => { if (!controller.signal.aborted) setSummary(Array.isArray(res?.expenses) ? { key: summaryKey, data: res } : null); })
       .catch(() => { if (!controller.signal.aborted) setSummary(null); });
     return () => controller.abort();
   }, [accountFilter, search, yearFilter, monthFilter, assetFilter, scope, isInvestmentView, summaryVersion, fetchVersion]);
@@ -445,7 +446,10 @@ export default function Transactions() {
           return next;
         });
       }
-      setSummaryVersion(v => v + 1);
+      // The edit can move this row, or the other side of a transfer, in or out of the filtered list
+      txCache.current.clear();
+      if (categoryFilter) setFetchVersion(v => v + 1);
+      else setSummaryVersion(v => v + 1);
       setEditingCategoryId(null);
     } catch {
       setCategoryError(t('category_update_error', 'Could not update category'));
@@ -673,9 +677,10 @@ export default function Transactions() {
         })}
       </div>
 
-      {!isInvestmentView && summary && (summary.expenses.length > 0 || summary.income.length > 0) && (
+      {!isInvestmentView && summary && (summary.data.expenses.length > 0 || summary.data.income.length > 0) && (
         <TransactionCategories
-          summary={summary}
+          summary={summary.data}
+          loading={summary.key !== summaryKey}
           direction={direction}
           onDirection={pickDirection}
           selected={categoryFilter === 'uncategorized' ? 'autre' : categoryFilter}

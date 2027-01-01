@@ -1,46 +1,21 @@
 import {
-  CASH_ACCOUNT_TYPES, NOT_SPENDING, RENT_CATEGORIES, TRANSFER_LABEL, TRANSFER_MAX_DAYS,
+  NOT_SPENDING, RENT_CATEGORIES,
   UNUSUAL_MAX, UNUSUAL_MIN_EXCESS, UNUSUAL_MIN_SAMPLES, UNUSUAL_RATIO,
 } from './constants.js';
+import { isCashAccount, ownTransferIds } from '../transactions/ownTransfers.js';
 import type { AccountRow, Period, TxRow, UnusualExpense } from './types.js';
 
-const dayNumber = (date: string) => Math.floor(Date.parse(`${date.slice(0, 10)}T00:00:00Z`) / 86_400_000);
-const looksLikeTransfer = (t: TxRow) => t.category === 'virement' || TRANSFER_LABEL.test(t.label || '');
-
-/**
- * Drops both sides of a transfer between two of the user's accounts: the same
- * amount and currency, a few days apart at most, both labelled as a transfer.
- * `rows` must hold every account of the user, whatever the scope asked for.
- */
+/** `rows` without the transfers between the user's own accounts. */
 export function removeOwnTransfers(rows: TxRow[], accounts: AccountRow[]): TxRow[] {
-  const currency = new Map(accounts.map((a) => [a.id, a.currency || 'EUR']));
-  const key = (t: TxRow) => `${currency.get(t.bank_account_id)}|${Math.round(Math.abs(t.amount) * 100)}`;
-  const credits = new Map<string, TxRow[]>();
-  for (const t of rows) {
-    if (t.amount <= 0 || !looksLikeTransfer(t)) continue;
-    if (!credits.has(key(t))) credits.set(key(t), []);
-    credits.get(key(t))!.push(t);
-  }
-  const removed = new Set<number>();
-  const debits = rows.filter((t) => t.amount < 0 && looksLikeTransfer(t)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-  for (const debit of debits) {
-    let best: TxRow | null = null;
-    let gap = TRANSFER_MAX_DAYS + 1;
-    for (const credit of credits.get(key(debit)) ?? []) {
-      if (removed.has(credit.id) || credit.bank_account_id === debit.bank_account_id) continue;
-      const days = Math.abs(dayNumber(credit.date) - dayNumber(debit.date));
-      if (days < gap) { best = credit; gap = days; }
-    }
-    if (best) removed.add(debit.id).add(best.id);
-  }
-  return rows.filter((t) => !removed.has(t.id));
+  const own = ownTransferIds(rows, accounts);
+  return rows.filter((t) => !own.has(t.id));
 }
 
 export const inPeriod = (t: { date: string }, p: Period) => t.date.slice(0, 10) >= p.from && t.date.slice(0, 10) <= p.to;
 
 /** Rows on the current and savings accounts given, amounts turned into euros. */
 export function cashRows(rows: TxRow[], accounts: AccountRow[], toEur: (amount: number, currency: string) => number): TxRow[] {
-  const byId = new Map(accounts.filter((a) => CASH_ACCOUNT_TYPES.has(a.type) && !a.hidden).map((a) => [a.id, a]));
+  const byId = new Map(accounts.filter(isCashAccount).map((a) => [a.id, a]));
   return rows.flatMap((t) => {
     const account = byId.get(t.bank_account_id);
     return account ? [{ ...t, amount: toEur(t.amount, account.currency || 'EUR') }] : [];
