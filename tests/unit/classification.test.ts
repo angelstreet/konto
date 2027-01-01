@@ -90,6 +90,9 @@ describe('system rule engine false-positive fixes', () => {
     expect(classifyTransaction('PRLV SEPA BOUYGUES TELECOM').category).toBe('telecom');
     expect(classifyTransaction('PRLV SEPA DGFIP IMPOTS').category).toBe('impôts');
     expect(classifyTransaction('PRLV SEPA LOYER').category).toBe('loyer');
+    expect(classifyTransaction('VIR SEPA PENSION ALIMENTAIRE').category).toBe('pension');
+    expect(classifyTransaction('VIR SEPA PENSION').category).toBe('pension');
+    expect(classifyTransaction('CHILD SUPPORT PAYMENT').category).toBe('pension');
     expect(classifyTransaction('PRLV SEPA ASSURANCE EMPRUNTEUR').category).toBe('assurance emprunteur');
   });
 

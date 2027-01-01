@@ -1,7 +1,7 @@
 import {
   ArrowLeftRight, Banknote, Bitcoin, BookOpen, Briefcase, Building2, Calculator, CalendarDays, CalendarRange, Car, CircleHelp,
   Clapperboard, ClipboardList, CloudUpload, CreditCard, Droplet, FileBarChart, FileSpreadsheet, FileText, Flame, Gauge,
-  Gem, GitCompareArrows, HandCoins, Home, HousePlus, KeyRound, Landmark, Laptop, LayoutDashboard, LayoutGrid, LineChart,
+  Gem, GitCompareArrows, HandCoins, HeartHandshake, Home, HousePlus, KeyRound, Landmark, Laptop, LayoutDashboard, LayoutGrid, LineChart,
   MessageCircle, Package, Palmtree, Percent, PieChart, PiggyBank, Receipt, Repeat, Scale, ScanLine, Server, Settings, ShieldCheck,
   ShoppingBag, ShoppingCart, Smartphone, Sparkles, Stethoscope, TrainFront, TrendingUp, Trophy, Umbrella, Upload, User, Wallet, Zap,
   type LucideIcon,
@@ -79,6 +79,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   'alimentation': ShoppingCart,
   'logement': Home,
   'loyer': KeyRound,
+  'pension': HeartHandshake,
   'charges/syndic': Building2,
   'électricité': Zap,
   'gaz': Flame,
