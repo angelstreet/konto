@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import db from '../db.js';
+import { serverError } from '../serverError.js';
 import { countableClause } from '../transactions/countable.js';
 import { loadInsertPasses } from '../transactions/insertPasses.js';
 import { sanitizeLoanRaw, LEGACY_GUESS_SOURCES } from '../loanDetails.js';
@@ -7,7 +8,7 @@ import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
-         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
+         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey,
          calcInvestmentDiff, calcInvDiff, getCryptoEurPrices, updateCryptoBalanceNative,
          getFiatEurRates, accountBalanceEur } from '../shared.js';
 import { netWorthEur } from '../money.js';
@@ -210,7 +211,7 @@ router.post('/api/assets/match-bookings', async (c) => {
       }, status);
     }
     console.error('[match-bookings] unexpected error:', err?.message || err);
-    return c.json({ error: err?.message || 'Booking matching failed', code: 'booking_match_error' }, 500);
+    return c.json({ error: 'Booking matching failed', code: 'booking_match_error' }, 500);
   }
 });
 
@@ -727,7 +728,7 @@ router.get('/api/estimation/geocode', async (c) => {
       citycode: f.properties.citycode, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
     })));
   } catch (err: any) {
-    return c.json({ error: err.message }, 500);
+    return serverError(c, 'patrimoine', err);
   }
 });
 
@@ -746,7 +747,7 @@ router.get('/api/estimation/price', async (c) => {
     if (!result) return c.json({ error: 'No sales data found for this commune', estimation: null });
     return c.json(result);
   } catch (err: any) {
-    return c.json({ error: err.message }, 500);
+    return serverError(c, 'patrimoine', err);
   }
 });
 
@@ -802,13 +803,13 @@ router.post('/api/estimation/refresh-all', async (c) => {
         });
         updated++;
       } catch (err: any) {
-        errors.push({ assetId: Number(asset.id), error: err?.message || 'unknown error' });
+        errors.push({ assetId: Number(asset.id), error: 'estimation failed' });
       }
     }
 
     return c.json({ ok: true, scanned: assetsResult.rows.length, updated, skipped, errors });
   } catch (err: any) {
-    return c.json({ error: err.message }, 500);
+    return serverError(c, 'patrimoine', err);
   }
 });
 

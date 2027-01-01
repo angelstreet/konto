@@ -406,7 +406,12 @@ export function extractPowensBankMeta(acc: any, connectorMap?: Map<string, Powen
 }
 
 // --- Helper: get authenticated user ID ---
+// The id stays on the request, for the access log.
 export async function getUserId(c: any): Promise<number> {
+  return (c.userId = await resolveUserId(c));
+}
+
+async function resolveUserId(c: any): Promise<number> {
   // API key auth takes priority
   if ((c as any).apiKeyUserId) return (c as any).apiKeyUserId as number;
   const clerkId = c.clerkUserId;
@@ -479,14 +484,6 @@ export function calcInvDiff(unitValue: number, unitPrice: number, quantity: numb
   const diff = (apiDiff !== 0) ? apiDiff : (unitPrice > 0 ? (unitValue - unitPrice) * quantity : 0);
   const diff_percent = (apiDiffPct !== 0) ? apiDiffPct : (unitPrice > 0 ? ((unitValue / unitPrice) - 1) * 100 : 0);
   return [diff, diff_percent];
-}
-
-export function getClientIP(c: any): string {
-  return (
-    c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
-    c.req.header('x-real-ip') ||
-    '127.0.0.1'
-  );
 }
 
 // --- Helper: refresh Powens token ---

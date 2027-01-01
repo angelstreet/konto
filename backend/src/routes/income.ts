@@ -41,7 +41,8 @@ income.post('/parse-swiss', async (c) => {
       try { fs.unlinkSync(tmpPath); } catch {}
       
       if (code !== 0) {
-        finish(500, { error: 'Failed to parse PDF', details: stderr });
+        console.error('[income] parser failed:', stderr);
+        finish(500, { error: 'Failed to parse PDF' });
         return;
       }
       
@@ -49,7 +50,7 @@ income.post('/parse-swiss', async (c) => {
         // Extract JSON from output (skip warnings, find first {)
         const jsonMatch = stdout.match(/\{[\s\S]*\}/);
         if (!jsonMatch) {
-          finish(500, { error: 'No parse result', output: stdout });
+          finish(500, { error: 'No parse result' });
           return;
         }
         const result = JSON.parse(jsonMatch[0]);
@@ -64,7 +65,8 @@ income.post('/parse-swiss', async (c) => {
         
         finish(200, { success: true, data: result });
       } catch (err: any) {
-        finish(500, { error: 'Failed to parse result', details: err.message, output: stdout });
+        console.error('[income] unreadable parser result:', err.message);
+        finish(500, { error: 'Failed to parse result' });
       }
     });
   });

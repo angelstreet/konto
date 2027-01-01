@@ -1,6 +1,8 @@
 import { Context, Next } from 'hono';
 import db from '../db.js';
+import { getUserId } from '../shared.js';
 import { logSecurityEvent } from './auditLog.js';
+import { clientIp } from '../clientIp.js';
 
 /**
  * IP Blacklist middleware + auto-detection of suspicious behavior.
@@ -15,15 +17,6 @@ import { logSecurityEvent } from './auditLog.js';
 const reqCounters = new Map<string, { count: number; resetAt: number }>();
 const failedAuthCounters = new Map<string, { count: number; resetAt: number }>();
 const notFoundCounters = new Map<string, { count: number; resetAt: number }>();
-
-function getClientIp(c: Context): string {
-  return (
-    c.req.header('CF-Connecting-IP') ||
-    c.req.header('X-Forwarded-For')?.split(',')[0].trim() ||
-    c.req.header('X-Real-IP') ||
-    'unknown'
-  );
-}
 
 function increment(map: Map<string, { count: number; resetAt: number }>, key: string, windowMs: number): number {
   const now = Date.now();
@@ -80,7 +73,7 @@ async function blacklistIp(ip: string, reason: string, durationHours: number | n
 }
 
 export async function ipBlacklistMiddleware(c: Context, next: Next) {
-  const ip = getClientIp(c);
+  const ip = clientIp(c);
 
   // Skip for unknown/loopback
   if (!ip || ip === 'unknown' || ip === '127.0.0.1' || ip === '::1') {
@@ -129,8 +122,7 @@ export async function ipBlacklistMiddleware(c: Context, next: Next) {
 }
 
 export async function manualBlacklistHandler(c: Context): Promise<Response> {
-  const userId: number = (c as any).userId;
-  if (!userId) return c.json({ error: 'Unauthorized' }, 401) as unknown as Response;
+  const userId = await getUserId(c);
 
   const userRow = await db.execute({ sql: 'SELECT role FROM users WHERE id = ?', args: [userId] });
   if (!userRow.rows.length || (userRow.rows[0] as any).role !== 'admin') {

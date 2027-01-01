@@ -21,7 +21,7 @@ hr{border:0;border-top:1px solid #2a2f3a;margin:48px 0}
 <main>
 <nav><img src="/favicon.svg" alt="" /><strong>Konto</strong><a href="/">Home</a><a href="/">Sign in</a></nav>
 <h1>Privacy Policy</h1>
-<p class="muted">Last updated: 29 December 2026 · <a href="#fr">Version française</a></p>
+<p class="muted">Last updated: 1 January 2027 · <a href="#fr">Version française</a></p>
 <h2>1. Who we are</h2>
 <p>Konto is a personal and small-business finance dashboard published by angelstreet at <a href="https://konto.angelstreet.io/">konto.angelstreet.io</a>. It brings together bank accounts, investments, loans, assets, invoices and French tax documents in one place. Contact: <a href="mailto:support@angelstreet.io">support@angelstreet.io</a>.</p>
 <h2>2. Data we collect</h2>
@@ -31,6 +31,7 @@ hr{border:0;border-top:1px solid #2a2f3a;margin:48px 0}
 <li><strong>Assets and company data:</strong> properties, vehicles and other assets you enter; company details (name, registration number) from public registers.</li>
 <li><strong>Documents:</strong> invoices, receipts, annual accounts and tax documents that you upload or that you let Konto read from your Google Drive.</li>
 <li><strong>Crypto accounts:</strong> balances from Coinbase or Binance, only if you connect them.</li>
+<li><strong>Access log:</strong> for each request to our server, your IP address, the time, the page or action requested and, when you are signed in, your account number.</li>
 </ul>
 <h2>3. Google Drive data</h2>
 <p>Connecting Google Drive is optional. If you connect it, Konto asks for access to your Google Drive and uses it only to provide features you can see in the app:</p>
@@ -61,16 +62,17 @@ hr{border:0;border-top:1px solid #2a2f3a;margin:48px 0}
 <p>If you connect an AI provider (Anthropic, OpenAI, Mistral or OpenRouter) with your own key, the assistant sends that provider your questions, the PDF you attach and the Konto data needed to answer: balances, transactions, assets, loans, investments and companies. Names, notes and transaction labels are sent as written, but Konto first hides the account numbers and saved tenant names it recognises in them. A PDF you attach is sent whole. For a question about French tax, it may send search words (general tax terms) to the French finance ministry's open data site (data.economie.gouv.fr). The assistant never sends bank credentials or anything read from your Google Drive. The provider handles this data under your own contract with it. Konto stores your key encrypted and does not store the conversation; you can remove the key at any time in Settings.</p>
 <p>AI insights use the same provider and key, only when you press Generate. The provider receives the topics to word (net worth, spending and so on), whether each went up or down, and placeholders: no amount, name, account or transaction label. Konto keeps each generated analysis so you can read it again.</p>
 <h2>7. Cookies</h2>
-<p>Konto uses essential cookies only: the sign-in session, and a short-lived cookie while you connect Google Drive. Preferences such as language and theme are kept in your browser's local storage. There are no advertising, tracking or analytics cookies.</p>
+<p>Konto uses essential cookies only: the sign-in session, and a short-lived cookie while you connect a bank, Coinbase or Google Drive. Preferences such as language and theme are kept in your browser's local storage. There are no advertising, tracking or analytics cookies.</p>
 <h2>8. Retention and deletion</h2>
 <p>Your data is kept while your account is active. You can export it (Settings → Export my data) and delete your account and all its data at any time (Settings → Delete my account); deletion is immediate and permanent. You can also ask us by email to delete your data.</p>
+<p>The access log is used only to protect the service against abuse, and is deleted after 90 days.</p>
 <h2>9. Your rights</h2>
 <p>Under the GDPR you have the right to access, correct, delete and export your data, and to object to or restrict its processing. Write to <a href="mailto:support@angelstreet.io">support@angelstreet.io</a>. You may also lodge a complaint with your data-protection authority (in France, the CNIL).</p>
 <h2>10. Changes</h2>
 <p>If this policy changes, the new version is published on this page with its date.</p>
 <hr />
 <h1 id="fr">Politique de confidentialité</h1>
-<p class="muted">Dernière mise à jour : 29 décembre 2026</p>
+<p class="muted">Dernière mise à jour : 1er janvier 2027</p>
 <h2>1. Qui sommes-nous</h2>
 <p>Konto est un tableau de bord de finances personnelles et de petites entreprises, édité par angelstreet sur <a href="https://konto.angelstreet.io/">konto.angelstreet.io</a>. Il réunit comptes bancaires, placements, prêts, patrimoine, factures et documents fiscaux français. Contact : <a href="mailto:support@angelstreet.io">support@angelstreet.io</a>.</p>
 <h2>2. Données collectées</h2>
@@ -80,6 +82,7 @@ hr{border:0;border-top:1px solid #2a2f3a;margin:48px 0}
 <li><strong>Patrimoine et entreprises :</strong> biens que vous saisissez ; informations d'entreprise (raison sociale, SIREN) issues des registres publics.</li>
 <li><strong>Documents :</strong> factures, justificatifs, comptes annuels et documents fiscaux que vous importez ou que vous laissez Konto lire dans votre Google Drive.</li>
 <li><strong>Comptes crypto :</strong> soldes Coinbase ou Binance, uniquement si vous les connectez.</li>
+<li><strong>Journal d'accès :</strong> pour chaque requête à notre serveur, votre adresse IP, l'heure, la page ou l'action demandée et, si vous êtes connecté, votre numéro de compte.</li>
 </ul>
 <h2>3. Données Google Drive</h2>
 <p>La connexion à Google Drive est facultative. Si vous la faites, Konto demande l'accès à votre Google Drive et l'utilise uniquement pour des fonctions visibles dans l'application :</p>
@@ -104,9 +107,10 @@ hr{border:0;border-top:1px solid #2a2f3a;margin:48px 0}
 <p>Si vous connectez un fournisseur d'IA (Anthropic, OpenAI, Mistral ou OpenRouter) avec votre propre clé, l'assistant lui envoie vos questions, le PDF que vous joignez et les données Konto nécessaires à la réponse : soldes, transactions, biens, prêts, placements et entreprises. Les noms, les notes et les libellés de transactions sont envoyés tels quels, mais Konto y masque d'abord les numéros de compte et les noms de locataires enregistrés qu'il reconnaît. Un PDF que vous joignez est envoyé en entier. Pour une question de fiscalité française, il peut envoyer des mots de recherche (des termes fiscaux généraux) au site de données ouvertes du ministère de l'Économie et des Finances (data.economie.gouv.fr). L'assistant n'envoie jamais d'identifiant bancaire ni d'élément lu dans votre Google Drive. Le fournisseur traite ces données selon votre propre contrat avec lui. Konto conserve votre clé chiffrée et ne conserve pas la conversation ; vous pouvez retirer la clé à tout moment dans les Paramètres.</p>
 <p>Les analyses IA utilisent le même fournisseur et la même clé, uniquement quand vous appuyez sur Générer. Le fournisseur reçoit les sujets à rédiger (patrimoine net, dépenses, etc.), le sens de chaque évolution et des marqueurs : aucun montant, nom, compte ni libellé de transaction. Konto conserve chaque analyse générée pour que vous puissiez la relire.</p>
 <h2>7. Cookies</h2>
-<p>Uniquement des cookies essentiels : la session de connexion, et un cookie de courte durée pendant la connexion à Google Drive. Langue et thème sont conservés dans le stockage local du navigateur. Aucun cookie publicitaire, de suivi ou d'analyse.</p>
+<p>Uniquement des cookies essentiels : la session de connexion, et un cookie de courte durée pendant la connexion à une banque, à Coinbase ou à Google Drive. Langue et thème sont conservés dans le stockage local du navigateur. Aucun cookie publicitaire, de suivi ou d'analyse.</p>
 <h2>8. Conservation et suppression</h2>
 <p>Vos données sont conservées tant que votre compte est actif. Vous pouvez les exporter (Paramètres → Exporter mes données) et supprimer votre compte et toutes ses données à tout moment (Paramètres → Supprimer mon compte) ; la suppression est immédiate et définitive. Vous pouvez aussi nous le demander par e-mail.</p>
+<p>Le journal d'accès sert uniquement à protéger le service contre les abus et il est supprimé au bout de 90 jours.</p>
 <h2>9. Vos droits</h2>
 <p>Conformément au RGPD, vous disposez des droits d'accès, de rectification, d'effacement, de portabilité, d'opposition et de limitation. Écrivez à <a href="mailto:support@angelstreet.io">support@angelstreet.io</a>. Vous pouvez aussi saisir la CNIL.</p>
 <h2>10. Modifications</h2>

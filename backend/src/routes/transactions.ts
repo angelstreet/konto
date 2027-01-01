@@ -4,7 +4,7 @@ import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
-         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
+         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml, accountBalanceEur,
          getCryptoEurPrices, getFiatEurRates } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';

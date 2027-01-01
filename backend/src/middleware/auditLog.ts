@@ -1,5 +1,6 @@
 import { Context, Next } from 'hono';
 import db from '../db.js';
+import { clientIp } from '../clientIp.js';
 
 /**
  * Audit log middleware — logs every /api/* request to audit_log table.
@@ -10,23 +11,19 @@ export async function auditLogMiddleware(c: Context, next: Next) {
   await next();
 
   try {
-    const ip =
-      c.req.header('CF-Connecting-IP') ||
-      c.req.header('X-Forwarded-For')?.split(',')[0].trim() ||
-      c.req.header('X-Real-IP') ||
-      'unknown';
+    const ip = clientIp(c);
     const country = c.req.header('CF-IPCountry') || null;
     const method = c.req.method;
     const path = c.req.path;
     const status = c.res.status;
     const durationMs = Date.now() - start;
 
-    // Resolve user_id: set by Clerk auth middleware or ensureUser
+    // Set by getUserId. Checked again below: the request may have deleted the account.
     const userId: number | null = (c as any).userId ?? null;
 
     await db.execute({
       sql: `INSERT INTO audit_log (timestamp, user_id, ip, country, action, resource, status, details)
-            VALUES (datetime('now'), ?, ?, ?, ?, ?, ?, ?)`,
+            VALUES (datetime('now'), (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?, ?, ?)`,
       args: [
         userId,
         ip,

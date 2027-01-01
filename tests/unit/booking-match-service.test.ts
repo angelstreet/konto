@@ -222,7 +222,8 @@ describe('booking matching persistence and overrides', () => {
     expect(await txAsset(301)).toBe(1);
     const status = await db.execute('SELECT last_status, last_error FROM booking_match_status WHERE user_id = 1');
     expect((status.rows[0] as any).last_status).toBe('error');
-    expect(String((status.rows[0] as any).last_error)).toContain('upstream unavailable');
+    // Shown in the app, so an unexpected error keeps its details in the server log.
+    expect((status.rows[0] as any).last_error).toBe('Booking matching failed');
   });
 
   it('serializes concurrent runs for the same user without unique-constraint failures', async () => {

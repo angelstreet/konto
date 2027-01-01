@@ -891,7 +891,10 @@ export async function matchBookingsForUser(
       );
       return result;
     } catch (err: any) {
-      await writeStatusError(userId, new Date().toISOString(), err?.message || String(err));
+      // Shown in the app: only messages written for people.
+      const known = err instanceof BookingMatchError;
+      if (!known) console.error('[booking-match]', err);
+      await writeStatusError(userId, new Date().toISOString(), known ? err.message : 'Booking matching failed');
       throw err;
     } finally {
       await releaseDbLock(userId, lockToken);
