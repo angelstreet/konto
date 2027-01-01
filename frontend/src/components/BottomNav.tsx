@@ -2,34 +2,16 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Download, Github, Menu } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import { PAGE_ICONS } from '../lib/icons';
+import { bottomBarItems, isMorePath } from '../lib/nav';
 import { checkForUpdate, useUpdateStatus } from '../lib/appVersion';
 import { APK_URL, REPO_URL } from './GitHubLink';
 import VersionRow from './VersionRow';
+import MobileMenu from './MobileMenu';
 
 // Mobile: 4 items max with hamburger for more
 const mobileItems = [
-  { path: '/', icon: PAGE_ICONS['/'], labelKey: 'nav_dashboard' },
-  { path: '/accounts', icon: PAGE_ICONS['/accounts'], labelKey: 'nav_accounts' },
-  { path: '/transactions', icon: PAGE_ICONS['/transactions'], labelKey: 'nav_transactions' },
+  ...bottomBarItems,
   { path: 'more', icon: Menu, labelKey: 'more', isHamburger: true },
-];
-
-const morePaths = ['/more', '/calendar', '/analyses-ia', '/income', '/retirement', '/assets', '/loans', '/budget', '/analysis', '/cashflow', '/bilan', '/bilan-pro', '/reports', '/ledger', '/vat', '/fec-export', '/reconciliation', '/simulators', '/simulateur-immo', '/import', '/outils', '/settings', '/ranking', '/fiscal', '/crypto', '/actions-fonds', '/property-roi', '/property-arbitrage', '/banking-score', '/subscriptions', '/trends', '/rapport-patrimoine', '/privacy'];
-
-const moreLinks = [
-  { path: '/analyses-ia', labelKey: 'nav_insights' },
-  { path: '/accounts', labelKey: 'accounts' },
-  { path: '/transactions', labelKey: 'transactions' },
-  { path: '/loans', labelKey: 'nav_loans' },
-  { path: '/assets', labelKey: 'nav_assets' },
-  { path: '/actions-fonds', labelKey: 'nav_actions_funds' },
-  { path: '/crypto', labelKey: 'nav_crypto' },
-  { path: '/settings', labelKey: 'settings' },
-  { path: '/fiscal', labelKey: 'nav_fiscal' },
-  { path: '/banking-score', labelKey: 'nav_banking_score' },
-  { path: '/subscriptions', labelKey: 'nav_subscriptions' },
-  { path: '/privacy', labelKey: 'privacy_policy' },
 ];
 
 export default function BottomNav() {
@@ -57,34 +39,28 @@ export default function BottomNav() {
     };
   }, [showDrawer]);
 
-  const items = mobileItems;
-
-  const handleItemClick = (item: typeof items[0]) => {
-    if (item.isHamburger) {
+  const handleItemClick = (path: string) => {
+    if (path === 'more') {
       setShowDrawer(true);
       void checkForUpdate();
     } else {
-      navigate(item.path);
+      navigate(path);
     }
   };
 
-  const isActive = (path: string) => {
-    if (path === '/more' || path === 'more') {
-      return morePaths.includes(pathname) || pathname.startsWith('/loans/');
-    }
-    return pathname === path;
-  };
+  const isActive = (path: string) => (path === 'more' ? isMorePath(pathname) : pathname === path);
 
   return (
     <>
       <nav className="fixed bottom-0 left-0 right-0 bg-surface border-t border-border pb-[env(safe-area-inset-bottom)] z-50">
         <div className="flex justify-around max-w-lg mx-auto">
-          {items.map(({ path, icon: Icon, labelKey, isHamburger }) => {
+          {mobileItems.map(({ path, icon: Icon, labelKey }) => {
+            const isHamburger = path === 'more';
             const active = isActive(path);
             return (
               <button
                 key={path}
-                onClick={() => handleItemClick({ path, icon: Icon, labelKey, isHamburger })}
+                onClick={() => handleItemClick(path)}
                 className={`flex flex-col items-center py-3 px-2 text-xs transition-colors min-h-[56px] justify-center flex-1 ${
                   active ? 'text-accent-400' : 'text-muted hover:text-white'
                 }`}
@@ -95,7 +71,7 @@ export default function BottomNav() {
                     <span role="status" aria-label={t('app_update_available')} className="absolute -right-1.5 -top-1 h-2 w-2 rounded-full bg-accent-400" />
                   )}
                 </span>
-                <span className="mt-1">{isHamburger ? t('more') : t(labelKey)}</span>
+                <span className="mt-1">{t(labelKey)}</span>
               </button>
             );
           })}
@@ -112,20 +88,7 @@ export default function BottomNav() {
             className="absolute bottom-20 left-2 right-2 bg-surface border border-border rounded-lg shadow-xl p-2 max-h-[calc(100dvh-6rem)] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            {moreLinks.map(({ path, labelKey }) => (
-              <button
-                key={path}
-                onClick={() => {
-                  navigate(path);
-                  setShowDrawer(false);
-                }}
-                className={`w-full text-left px-4 py-3 text-sm rounded hover:bg-white/10 ${
-                  pathname === path ? 'text-accent-400' : 'text-muted'
-                }`}
-              >
-                {t(labelKey)}
-              </button>
-            ))}
+            <MobileMenu onNavigate={() => setShowDrawer(false)} />
             <a
               href={REPO_URL}
               target="_blank"
