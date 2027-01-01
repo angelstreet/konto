@@ -788,7 +788,7 @@ function passiveIncome(data: any, params: URLSearchParams, now: Date) {
   const ids = new Set(accountsIn(data, params).map((a: any) => a.id));
   const kindOf = (t: DemoTx) => {
     if (t.amount <= 0 || !ids.has(t.bank_account_id)) return null;
-    if (t.category === 'loyer') return 'rental';
+    if (['loyer', 'location courte durée'].includes(t.category)) return 'rental';
     if (/^DIVIDENDE/.test(t.label)) return 'dividend';
     return /^INTERETS/.test(t.label) ? 'interest' : null;
   };

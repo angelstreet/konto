@@ -6,7 +6,7 @@ export const SCOPES: readonly InsightScope[] = ['personal', 'holding', 'all'];
 export const NET_WORTH_ACCOUNT_TYPES = new Set(['checking', 'savings', 'investment', 'loan']);
 /** Money moved into investments is not spent. */
 export const NOT_SPENDING = new Set(['investissement']);
-export const RENT_CATEGORIES = new Set(['loyer', 'hébergement']);
+export const RENT_CATEGORIES = new Set(['loyer', 'location courte durée']);
 export const RENTED_USAGES = new Set(['rented_long', 'rented_short']);
 export const SYNCED_PROVIDERS = new Set(['powens', 'coinbase', 'binance']);
 

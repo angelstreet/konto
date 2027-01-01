@@ -110,7 +110,7 @@ describe('Sandbox demo mode', () => {
     expect(scopes.oneCompanyIncome).not.toBe(scopes.proIncome);
     expect(scopes.personalCategories).toContain('alimentation');
     expect(scopes.proCategories).not.toContain('alimentation');
-    expect(scopes.proCategories.some((c: string) => ['salaire', 'services', 'hébergement'].includes(c))).toBe(true);
+    expect(scopes.proCategories.some((c: string) => ['salaire', 'services', 'logiciels pro'].includes(c))).toBe(true);
     expect(scopes.oneCompanyCategories.some((c: string) => ['salaire', 'logiciels pro'].includes(c))).toBe(true);
     expect(scopes.oneCompanyCategories).not.toContain('prêt');
     expect(scopes.recurring).toEqual(expect.arrayContaining(['URSSAF', 'AWS']));
