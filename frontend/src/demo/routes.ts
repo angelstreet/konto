@@ -2,6 +2,8 @@
 // Shapes follow the backend; figures are derived from the demo transactions, so
 // the budget, trends, year-end and property pages all tell the same story.
 
+import { isCashAccount as isCountedAccount, ownTransferIds } from '../../../backend/src/transactions/ownTransfers';
+import { previousMonth, summarizeCategories } from '../../../backend/src/transactions/categorySummary';
 import {
   CRYPTO_EUR, DEMO_CATEGORIES, frenchIncomeTax, isoDate, loanPayment,
   NIGHT_PRICE, perMonth, round2, type Cadence, type DemoTx,
@@ -1214,18 +1216,33 @@ function transactionRoutes(route: string, method: string, params: URLSearchParam
     }
     return { transaction: decorate(data, [target])[0], updated: same.length };
   }
-  if (route !== '/transactions' || method !== 'GET') return NOT_HANDLED;
+  if (!['/transactions', '/transactions/categories'].includes(route) || method !== 'GET') return NOT_HANDLED;
   const accounts = new Set(accountsIn(data, params).map((a: any) => a.id));
   const [accountId, search, year, month, category, assetId] = ['account_id', 'search', 'year', 'month', 'category', 'asset_id'].map(k => params.get(k));
-  const rows = data.transactions.filter((t: DemoTx) => (accountId ? t.bank_account_id === Number(accountId) : accounts.has(t.bank_account_id))
+  const direction = params.get('direction');
+  const matches = (t: any, period: { year: string | null; month: string | null }) =>
+    (accountId ? t.bank_account_id === Number(accountId) : accounts.has(t.bank_account_id))
     && (!search || t.label.toLowerCase().includes(search.toLowerCase()))
-    && (!year || t.date.startsWith(year))
-    && (!month || t.date.slice(5, 7) === month.slice(-2).padStart(2, '0'))
+    && (!period.year || t.date.startsWith(period.year))
+    && (!period.month || t.date.slice(5, 7) === period.month.slice(-2).padStart(2, '0'))
+    && (!assetId || String(t.asset_id ?? '') === assetId);
+  // Same rules as the backend: no transfers between own accounts, day-to-day accounts only unless one is picked.
+  const own = direction || route !== '/transactions' ? ownTransferIds(data.transactions, data.accounts) : new Set<number>();
+  const cash = new Set(data.accounts.filter(isCountedAccount).map((a: any) => a.id));
+  const counted = (t: DemoTx) => !!accountId || cash.has(t.bank_account_id);
+  if (route === '/transactions/categories') {
+    const inPeriod = (period: { year: string | null; month: string | null }) =>
+      decorate(data, data.transactions.filter((t: DemoTx) => matches(t, period) && counted(t))) as any[];
+    return summarizeCategories(inPeriod({ year, month }), year && month ? inPeriod(previousMonth(year, month)) : null, own,
+      (amount, currency) => euroBalance({ balance: amount, currency }));
+  }
+  const rows = data.transactions.filter((t: DemoTx) => matches(t, { year, month })
     && (!category || t.category === category)
-    && (!assetId || String(t.asset_id ?? '') === assetId));
+    && (!direction || ((direction === 'debit' ? t.amount < 0 : t.amount > 0) && !own.has(t.id) && counted(t))));
+  const years = [...new Set(data.transactions.map((t: DemoTx) => t.date.slice(0, 4)))].sort().reverse();
   const offset = Number(params.get('offset')) || 0;
   const limit = Number(params.get('limit')) || 25;
-  return { transactions: decorate(data, rows.slice(offset, offset + limit)), total: rows.length, limit, offset };
+  return { transactions: decorate(data, rows.slice(offset, offset + limit)), total: rows.length, limit, offset, years };
 }
 
 // ---------- Entry point ----------

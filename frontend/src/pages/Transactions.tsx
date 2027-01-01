@@ -15,6 +15,8 @@ import { formatAmount as formatMoneyAmount } from '../lib/money';
 import { useCategoryLabel } from '../categoryI18n';
 import CategoryIcon from '../components/CategoryIcon';
 import { mergeCategoryOptions } from '../lib/categories';
+import TransactionCategories, { type Direction } from '../components/TransactionCategories';
+import type { CategorySummary } from '../../../backend/src/transactions/categorySummary.types';
 const clerkEnabledTx = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 interface Transaction {
@@ -79,6 +81,12 @@ interface CachedInvestments {
 }
 
 const PAGE_SIZE = 100;
+const MONTH_KEYS = ['month_jan','month_feb','month_mar','month_apr','month_may','month_jun','month_jul','month_aug','month_sep','month_oct','month_nov','month_dec'];
+
+/** The last time this month came round: a month picked without a year means that one. */
+function latestYearOf(month: number, now = new Date()): string {
+  return String(month <= now.getMonth() + 1 ? now.getFullYear() : now.getFullYear() - 1);
+}
 
 interface CategoryOption {
   name: string;
@@ -130,6 +138,11 @@ export default function Transactions() {
   const [monthFilter, setMonthFilter] = useState(() => linked.get('month') ?? '');
   const [categoryFilter, setCategoryFilter] = useState(() => linked.get('category') ?? '');
   const [assetFilter, setAssetFilter] = useState('');
+  // Spending or income in the overview. It filters the list only with a category picked there.
+  const [direction, setDirection] = useState<Direction>('debit');
+  const [pickedInOverview, setPickedInOverview] = useState(false);
+  const directionFilter = pickedInOverview && categoryFilter ? direction : '';
+  const [summary, setSummary] = useState<{ key: string; data: CategorySummary } | null>(null);
   const [assets, setAssets] = useState<AssetOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const categoryOptions = useMemo(
@@ -148,6 +161,7 @@ export default function Transactions() {
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [investmentsTotal, setInvestmentsTotal] = useState({ valuation: 0, diff: 0 });
   const [fetchVersion, setFetchVersion] = useState(0);
+  const [summaryVersion, setSummaryVersion] = useState(0);
 
   // Caches keyed by filter params
   const txCache = useRef<Map<string, CachedTransactions>>(new Map());
@@ -159,7 +173,7 @@ export default function Transactions() {
   const hasPowensAccounts = powensAccounts.length > 0;
 
   // Synchronous cache read during render — prevents flicker
-  const txCacheKey = `${accountFilter}|${page}|${search}|${scope}|${yearFilter}|${monthFilter}|${categoryFilter}|${assetFilter}`;
+  const txCacheKey = `${accountFilter}|${page}|${search}|${scope}|${yearFilter}|${monthFilter}|${categoryFilter}|${directionFilter}|${assetFilter}`;
   const invCacheKey = `inv|${accountFilter}`;
   const [prevTxKey, setPrevTxKey] = useState('');
   const [prevInvKey, setPrevInvKey] = useState('');
@@ -239,6 +253,7 @@ export default function Transactions() {
     if (monthFilter) params.set('month', monthFilter);
     if (categoryFilter) params.set('category', categoryFilter);
     if (assetFilter) params.set('asset_id', assetFilter);
+    if (directionFilter) params.set('direction', directionFilter);
     if (scope === 'personal') params.set('usage', 'personal');
     else if (scope === 'pro') params.set('usage', 'professional');
     else if (typeof scope === 'number') params.set('company_id', String(scope));
@@ -259,7 +274,52 @@ export default function Transactions() {
       });
 
     return () => controller.abort();
-  }, [page, accountFilter, search, yearFilter, monthFilter, categoryFilter, assetFilter, scope, fetchVersion]);
+  }, [page, accountFilter, search, yearFilter, monthFilter, categoryFilter, directionFilter, assetFilter, scope, fetchVersion]);
+
+  // Totals per category, for the same filters as the list except the category itself
+  const summaryKey = [accountFilter, search, scope, yearFilter, monthFilter, assetFilter].join('|');
+  useEffect(() => {
+    if (isInvestmentView) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (accountFilter) params.set('account_id', accountFilter);
+    if (search) params.set('search', search);
+    if (yearFilter) params.set('year', yearFilter);
+    if (monthFilter) params.set('month', monthFilter);
+    if (assetFilter) params.set('asset_id', assetFilter);
+    apiFetch(appendScope(`${API}/transactions/categories?${params}`), { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(res => { if (!controller.signal.aborted) setSummary(Array.isArray(res?.expenses) ? { key: summaryKey, data: res } : null); })
+      .catch(() => { if (!controller.signal.aborted) setSummary(null); });
+    return () => controller.abort();
+  }, [accountFilter, search, yearFilter, monthFilter, assetFilter, scope, isInvestmentView, summaryVersion, fetchVersion]);
+
+  const pickCategory = (category: string) => {
+    const clear = category === categoryFilter;
+    setCategoryFilter(clear ? '' : category);
+    setPickedInOverview(!clear);
+    setPage(0);
+  };
+  const pickDirection = (next: Direction) => {
+    if (next === direction) return;
+    setDirection(next);
+    if (pickedInOverview) setCategoryFilter('');
+    setPickedInOverview(false);
+    setPage(0);
+  };
+  const pickMonth = (month: number | null) => {
+    setMonthFilter(month === null || monthFilter === String(month) ? '' : String(month));
+    if (month !== null && !yearFilter) setYearFilter(latestYearOf(month));
+    setPage(0);
+  };
+
+  // Keep the selected month in view on phones, where the strip scrolls
+  const monthStrip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = monthStrip.current;
+    const on = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (strip && on) strip.scrollLeft = on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
+  }, [monthFilter, yearFilter]);
 
   // Fetch available categories for the filter and inline picker
   useEffect(() => {
@@ -386,6 +446,10 @@ export default function Transactions() {
           return next;
         });
       }
+      // The edit can move this row, or the other side of a transfer, in or out of the filtered list
+      txCache.current.clear();
+      if (categoryFilter) setFetchVersion(v => v + 1);
+      else setSummaryVersion(v => v + 1);
       setEditingCategoryId(null);
     } catch {
       setCategoryError(t('category_update_error', 'Could not update category'));
@@ -477,7 +541,7 @@ export default function Transactions() {
           </select>
           <select
             value={categoryFilter}
-            onChange={e => { setCategoryFilter(e.target.value); setPage(0); }}
+            onChange={e => { setCategoryFilter(e.target.value); setPickedInOverview(false); setPage(0); }}
             className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent-500"
           >
             <option value="">{t('all_categories', 'All categories')}</option>
@@ -513,22 +577,6 @@ export default function Transactions() {
               ))}
             </select>
           )}
-          <div className="flex flex-wrap gap-1">
-            {[1,2,3,4,5,6,7,8,9,10,11,12].map(m => {
-              const keys = ['month_jan','month_feb','month_mar','month_apr','month_may','month_jun','month_jul','month_aug','month_sep','month_oct','month_nov','month_dec'];
-              return (
-                <button
-                  key={m}
-                  onClick={() => { setMonthFilter(monthFilter === String(m) ? '' : String(m)); setPage(0); }}
-                  className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-                    monthFilter === String(m) ? 'bg-accent-500/25 text-accent-400' : 'bg-white/5 text-muted hover:text-white'
-                  }`}
-                >
-                  {t(keys[m - 1])}
-                </button>
-              );
-            })}
-          </div>
           <ScopeSelect />
           {hasActiveFilters && (
             <button
@@ -569,7 +617,7 @@ export default function Transactions() {
         </select>
         <select
           value={categoryFilter}
-          onChange={e => { setCategoryFilter(e.target.value); setPage(0); }}
+          onChange={e => { setCategoryFilter(e.target.value); setPickedInOverview(false); setPage(0); }}
           className="bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-500"
         >
           <option value="">{t('all_categories', 'All categories')}</option>
@@ -607,23 +655,48 @@ export default function Transactions() {
         )}
       </div>
 
-      {/* Month pills (desktop) */}
-      <div className="hidden md:flex flex-wrap gap-1 mb-2">
-        {[1,2,3,4,5,6,7,8,9,10,11,12].map(m => {
-          const keys = ['month_jan','month_feb','month_mar','month_apr','month_may','month_jun','month_jul','month_aug','month_sep','month_oct','month_nov','month_dec'];
+      {/* Month pills */}
+      <div ref={monthStrip} className="flex gap-1 mb-3 overflow-x-auto scrollbar-none md:flex-wrap">
+        {[null, ...MONTH_KEYS.keys()].map(index => {
+          const month = index === null ? null : index + 1;
+          const on = monthFilter === (month === null ? '' : String(month));
           return (
             <button
-              key={m}
-              onClick={() => { setMonthFilter(monthFilter === String(m) ? '' : String(m)); setPage(0); }}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                monthFilter === String(m) ? 'bg-accent-500/25 text-accent-400' : 'bg-surface text-muted hover:text-white'
+              key={month ?? 'all'}
+              type="button"
+              aria-pressed={on}
+              title={month === null ? t('tx_overview_all_months') : undefined}
+              onClick={() => pickMonth(month)}
+              className={`flex-shrink-0 h-9 md:h-7 px-3 md:px-2.5 rounded-lg text-xs font-medium transition-colors ${
+                on ? 'bg-accent-500/25 text-accent-400' : 'bg-surface text-muted hover:text-white'
               }`}
             >
-              {t(keys[m - 1])}
+              {index === null ? (yearFilter || t('all_years')) : t(MONTH_KEYS[index])}
             </button>
           );
         })}
       </div>
+
+      {!isInvestmentView && summary && (summary.data.expenses.length > 0 || summary.data.income.length > 0) && (
+        <TransactionCategories
+          summary={summary.data}
+          loading={summary.key !== summaryKey}
+          direction={direction}
+          onDirection={pickDirection}
+          selected={categoryFilter === 'uncategorized' ? 'autre' : categoryFilter}
+          onSelect={pickCategory}
+        />
+      )}
+      {!isInvestmentView && pickedInOverview && categoryFilter && (
+        <button
+          type="button"
+          onClick={() => pickCategory(categoryFilter)}
+          aria-label={`${t('clear_filters')}: ${categoryLabel(categoryFilter)}`}
+          className="inline-flex items-center gap-2 h-9 px-3 mb-2 rounded-full bg-accent-500/15 text-accent-400 text-[13px]"
+        >
+          {categoryLabel(categoryFilter)} <X size={14} aria-hidden />
+        </button>
+      )}
 
       {/* Content: positions for investment accounts, transactions for others */}
       {loading ? (

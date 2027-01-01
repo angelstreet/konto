@@ -5,14 +5,38 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
-         calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
+         calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml, accountBalanceEur,
+         getCryptoEurPrices, getFiatEurRates } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';
 import { importCsvRows } from '../transactions/csvImport.js';
 import { fetchClassifiedTransactions } from '../classificationService.js';
 import { getPersistedRecurringSeries } from '../classificationService.js';
+import { isCashAccount, ownTransferIds } from '../transactions/ownTransfers.js';
+import { previousMonth, summarizeCategories } from '../transactions/categorySummary.js';
 
 const router = new Hono();
 
+/** Test for the `asset_id` filter: an id, or none/unlinked/null. Null when the value is not valid. */
+function assetMatcher(filter: string | undefined): ((tx: { asset_id?: unknown }) => boolean) | null {
+  if (!filter) return () => true;
+  const wanted = filter.trim().toLowerCase();
+  if (['none', 'unlinked', 'null'].includes(wanted)) return (tx) => tx.asset_id == null;
+  const id = Number(wanted);
+  return Number.isFinite(id) ? (tx) => tx.asset_id != null && Number(tx.asset_id) === id : null;
+}
+
+/** What spending and income leave out: own transfers, and accounts that hold no day-to-day money unless asked for. */
+async function loadCounting(userId: number, accountId: string | undefined) {
+  const [rows, accounts] = await Promise.all([
+    fetchClassifiedTransactions(userId),
+    db.execute({ sql: 'SELECT id, currency, type, hidden FROM bank_accounts WHERE user_id = ?', args: [userId] }),
+  ]);
+  const cash = new Set((accounts.rows as any[]).filter(isCashAccount).map((a) => Number(a.id)));
+  return {
+    own: ownTransferIds(rows as any[], accounts.rows as any[]),
+    onCountedAccount: (tx: { bank_account_id: number }) => !!accountId || cash.has(Number(tx.bank_account_id)),
+  };
+}
 
 router.get('/api/transactions', async (c) => {
   const userId = await getUserId(c);
@@ -26,20 +50,22 @@ router.get('/api/transactions', async (c) => {
   const month = c.req.query('month'); // 1-12
   const categoryFilter = c.req.query('category');
   const assetFilter = c.req.query('asset_id');
+  // debit | credit: only the rows counted on that side by /api/transactions/categories
+  const direction = c.req.query('direction');
+  const counted = direction === 'debit' || direction === 'credit';
 
   let rows = await fetchClassifiedTransactions(userId, {
     accountId, usage, companyId, year, month, search,
-  }, { includePending: true });
+    amountSign: counted ? direction : null,
+  }, { includePending: !counted });
 
-  if (assetFilter !== undefined && assetFilter !== '') {
-    const wanted = String(assetFilter).trim().toLowerCase();
-    if (wanted === 'none' || wanted === 'unlinked' || wanted === 'null') {
-      rows = rows.filter((tx) => tx.asset_id == null);
-    } else {
-      const wantedId = Number(wanted);
-      if (!Number.isFinite(wantedId)) return c.json({ error: 'invalid asset_id' }, 400);
-      rows = rows.filter((tx) => tx.asset_id != null && Number(tx.asset_id) === wantedId);
-    }
+  const onAsset = assetMatcher(assetFilter);
+  if (!onAsset) return c.json({ error: 'invalid asset_id' }, 400);
+  rows = rows.filter(onAsset);
+
+  if (counted) {
+    const { own, onCountedAccount } = await loadCounting(userId, accountId);
+    rows = rows.filter((tx) => tx.amount !== 0 && !own.has(tx.id) && onCountedAccount(tx));
   }
 
   if (categoryFilter) {
@@ -89,6 +115,26 @@ router.get('/api/transactions', async (c) => {
   const years = yearsResult.rows.map((r: any) => r.year).filter(Boolean);
 
   return c.json({ transactions, total, limit, offset, years });
+});
+
+// Spending and income per category for the same filters as the list, without the category filter itself.
+router.get('/api/transactions/categories', async (c) => {
+  const userId = await getUserId(c);
+  const { account_id: accountId, usage, company_id: companyId, year, month, search, asset_id: assetFilter } = c.req.query();
+  const onAsset = assetMatcher(assetFilter);
+  if (!onAsset) return c.json({ error: 'invalid asset_id' }, 400);
+  const fetchPeriod = (period: { year?: string; month?: string }) =>
+    fetchClassifiedTransactions(userId, { accountId, usage, companyId, search, ...period });
+  const [rows, before, { own, onCountedAccount }, prices, rates] = await Promise.all([
+    fetchPeriod({ year, month }),
+    year && month ? fetchPeriod(previousMonth(year, month)) : null,
+    loadCounting(userId, accountId),
+    getCryptoEurPrices(),
+    getFiatEurRates(),
+  ]);
+  const keep = (list: any[]) => list.filter((row) => onAsset(row) && onCountedAccount(row));
+  return c.json(summarizeCategories(keep(rows), before && keep(before), own,
+    (amount, currency) => accountBalanceEur({ balance: amount, currency }, prices, rates)));
 });
 
 // --- Company info from SIREN ---
