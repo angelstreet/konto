@@ -14,6 +14,14 @@ import { loanTermYears } from '../lib/loanDuration';
 
 type LearnItem = { id: string; title: string; summary: string };
 
+// Chart tooltips sit directly on the card: the default white box breaks the dark theme, especially on mobile.
+const TRANSPARENT_TOOLTIP = {
+  backgroundColor: 'transparent',
+  border: 'none',
+  boxShadow: 'none',
+  padding: 0,
+} as const;
+
 type LoanRow = {
   loan_id: number;
   name: string;
@@ -337,7 +345,12 @@ export default function LoansDashboard() {
                       <AreaChart data={data.timeline}>
                         <XAxis dataKey="year" tick={{ fill: '#8d9099', fontSize: 11 }} />
                         <YAxis tick={{ fill: '#8d9099', fontSize: 11 }} width={80} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
-                        <Tooltip formatter={(value: any) => formatCurrency(Number(value || 0))} />
+                        <Tooltip
+                          formatter={(value: any) => formatCurrency(Number(value || 0))}
+                          contentStyle={TRANSPARENT_TOOLTIP}
+                          itemStyle={{ color: '#f0c869' }}
+                          labelStyle={{ color: '#e5e5e5' }}
+                        />
                         <Area type="monotone" dataKey="remaining" stroke="#c7a26b" fillOpacity={1} fill="url(#loanArea)" />
                         <defs>
                           <linearGradient id="loanArea" x1="0" y1="0" x2="0" y2="1">
@@ -378,7 +391,11 @@ export default function LoansDashboard() {
                             <Cell key={idx} fill={TREEMAP_COLORS[idx % TREEMAP_COLORS.length]} />
                           ))}
                         </Pie>
-                        <Tooltip formatter={(value: any) => fc(value)} />
+                        <Tooltip
+                          formatter={(value: any) => fc(value)}
+                          contentStyle={TRANSPARENT_TOOLTIP}
+                          itemStyle={{ color: '#e5e5e5' }}
+                        />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
