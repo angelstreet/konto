@@ -8,6 +8,7 @@ import { randomBytes } from 'crypto';
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import db from '../db.js';
+import { dropOldStates } from '../browserState.js';
 import { ownsCompany, ownsTransaction } from '../ownership.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { connectionPage, connectionErrorText } from '../connectionPage.js';
@@ -116,7 +117,7 @@ router.post('/api/drive/connect', async (c) => {
     secure: (c.req.header('x-forwarded-proto') || new URL(c.req.url).protocol).startsWith('https'),
   });
   await db.execute({ sql: 'INSERT INTO oauth_states (state, user_id) VALUES (?, ?)', args: [token, userId] });
-  await db.execute({ sql: "DELETE FROM oauth_states WHERE created_at < datetime('now', '-10 minutes')", args: [] });
+  await dropOldStates();
 
   const stateData: any = { s: token };
   if (companyId) stateData.company_id = companyId;

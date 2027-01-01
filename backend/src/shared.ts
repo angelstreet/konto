@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'crypto';
+import { HTTPException } from 'hono/http-exception';
 import db, { ensureUser } from './db.js';
 // Pure currency arithmetic lives in money.ts (no db, unit-testable); re-exported
 // here so the many existing `from '../shared.js'` importers keep working.
@@ -412,7 +413,12 @@ export async function getUserId(c: any): Promise<number> {
   if (clerkId) {
     return ensureUser(clerkId);
   }
-  // Legacy/API-token mode: use default user
+  // With logins on, a request without one belongs to nobody. Falling back to a
+  // default user here would read or write someone else's data.
+  if (process.env.CLERK_SECRET_KEY) {
+    throw new HTTPException(401, { res: Response.json({ error: 'Unauthorized' }, { status: 401 }) });
+  }
+  // Local mode without logins: use the default user
   const result = await db.execute({ sql: 'SELECT u.id FROM users u JOIN user_profiles up ON up.user_id = u.id WHERE up.email = ?', args: ['demo@konto.app'] });
   if (result.rows.length > 0) return result.rows[0].id as number;
   const legacyResult = await db.execute({ sql: 'SELECT id FROM users WHERE email = ?', args: ['demo@konto.app'] });
