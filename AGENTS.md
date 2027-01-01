@@ -8,7 +8,7 @@ French and English. npm workspaces monorepo: React 18 + Vite frontend, Hono + Ty
 Follow [Quick Start in README.md](README.md#quick-start). It is the only copy of the install steps: fix it there if a
 step is wrong. When you run it for someone:
 
-- Check `node -v` (22 or newer) and that ports 3004 and 5004 are free. If not, use the "Port already in use" row of
+- Check `node -v` (22.12 or newer) and that ports 3004 and 5004 are free. If not, use the "Port already in use" row of
   the README; do not stop a process you did not start.
 - Never overwrite an existing `backend/.env` or `backend/db/`: the key in the first is needed to read the second.
 - `npm run dev` does not exit. Run it in the background, then run both `curl` checks from the README.

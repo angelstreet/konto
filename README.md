@@ -54,7 +54,7 @@ In short: Konto is a practical money cockpit, not just a technical dashboard.
 
 ### Prerequisites
 
-- **Node.js 22 or newer** (CI uses 22) and the npm that ships with it
+- **Node.js 22.12 or newer** (CI uses 22) and the npm that ships with it
 - git and openssl
 - Ports **3004** (frontend) and **5004** (backend) free
 - No account, API key or database server is needed

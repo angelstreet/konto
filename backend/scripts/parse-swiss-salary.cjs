@@ -1,6 +1,8 @@
 const fs = require('fs');
 
 async function parseSwissSalary(pdfPath) {
+  // pdfjs expects this browser class at load; reading text does not use it.
+  globalThis.DOMMatrix ??= class DOMMatrix {};
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const data = fs.readFileSync(pdfPath);
   const pdf = await getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise;
