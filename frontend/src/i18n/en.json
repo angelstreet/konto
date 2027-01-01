@@ -842,6 +842,7 @@
   "privacy": "Privacy",
   "privacy_policy": "Privacy Policy",
   "github": "GitHub",
+  "android_app": "Android app",
   "app_version": "Version {{version}}",
   "app_update_idle": "Check for updates",
   "app_update_checking": "Checking…",

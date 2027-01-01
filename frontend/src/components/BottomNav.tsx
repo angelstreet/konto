@@ -1,10 +1,10 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Github, Menu } from 'lucide-react';
+import { Download, Github, Menu } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { PAGE_ICONS } from '../lib/icons';
 import { checkForUpdate, useUpdateStatus } from '../lib/appVersion';
-import { REPO_URL } from './GitHubLink';
+import { APK_URL, REPO_URL } from './GitHubLink';
 import VersionRow from './VersionRow';
 
 // Mobile: 4 items max with hamburger for more
@@ -135,6 +135,15 @@ export default function BottomNav() {
             >
               <Github size={16} aria-hidden />
               {t('github')}
+            </a>
+            {/* A plain anchor, left in place on tap: closing the menu would remove it before the download starts. */}
+            <a
+              href={APK_URL}
+              download="konto.apk"
+              className="flex items-center gap-2 w-full px-4 py-3 text-sm rounded hover:bg-white/10 text-muted"
+            >
+              <Download size={16} aria-hidden />
+              {t('android_app')}
             </a>
             <VersionRow className="rounded px-4 py-3" />
           </div>
