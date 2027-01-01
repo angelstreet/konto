@@ -87,7 +87,7 @@ export default function DistributionDonut({ data, total, loans, hideAmounts }: P
       </div>
 
       <div className="flex-1 flex flex-wrap items-center content-center justify-center gap-x-4 sm:mt-2">
-      <div className={`relative ${view === 'donut' ? 'w-[196px] h-[196px] my-3' : 'w-full h-[120px] mt-2.5 mb-1 sm:h-[196px] sm:my-3'}`} onMouseLeave={() => setActive(null)}>
+      <div className={`relative ${view === 'donut' ? 'w-[140px] h-[140px] mt-1 sm:w-[196px] sm:h-[196px] sm:my-3' : 'w-full h-[120px] mt-2.5 mb-1 sm:h-[196px] sm:my-3'}`} onMouseLeave={() => setActive(null)}>
         {view === 'treemap' ? <TreemapTiles slices={slices} onSelect={setActive} /> : (
           <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
               <PieChart>
@@ -97,8 +97,8 @@ export default function DistributionDonut({ data, total, loans, hideAmounts }: P
                   cy="50%"
                   startAngle={90}
                   endAngle={-270}
-                  innerRadius={76}
-                  outerRadius={92}
+                  innerRadius={isPhone ? 56 : 76}
+                  outerRadius={isPhone ? 68 : 92}
                   paddingAngle={slices.length > 1 ? 2 : 0}
                   dataKey="value"
                   nameKey="key"
@@ -115,8 +115,8 @@ export default function DistributionDonut({ data, total, loans, hideAmounts }: P
         )}
         {view === 'donut' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            <span className={`num text-lg font-medium ${mask}`}>{formatCurrency(focus ? focus.value : total)}</span>
-            <span className="text-[13px] text-muted">{focus ? TYPE_LABELS[focus.key] || focus.key : 'Total'}</span>
+            <span className={`num text-[15px] sm:text-lg font-medium ${mask}`}>{formatCurrency(focus ? focus.value : total)}</span>
+            <span className="text-xs sm:text-[13px] text-muted">{focus ? TYPE_LABELS[focus.key] || focus.key : 'Total'}</span>
           </div>
         )}
       </div>
