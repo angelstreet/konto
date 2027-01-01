@@ -121,7 +121,7 @@ export default function Sidebar({ onLogout }: Props) {
             : `${indent === 0 ? 'text-white/80' : 'text-muted'} hover:text-white hover:bg-white/5`
         }`}
       >
-        {(indent === 0 || collapsed) && <item.icon size={20} className="flex-shrink-0" />}
+        <item.icon size={indent === 0 || collapsed ? 20 : 16} className="flex-shrink-0" />
         {!collapsed && (
           <span className="flex-1 text-left truncate">{t(item.labelKey)}</span>
         )}
