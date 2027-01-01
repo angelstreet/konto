@@ -481,14 +481,6 @@ export function calcInvDiff(unitValue: number, unitPrice: number, quantity: numb
   return [diff, diff_percent];
 }
 
-export function getClientIP(c: any): string {
-  return (
-    c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
-    c.req.header('x-real-ip') ||
-    '127.0.0.1'
-  );
-}
-
 // --- Helper: refresh Powens token ---
 export async function refreshPowensToken(connectionId: number): Promise<string | null> {
   const connResult = await db.execute({

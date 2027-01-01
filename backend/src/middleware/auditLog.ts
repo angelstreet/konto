@@ -1,5 +1,6 @@
 import { Context, Next } from 'hono';
 import db from '../db.js';
+import { clientIp } from '../clientIp.js';
 
 /**
  * Audit log middleware — logs every /api/* request to audit_log table.
@@ -10,11 +11,7 @@ export async function auditLogMiddleware(c: Context, next: Next) {
   await next();
 
   try {
-    const ip =
-      c.req.header('CF-Connecting-IP') ||
-      c.req.header('X-Forwarded-For')?.split(',')[0].trim() ||
-      c.req.header('X-Real-IP') ||
-      'unknown';
+    const ip = clientIp(c);
     const country = c.req.header('CF-IPCountry') || null;
     const method = c.req.method;
     const path = c.req.path;

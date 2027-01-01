@@ -13,6 +13,7 @@ async function loadBitcoinModules() {
 
 import { Hono } from 'hono';
 import db from '../db.js';
+import { serverError } from '../serverError.js';
 import { createState, rememberBrowser, consumeState } from '../browserState.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { isExcludedProviderAccount } from '../shared.js';
@@ -20,7 +21,7 @@ import { connectionPage, connectionErrorText, syncedLabel } from '../connectionP
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
-         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
+         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml, getCryptoEurPrices } from '../shared.js';
 
 
@@ -347,7 +348,7 @@ router.post('/api/accounts/:id/sync-blockchain', async (c) => {
 
     return c.json({ balance: balance >= 0 ? balance : account.balance, currency, synced: txCount });
   } catch (err: any) {
-    return c.json({ error: err.message }, 500);
+    return serverError(c, 'blockchain-sync', err);
   }
 });
 
@@ -474,7 +475,7 @@ router.get('/api/coinbase-callback', async (c) => {
       service: 'coinbase', status: 'success', title: 'Coinbase connecté', detail: syncedLabel(accounts.length, 'portefeuille'), notifyAccounts: true,
     }));
   } catch (err: any) {
-    return c.html(connectionPage({ service: 'coinbase', status: 'error', title: 'Connexion Coinbase échouée', detail: 'Relancez la connexion depuis la page Comptes.', reason: String(err.message) }));
+    return c.html(connectionPage({ service: 'coinbase', status: 'error', title: 'Connexion Coinbase échouée', detail: 'Relancez la connexion depuis la page Comptes.' }));
   }
 });
 
@@ -636,7 +637,8 @@ router.post('/api/binance/connect', async (c) => {
   try {
     await fetchBinanceAccount(body.apiKey, body.apiSecret);
   } catch (e: any) {
-    return c.json({ error: `Invalid API keys: ${e.message}` }, 400);
+    console.error('[connect-api-key]', e.message);
+    return c.json({ error: 'These API keys were refused. Check them and try again.' }, 400);
   }
   
   // Deactivate any existing connection
@@ -831,7 +833,8 @@ router.post('/api/coinbase/connect-apikey', async (c) => {
   try {
     await fetchCoinbaseWithApiKey(body.apiKey, body.apiSecret, '/v2/user');
   } catch (e: any) {
-    return c.json({ error: `Invalid API keys: ${e.message}` }, 400);
+    console.error('[connect-api-key]', e.message);
+    return c.json({ error: 'These API keys were refused. Check them and try again.' }, 400);
   }
 
   // Deactivate existing connections
@@ -898,7 +901,8 @@ router.post('/api/coinbase/connect-apikey', async (c) => {
     }
     return c.json({ success: true, synced: syncedAccounts.length, accounts: syncedAccounts, total_eur: portfolioTotal });
   } catch (e: any) {
-    return c.json({ success: true, synced: 0, warning: e.message });
+    console.error('[coinbase-connect] first sync failed:', e);
+    return c.json({ success: true, synced: 0, warning: 'Connected, but the first sync failed. Sync again in a moment.' });
   }
 });
 

@@ -5,12 +5,13 @@ import { HTTPException } from 'hono/http-exception';
 import { verifyToken } from '@clerk/backend';
 import db, { prepareDatabase, ensureUser } from './db.js';
 import { encrypt, decrypt } from './crypto.js';
+import { clientIp } from './clientIp.js';
 import { auditLogMiddleware, logSecurityEvent } from './middleware/auditLog.js';
 import { geoBlockMiddleware } from './middleware/geoBlock.js';
 import { ipBlacklistMiddleware } from './middleware/ipBlacklist.js';
 import { createHash, randomBytes } from 'crypto';
 import {
-  sha256, generateApiKey, getUserId, getClientIP,
+  sha256, generateApiKey, getUserId,
   POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
   classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
   decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
@@ -71,7 +72,7 @@ const app = new Hono();
 app.onError((err, c) => {
   if (err instanceof HTTPException) return err.getResponse();
   console.error('[api] Unhandled error:', err.message, err.stack);
-  return c.json({ error: 'Internal Server Error', message: err.message }, 500);
+  return c.json({ error: 'Internal Server Error' }, 500);
 });
 
 function normalizeOrigin(value: string): string {
@@ -182,7 +183,7 @@ if (!process.env.VERCEL) {
 
 function createRateLimiter(maxRequests: number, windowMs: number, keyPrefix: string) {
   return async (c: any, next: any) => {
-    const ip = getClientIP(c);
+    const ip = clientIp(c);
     const key = `${keyPrefix}:${ip}`;
     const now = Date.now();
 

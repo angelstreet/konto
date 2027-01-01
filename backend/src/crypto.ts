@@ -64,7 +64,10 @@ export function decrypt(ciphertext: string | null | undefined): string | null {
     decipher.setAuthTag(tag);
     return decipher.update(data) + decipher.final('utf8');
   } catch {
-    // Auth tag mismatch or wrong key — return ciphertext as-is (plaintext fallback)
+    // Wrong key, damaged value, or a plaintext row from before encryption that
+    // happens to read as base64. They cannot be told apart, so keep the value
+    // but leave a trace: with a wrong key this fires on every read.
+    console.error('[crypto] a stored value could not be decrypted: check DB_ENCRYPTION_KEY');
     return ciphertext;
   }
 }

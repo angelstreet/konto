@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import db from '../db.js';
+import { serverError } from '../serverError.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
-         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
+         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 
 
@@ -108,7 +109,8 @@ router.get('/api/companies/search', async (c) => {
     });
     return c.json({ results });
   } catch (err: any) {
-    return c.json({ results: [], error: err.message });
+    console.error('[company-search]', err);
+    return c.json({ results: [], error: 'Search failed' });
   }
 });
 
@@ -182,7 +184,7 @@ router.get('/api/companies/info/:siren', async (c) => {
       collective_agreement: scrapedData.legal_agreement || null,
     });
   } catch (err: any) {
-    return c.json({ error: err.message }, 500);
+    return serverError(c, 'company-details', err);
   }
 });
 

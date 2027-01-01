@@ -8,6 +8,7 @@ import { randomBytes } from 'crypto';
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import db from '../db.js';
+import { serverError } from '../serverError.js';
 import { dropOldStates } from '../browserState.js';
 import { ownsCompany, ownsTransaction } from '../ownership.js';
 import { encrypt, decrypt } from '../crypto.js';
@@ -15,7 +16,7 @@ import { connectionPage, connectionErrorText } from '../connectionPage.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI,
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
-         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
+         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 
 
@@ -197,14 +198,14 @@ router.get('/api/drive/folders', async (c) => {
     });
 
     if (!listRes.ok) {
-      const err = await listRes.text();
-      return c.json({ error: 'Drive API error', details: err }, 502);
+      console.error('[drive] Drive API error:', await listRes.text());
+      return c.json({ error: 'Drive API error' }, 502);
     }
 
     const listData: any = await listRes.json();
     return c.json({ folders: listData.files || [] });
   } catch (err: any) {
-    return c.json({ error: err.message }, 500);
+    return serverError(c, 'drive', err);
   }
 });
 
@@ -360,7 +361,7 @@ router.get('/api/drive-callback', async (c) => {
   } catch (err: any) {
     console.error('Drive callback error:', err);
     return c.html(connectionPage({
-      service: 'drive', status: 'error', title: 'Connexion à Google Drive échouée', detail: 'Relancez la connexion depuis Konto.', reason: String(err.message), returnTo,
+      service: 'drive', status: 'error', title: 'Connexion à Google Drive échouée', detail: 'Relancez la connexion depuis Konto.', returnTo,
     }));
   }
 });
@@ -621,7 +622,8 @@ router.post('/api/invoices/scan', async (c) => {
           });
           job.scanned++;
         } catch (e: any) {
-          job.errors.push(`${file.name}: ${e.message}`);
+          console.error('[scan] file failed:', e);
+          job.errors.push(`${file.name}: could not be read`);
         }
         job.processed++;
       }
@@ -630,7 +632,8 @@ router.post('/api/invoices/scan', async (c) => {
       job.finished_at = Date.now();
     } catch (e: any) {
       job.status = 'error';
-      job.errors.push(e.message);
+      console.error('[scan] failed:', e);
+      job.errors.push('The scan stopped before the end');
       job.finished_at = Date.now();
     }
   })();
@@ -1124,8 +1127,8 @@ router.post('/api/invoices/upload', async (c) => {
     body
   });
   if (!uploadRes.ok) {
-    const err = await uploadRes.text();
-    return c.json({ error: 'Drive upload failed', details: err }, 502);
+    console.error('[drive] Drive upload failed:', await uploadRes.text());
+    return c.json({ error: 'Drive upload failed' }, 502);
   }
   const uploaded: any = await uploadRes.json();
 
@@ -1326,8 +1329,8 @@ router.post('/api/payslips/upload', async (c) => {
     });
 
     if (!uploadRes.ok) {
-      const err = await uploadRes.text();
-      return c.json({ error: 'Upload failed', details: err }, 502);
+      console.error('[drive] Upload failed:', await uploadRes.text());
+      return c.json({ error: 'Upload failed' }, 502);
     }
 
     const uploaded: any = await uploadRes.json();
@@ -1357,7 +1360,7 @@ router.post('/api/payslips/upload', async (c) => {
     });
     return c.json({ payslip: result.rows[0] || null });
   } catch (e: any) {
-    return c.json({ error: e.message }, 500);
+    return serverError(c, 'payslips', e);
   }
 });
 
@@ -1397,8 +1400,8 @@ router.post('/api/payslips/scan', async (c) => {
     });
 
     if (!listRes.ok) {
-      const err = await listRes.text();
-      return c.json({ error: 'Drive API error', details: err }, 502);
+      console.error('[drive] Drive API error:', await listRes.text());
+      return c.json({ error: 'Drive API error' }, 502);
     }
 
     const listData: any = await listRes.json();
@@ -1507,7 +1510,7 @@ router.post('/api/payslips/scan', async (c) => {
       payslips: payslipsResult.rows,
     });
   } catch (e: any) {
-    return c.json({ error: 'Scan failed', details: e.message }, 500);
+    return serverError(c, 'payslip-scan', e);
   }
 });
 

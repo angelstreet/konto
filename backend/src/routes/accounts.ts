@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { randomBytes } from 'crypto';
 import db from '../db.js';
+import { serverError } from '../serverError.js';
 import { createState, rememberBrowser, consumeState } from '../browserState.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
@@ -8,7 +9,7 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          classifyAccountType, classifyAccountSubtype, classifyAccountUsage, extractPowensBankMeta,
          fetchPowensConnectorMap, powensReconnectParams, powensAccountHealth, powensFreshAccountHealth, POWENS_ACTION_STATES, persistPowensConnectionInfo, persistPowensAccountConnections,
          loadExcludedProviderAccounts, isProviderAccountExcluded, ensurePowensConnectionRows,
-         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
+         refreshPowensToken, getDriveAccessToken, sha256, generateApiKey,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 import { categorizeTransaction } from '../categorizer.js';
 import { connectionPage, connectionErrorText, syncedLabel } from '../connectionPage.js';
@@ -608,7 +609,7 @@ router.get('/api/bank-callback', async (c) => {
     }));
   } catch (err: any) {
     console.error('Powens callback error:', err);
-    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Connexion bancaire échouée', detail: 'Relancez la connexion depuis la page Comptes.', reason: String(err.message) }));
+    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Connexion bancaire échouée', detail: 'Relancez la connexion depuis la page Comptes.' }));
   }
 });
 
@@ -683,7 +684,8 @@ router.get('/api/bank/provider-accounts', async (c) => {
         error = null;
         break;
       } catch (err: any) {
-        error = err?.message || 'fetch failed';
+        console.error('[provider-accounts]', err);
+        error = 'fetch failed';
       }
     }
 
@@ -797,7 +799,7 @@ router.post('/api/bank/enable-accounts', async (c) => {
           detail: put.ok ? undefined : text.slice(0, 160),
         });
       } catch (err: any) {
-        results.push({ id: acc.id, name: acc.name, ok: false, detail: err?.message });
+        results.push({ id: acc.id, name: acc.name, ok: false, detail: 'request failed' });
       }
     }
   }
@@ -838,7 +840,7 @@ router.post('/api/bank/refresh-connection', async (c) => {
         results.push({ connection_id: cid, ok: res.ok, status: res.status, detail: res.ok ? undefined : text.slice(0, 140) });
         break;
       } catch (err: any) {
-        results.push({ connection_id: cid, ok: false, detail: err?.message });
+        results.push({ connection_id: cid, ok: false, detail: 'request failed' });
       }
     }
   }
@@ -1254,7 +1256,7 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
         break;
       }
     } catch (err: any) {
-      debugInfo.push({ conn_id: conn.id, error: err.message });
+      debugInfo.push({ conn_id: conn.id, error: 'request failed' });
       console.error(`Failed to fetch accounts for connection ${conn.id}:`, err);
       continue;
     }
@@ -1483,8 +1485,7 @@ router.post('/api/bank/accounts/:id/sync', async (c) => {
       sca_required: connectionNeedsSCA,
     });
   } catch (err: any) {
-    console.error(`Sync error for account ${accountId}:`, err.message);
-    return c.json({ error: err.message }, 500);
+    return serverError(c, `sync account ${accountId}`, err);
   }
 });
 
@@ -1724,8 +1725,7 @@ router.post("/api/bank/migrate-connection-info", async (c) => {
 
     return c.json({ connections_updated: updated, accounts_updated: accountsUpdated });
   } catch (err: any) {
-    console.error('[migrate] Error:', err);
-    return c.json({ error: err.message }, 500);
+    return serverError(c, 'migrate', err);
   }
 });
 

@@ -947,7 +947,7 @@ router.post('/api/loans/:loanId/enrich', async (c) => {
     return c.json({ ok: true, data });
   } catch (e: any) {
     console.error('[loan-enrich] PDF parse error:', e);
-    return c.json({ error: 'Failed to parse PDF', detail: e.message }, 500);
+    return c.json({ error: 'Failed to parse PDF' }, 500);
   }
 });
 

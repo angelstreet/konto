@@ -179,6 +179,17 @@ app.get('/api/cron/booking-match', async (c) => {
   return c.json(result);
 });
 
+// ─── Vercel Cron: access log cleanup ─────────────────────────────────────────
+app.get('/api/cron/cleanup-access-log', async (c) => {
+  if (!isAuthorizedCron(c.req.header('Authorization'))) {
+    return c.json({ error: 'Unauthorized' }, 401);
+  }
+  const { cleanupAccessLog } = await import('../backend/src/services/accessLog.js');
+  const deleted = await cleanupAccessLog();
+  console.log(`[cron] access log cleanup: ${deleted} deleted`);
+  return c.json({ deleted });
+});
+
 // ─── All other API routes → lazy-loaded backend ────────────────────────────────
 app.all('/api/:path{.*}', async (c) => {
   const { app: backend, ensureServerBootstrap } = await import('../backend/src/index.js');
