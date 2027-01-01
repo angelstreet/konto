@@ -29,3 +29,6 @@ jobs:
 
       - name: Build backend
         run: npx -w backend tsc --noEmit
+
+      - name: Unit tests
+        run: npx vitest run tests/unit/

@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { API } from '../config';
 import { openBankPage } from '../bankReturn';
 import { useTranslation } from 'react-i18next';
@@ -61,7 +62,7 @@ const bankActionId = (acc: { id: number; provider_connection_id?: string | null 
   `bank-action-${acc.provider_connection_id ?? acc.id}`;
 const bankSiteUrl = (bank: string | null) => BANK_SITES.find(([name]) => bank && name.test(bank))?.[1] ?? null;
 
-function getRelativeTime(isoDate: string | null, t: (key: string, opts?: Record<string, unknown>) => string): { text: string; isStale: boolean } {
+function getRelativeTime(isoDate: string | null, t: TFunction): { text: string; isStale: boolean } {
   if (!isoDate) return { text: t('sync_never'), isStale: true };
   const diffMs = Date.now() - new Date(isoDate).getTime();
   const diffMin = Math.floor(diffMs / 60000);

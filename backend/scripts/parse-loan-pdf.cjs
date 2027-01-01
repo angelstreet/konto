@@ -2,7 +2,6 @@
 // Extracts: credit number, bank, original amount, current balance, interest rate, dates, payments
 
 const fs = require('fs');
-const { getDocument } = require('pdfjs-dist/legacy/build/pdf.js');
 
 async function getText(pdf, pageNum) {
   try {
@@ -13,8 +12,11 @@ async function getText(pdf, pageNum) {
 }
 
 async function parseLoanPDF(filePath) {
+  // pdfjs expects this browser class at load; reading text does not use it.
+  globalThis.DOMMatrix ??= class DOMMatrix {};
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const data = fs.readFileSync(filePath);
-  const pdf = await getDocument({ data: new Uint8Array(data) }).promise;
+  const pdf = await getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise;
 
   let allText = '';
   let scheduleText = ''; // all pages for installment counting
