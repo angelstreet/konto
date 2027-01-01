@@ -4,142 +4,18 @@ import { useTranslation } from 'react-i18next';
 import AccountButton from './AccountButton';
 import KontoMark from './KontoMark';
 import VersionRow from './VersionRow';
-import { PAGE_ICONS, SCOPE_ICONS } from '../lib/icons';
+import { allPaths, isActive, sidebarGroups, type NavChild, type NavLeaf, type NavSubGroup } from '../lib/nav';
 import { isSandbox } from '../sandbox';
 import { usePreferences } from '../PreferencesContext';
 
-const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 import {
-  ArrowLeftRight, Calculator, BarChart3, Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown, LucideIcon,
-  Lock, Shield, FileText, Wallet,
+  Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown, Lock, Shield,
 } from 'lucide-react';
 
-/* ── Navigation data structure ──────────────────────────────────────── */
-
-interface NavLeaf {
-  kind: 'leaf';
-  path: string;
-  icon: LucideIcon;
-  labelKey: string;
-  disabled?: boolean;
-}
-
-interface NavSubGroup {
-  kind: 'subgroup';
-  labelKey: string;
-  icon: LucideIcon;
-  children: NavLeaf[];
-}
-
-type NavChild = NavLeaf | NavSubGroup;
-
-interface NavGroup {
-  labelKey: string;
-  icon?: LucideIcon;
-  children: NavChild[];
-}
-
-const navGroups: NavGroup[] = [
-  {
-    labelKey: '',
-    children: [
-      { kind: 'leaf', path: '/', icon: PAGE_ICONS['/'], labelKey: 'nav_dashboard' },
-    ],
-  },
-  {
-    labelKey: 'nav_group_patrimoine',
-    icon: Wallet,
-    children: [
-      { kind: 'leaf', path: '/accounts', icon: PAGE_ICONS['/accounts'], labelKey: 'nav_accounts' },
-      { kind: 'leaf', path: '/companies', icon: PAGE_ICONS['/companies'], labelKey: 'nav_companies' },
-      { kind: 'leaf', path: '/assets', icon: PAGE_ICONS['/assets'], labelKey: 'nav_assets' },
-      { kind: 'leaf', path: '/loans', icon: PAGE_ICONS['/loans'], labelKey: 'nav_loans' },
-      { kind: 'leaf', path: '/crypto', icon: PAGE_ICONS['/crypto'], labelKey: 'nav_crypto' },
-      { kind: 'leaf', path: '/actions-fonds', icon: PAGE_ICONS['/actions-fonds'], labelKey: 'nav_actions_funds' },
-      { kind: 'leaf', path: '/property-roi', icon: PAGE_ICONS['/property-roi'], labelKey: 'nav_property_roi' },
-    ],
-  },
-  {
-    labelKey: 'nav_group_transactions',
-    icon: ArrowLeftRight,
-    children: [
-      { kind: 'leaf', path: '/transactions', icon: PAGE_ICONS['/transactions'], labelKey: 'nav_transactions' },
-      { kind: 'leaf', path: '/calendar', icon: PAGE_ICONS['/calendar'], labelKey: 'nav_calendar' },
-    ],
-  },
-  {
-    labelKey: 'nav_group_fiscal',
-    icon: FileText,
-    children: [
-      { kind: 'leaf', path: '/fiscal', icon: PAGE_ICONS['/fiscal'], labelKey: 'nav_fiscal' },
-    ],
-  },
-  {
-    labelKey: 'nav_group_analyse',
-    icon: BarChart3,
-    children: [
-      { kind: 'leaf', path: '/analyses-ia', icon: PAGE_ICONS['/analyses-ia'], labelKey: 'nav_insights' },
-      {
-        kind: 'subgroup',
-        labelKey: 'nav_scope_perso',
-        icon: SCOPE_ICONS.personal,
-        children: [
-          { kind: 'leaf', path: '/analyse/perso', icon: PAGE_ICONS['/analyse'], labelKey: 'nav_synthesis' },
-          { kind: 'leaf', path: '/income', icon: PAGE_ICONS['/income'], labelKey: 'nav_income' },
-          { kind: 'leaf', path: '/retirement', icon: PAGE_ICONS['/retirement'], labelKey: 'nav_retirement' },
-          { kind: 'leaf', path: '/budget', icon: PAGE_ICONS['/budget'], labelKey: 'nav_budget' },
-          { kind: 'leaf', path: '/bilan', icon: PAGE_ICONS['/bilan'], labelKey: 'nav_bilan' },
-          { kind: 'leaf', path: '/trends', icon: PAGE_ICONS['/trends'], labelKey: 'nav_trends' },
-          { kind: 'leaf', path: '/ranking', icon: PAGE_ICONS['/ranking'], labelKey: 'nav_ranking' },
-        ],
-      },
-      {
-        kind: 'subgroup',
-        labelKey: 'nav_scope_pro',
-        icon: SCOPE_ICONS.pro,
-        children: [
-          { kind: 'leaf', path: '/analyse/pro', icon: PAGE_ICONS['/analyse'], labelKey: 'nav_synthesis' },
-          { kind: 'leaf', path: '/analysis', icon: PAGE_ICONS['/budget'], labelKey: 'nav_budget' },
-          { kind: 'leaf', path: '/bilan-pro', icon: PAGE_ICONS['/bilan'], labelKey: 'nav_bilan_pro' },
-          { kind: 'leaf', path: '/trends-pro', icon: PAGE_ICONS['/trends'], labelKey: 'nav_trends' },
-          { kind: 'leaf', path: '/ledger', icon: PAGE_ICONS['/ledger'], labelKey: 'nav_ledger', disabled: true },
-          { kind: 'leaf', path: '/vat', icon: PAGE_ICONS['/vat'], labelKey: 'nav_vat', disabled: true },
-        ],
-      },
-    ],
-  },
-  {
-    labelKey: 'nav_group_outils',
-    icon: Calculator,
-    children: [
-      { kind: 'leaf', path: '/rapport-patrimoine', icon: PAGE_ICONS['/rapport-patrimoine'], labelKey: 'nav_rapport_patrimoine' },
-      { kind: 'leaf', path: '/reconciliation', icon: PAGE_ICONS['/reconciliation'], labelKey: 'nav_reconciliation' },
-      { kind: 'leaf', path: '/simulators', icon: PAGE_ICONS['/simulators'], labelKey: 'nav_simulators' },
-      { kind: 'leaf', path: '/simulateur-immo', icon: PAGE_ICONS['/simulateur-immo'], labelKey: 'nav_simulateur_immo' },
-      { kind: 'leaf', path: '/property-arbitrage', icon: PAGE_ICONS['/property-arbitrage'], labelKey: 'nav_property_arbitrage' },
-      { kind: 'leaf', path: '/banking-score', icon: PAGE_ICONS['/banking-score'], labelKey: 'nav_banking_score' },
-    ],
-  },
-];
+const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+const navGroups = sidebarGroups();
 
 /* ── Helpers ─────────────────────────────────────────────────────────── */
-
-function allPaths(children: NavChild[]): string[] {
-  const paths: string[] = [];
-  for (const c of children) {
-    if (c.kind === 'leaf') paths.push(c.path);
-    else paths.push(...c.children.map(l => l.path));
-  }
-  return paths;
-}
-
-function isActive(path: string, pathname: string) {
-  if (pathname === path) return true;
-  if (path === '/') return false;
-  if (!pathname.startsWith(path)) return false;
-  const rest = pathname.slice(path.length);
-  return rest.startsWith('/') || rest.startsWith('?');
-}
 
 function childContainsActive(children: NavChild[], pathname: string): boolean {
   return allPaths(children).some(p => isActive(p, pathname));
@@ -336,7 +212,7 @@ export default function Sidebar({ onLogout }: Props) {
 
       {/* Navigation */}
       <nav className={`flex-1 px-2 py-3 short:py-2 space-y-1 short:space-y-0 scrollbar-none menu-fade ${collapsed ? 'overflow-hidden' : 'overflow-y-auto'}`}>
-        {navGroups.map(g => hideCrypto ? { ...g, children: g.children.filter(c => c.kind !== 'leaf' || c.path !== '/crypto') } : g).map((group, gi) => {
+        {sidebarGroups(hideCrypto).map((group, gi) => {
           const isOpen = openGroup === gi;
           const hasActiveItem = childContainsActive(group.children, pathname);
 
