@@ -1305,5 +1305,20 @@
   "retirement_years_one": "{{count}} an",
   "retirement_years_other": "{{count}} ans",
   "retirement_you": "Vous",
-  "retirement_zoom": "Agrandir la page {{page}}"
+  "retirement_zoom": "Agrandir la page {{page}}",
+  "rgpd_title": "Données personnelles (RGPD)",
+  "export_my_data": "Exporter mes données",
+  "export_my_data_desc": "Télécharger toutes vos données au format JSON",
+  "export_my_data_failed": "Export impossible. Réessayez dans un instant.",
+  "delete_account": "Supprimer mon compte",
+  "delete_account_desc": "Suppression définitive et irréversible de toutes vos données",
+  "delete_account_confirm": "Êtes-vous sûr ? Cette action est IRRÉVERSIBLE. Toutes vos données seront définitivement supprimées.",
+  "delete_account_confirm2": "Dernière confirmation : supprimer définitivement votre compte et toutes vos données ?",
+  "delete_my_account_failed": "Suppression impossible : votre compte et vos données sont toujours là. Réessayez dans un instant.",
+  "delete_my_account_partial": "Vos données ont été supprimées de Konto. Ce qu'il vous reste à faire :",
+  "delete_my_account_unrevoked_powens": "Banques : nous n'avons pas pu confirmer la fin de l'accès. Retirez Konto ou Powens des applications connectées sur le site de votre banque.",
+  "delete_my_account_unrevoked_google": "Google Drive : retirez Konto dans votre compte Google, rubrique Applications tierces.",
+  "delete_my_account_unrevoked_coinbase": "Coinbase : retirez l'accès de Konto ou la clé API créée pour lui, dans vos paramètres Coinbase.",
+  "delete_my_account_unrevoked_binance": "Binance : supprimez la clé API créée pour Konto, dans vos paramètres Binance.",
+  "delete_my_account_unrevoked_login": "Connexion : votre identifiant n'a pas été supprimé. Reconnectez-vous et supprimez le compte à nouveau."
 }

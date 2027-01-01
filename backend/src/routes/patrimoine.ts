@@ -692,6 +692,7 @@ router.post('/api/accounts/manual', async (c) => {
   const userId = await getUserId(c);
   const body = await c.req.json() as any;
   if (!body.name) return c.json({ error: 'Name is required' }, 400);
+  if (body.company_id && !(await ownsCompany(userId, body.company_id))) return c.json({ error: 'Unknown company' }, 400);
 
   const result = await db.execute({
     sql: `INSERT INTO bank_accounts (user_id, company_id, provider, name, custom_name, bank_name, balance, type, usage, subtype, currency, last_sync) VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

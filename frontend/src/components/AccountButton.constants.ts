@@ -11,3 +11,11 @@ export const ACCOUNT_BUTTON_APPEARANCE = {
     avatarBox: 'w-7 h-7',
   },
 };
+
+/**
+ * Clerk's own "delete account" removes only the login and would leave every
+ * row in Konto behind. Settings has the one that erases everything.
+ */
+export const ACCOUNT_PROFILE_PROPS = {
+  appearance: { elements: { profileSection__danger: { display: 'none' } } },
+};

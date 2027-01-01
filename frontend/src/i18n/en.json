@@ -1305,5 +1305,20 @@
   "retirement_years_one": "{{count}} year",
   "retirement_years_other": "{{count}} years",
   "retirement_you": "You",
-  "retirement_zoom": "Enlarge page {{page}}"
+  "retirement_zoom": "Enlarge page {{page}}",
+  "rgpd_title": "Personal data (GDPR)",
+  "export_my_data": "Export my data",
+  "export_my_data_desc": "Download all your data as a JSON file",
+  "export_my_data_failed": "Export failed. Try again in a moment.",
+  "delete_account": "Delete my account",
+  "delete_account_desc": "Permanently deletes all your data",
+  "delete_account_confirm": "Are you sure? This CANNOT BE UNDONE. All your data will be permanently deleted.",
+  "delete_account_confirm2": "Last confirmation: permanently delete your account and all your data?",
+  "delete_my_account_failed": "Deletion failed: your account and your data are still there. Try again in a moment.",
+  "delete_my_account_partial": "Your data has been deleted from Konto. What is left for you to do:",
+  "delete_my_account_unrevoked_powens": "Banks: we could not confirm that access has ended. Remove Konto or Powens from the connected apps in your bank's website.",
+  "delete_my_account_unrevoked_google": "Google Drive: remove Konto in your Google account, under Third-party apps.",
+  "delete_my_account_unrevoked_coinbase": "Coinbase: remove Konto's access or the API key you made for it, in your Coinbase settings.",
+  "delete_my_account_unrevoked_binance": "Binance: delete the API key you made for Konto, in your Binance settings.",
+  "delete_my_account_unrevoked_login": "Sign-in: your login was not removed. Sign in again and delete the account once more."
 }

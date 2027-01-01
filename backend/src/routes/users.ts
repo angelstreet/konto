@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { createClerkClient } from '@clerk/backend';
 import db from '../db.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { serializeSmoobuCredentials } from '../smoobu-client.js';
@@ -9,6 +8,8 @@ import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, de
          refreshPowensToken, getDriveAccessToken, sha256, generateApiKey, getClientIP,
          calcInvestmentDiff, calcInvDiff, formatCurrencyFR, escapeHtml } from '../shared.js';
 import { isAdmin } from '../ownership.js';
+import { requireSignedIn } from './assistant.js';
+import { deleteAccount } from '../services/deleteAccount.js';
 import { manualBlacklistHandler } from '../middleware/ipBlacklist.js';
 
 const router = new Hono();
@@ -200,95 +201,13 @@ router.put('/api/profile', async (c) => {
 });
 
 // --- RGPD: Account deletion (right to erasure) ---
-async function deleteAccountData(userId: number, clerkUserId?: string): Promise<void> {
-  // Delete all user data in dependency order
-  await db.execute({ sql: 'DELETE FROM invoice_cache WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM patrimoine_snapshots WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM patrimoine_reports WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM analytics_cache WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM income_entries WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM drive_connections WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM coinbase_connections WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM binance_connections WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM payslips WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM drive_folder_mappings WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM fiscal_data WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM api_keys WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM audit_log WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM category_rules WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM counterparties WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM recurring_series WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM holding_snapshots WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM oauth_access_tokens WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM visual_reports WHERE user_id = ?', args: [userId] });
-  for (const table of ['transaction_tag_links', 'transaction_tag_rules']) {
-    await db.execute({ sql: `DELETE FROM ${table} WHERE tag_id IN (SELECT id FROM transaction_tags WHERE user_id = ?)`, args: [userId] });
-  }
-  for (const table of ['transaction_tags', 'calendar_templates', 'calendar_events', 'calendar_marks']) {
-    await db.execute({ sql: `DELETE FROM ${table} WHERE user_id = ?`, args: [userId] });
-  }
-  await db.execute({ sql: 'DELETE FROM oauth_states WHERE user_id = ?', args: [userId] });
-
-  // Delete loan details and milestones
-  const loanIds = await db.execute({ sql: 'SELECT id FROM loan_details WHERE user_id = ?', args: [userId] });
-  for (const l of loanIds.rows as any[]) {
-    await db.execute({ sql: 'DELETE FROM loan_milestone_events WHERE loan_id = ?', args: [l.id] });
-  }
-  await db.execute({ sql: 'DELETE FROM loan_details WHERE user_id = ?', args: [userId] });
-
-  // Delete asset sub-tables
-  const assetIds = await db.execute({ sql: 'SELECT id FROM assets WHERE user_id = ?', args: [userId] });
-  for (const a of assetIds.rows as any[]) {
-    await db.execute({ sql: 'DELETE FROM asset_costs WHERE asset_id = ?', args: [a.id] });
-    await db.execute({ sql: 'DELETE FROM asset_revenues WHERE asset_id = ?', args: [a.id] });
-  }
-  await db.execute({ sql: 'DELETE FROM assets WHERE user_id = ?', args: [userId] });
-
-  // Delete transactions for user's accounts
-  await db.execute({ sql: 'DELETE FROM transactions WHERE bank_account_id IN (SELECT id FROM bank_accounts WHERE user_id = ?)', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM investments WHERE bank_account_id IN (SELECT id FROM bank_accounts WHERE user_id = ?)', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM bank_accounts WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM bank_connections WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM fiscal_documents WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM pension_document_pages WHERE document_id IN (SELECT id FROM pension_documents WHERE user_id = ?)', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM pension_documents WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM companies WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'UPDATE user_preferences SET smoobu_api_key = NULL WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM ai_settings WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM ai_insights WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM ai_insight_dismissals WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM user_preferences WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM user_profiles WHERE user_id = ?', args: [userId] });
-  await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [userId] });
-
-  // Delete from Clerk if available
-  const clerkSecretKey = process.env.CLERK_SECRET_KEY;
-  const effectiveClerkId = clerkUserId;
-  if (clerkSecretKey && effectiveClerkId) {
-    try {
-      const clerk = createClerkClient({ secretKey: clerkSecretKey });
-      await clerk.users.deleteUser(effectiveClerkId);
-    } catch (err) {
-      // Log but don't fail — DB data is already deleted
-      console.error('[RGPD] Failed to delete Clerk user:', err);
-    }
-  }
+// Signed-in person only: a leaked API key must not be able to erase an account.
+for (const path of ['/api/account', '/api/user/account']) {
+  router.delete(path, requireSignedIn, async (c) => {
+    const { unrevoked } = await deleteAccount(await getUserId(c));
+    return c.json({ ok: true, message: 'All your data has been permanently deleted.', unrevoked });
+  });
 }
-
-router.delete('/api/account', async (c) => {
-  const userId = await getUserId(c);
-  const clerkUserId = (c as any).clerkUserId as string | undefined;
-  await deleteAccountData(userId, clerkUserId);
-  return c.json({ ok: true, message: 'All your data has been permanently deleted.' });
-});
-
-// Alias: DELETE /api/user/account
-router.delete('/api/user/account', async (c) => {
-  const userId = await getUserId(c);
-  const clerkUserId = (c as any).clerkUserId as string | undefined;
-  await deleteAccountData(userId, clerkUserId);
-  return c.json({ ok: true, message: 'All your data has been permanently deleted.' });
-});
 
 // --- RGPD: Data export (right to portability) ---
 async function exportUserData(userId: number) {

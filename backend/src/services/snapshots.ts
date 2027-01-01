@@ -50,9 +50,11 @@ export async function createPatrimoineSnapshot(userId: number, date?: string) {
     });
   }
 
+  // Only while the person exists: a snapshot under way when they delete their
+  // account must not write rows back.
   // One batch: a round trip per row made the first page load of the day wait
   // about 8 seconds, and could leave a day half written.
-  const categorySql = 'INSERT OR REPLACE INTO patrimoine_snapshots (date, user_id, category, total_value) VALUES (?, ?, ?, ?)';
+  const categorySql = 'INSERT OR REPLACE INTO patrimoine_snapshots (date, user_id, category, total_value) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)';
   const writes: { sql: string; args: (string | number)[] }[] = [];
   // Today is rewritten as balances move, so a category or holding that is gone
   // must not keep its morning value. Past days are never cleared.
@@ -64,16 +66,16 @@ export async function createPatrimoineSnapshot(userId: number, date?: string) {
   let total = 0;
   for (const [cat, val] of Object.entries(categories)) {
     if (val !== 0) {
-      writes.push({ sql: categorySql, args: [snapshotDate, userId, cat, val] });
+      writes.push({ sql: categorySql, args: [snapshotDate, userId, cat, val, userId] });
       total += val;
     }
   }
-  writes.push({ sql: categorySql, args: [snapshotDate, userId, 'total', total] });
+  writes.push({ sql: categorySql, args: [snapshotDate, userId, 'total', total, userId] });
   for (const h of holdings) {
     writes.push({
       sql: `INSERT OR REPLACE INTO holding_snapshots (date, user_id, holding_key, kind, ref_id, name, type, value)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [snapshotDate, userId, h.key, h.kind, h.refId, h.name, h.type, h.value],
+            SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)`,
+      args: [snapshotDate, userId, h.key, h.kind, h.refId, h.name, h.type, h.value, userId],
     });
   }
   await db.batch(writes, 'write');
