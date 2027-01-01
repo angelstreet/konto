@@ -15,6 +15,7 @@ export const CATEGORY_META: Record<string, CategoryMeta> = {
   'alimentation': { icon: '🛒', color: '#84cc16' },
   'logement': { icon: '🏠', color: '#22c55e' },
   'loyer': { icon: '🏠', color: '#16a34a' },
+  'pension': { icon: '🤝', color: '#0f766e' },
   'charges/syndic': { icon: '🏘️', color: '#059669' },
   'électricité': { icon: '⚡', color: '#eab308' },
   'gaz': { icon: '🔥', color: '#f59e0b' },
@@ -76,8 +77,10 @@ export const SYSTEM_RULES: SystemRule[] = [
   { id: 'sys-assurance-habitation', pattern: /\bASSURANCE\s+HABITATION\b|\bHABITATION\s+BQ\d+/, category: 'assurance', scope: 'all', priority: 81 },
   // Loan instalments and mortgages.
   { id: 'sys-pret', pattern: /ECHEANCE\s+PRET|ECH\s*PRET|PRET\s+IMMOBILIER|PRET\s+IMM\b|PRET\s+PERSO|PRET\s+ETUDIANT|CREDIT\s+FONCIER|PLV\s+PARTIEL\s+ECH|REMBOURSEMENT\s+(?:PRET|CREDIT)|\bLOAN\b|\bMORTGAGE\b|\bECHEANCE\b.*\bPRET\b/, category: 'prêt', scope: 'all', priority: 88 },
+  // Child support / pension alimentaire is its own category, never rent.
+  { id: 'sys-pension', pattern: /\bPENSION\b|\bCHILD\s+SUPPORT\b/, category: 'pension', scope: 'all', priority: 86 },
   // Rent.
-  { id: 'sys-loyer', pattern: /\bLOYER\b|\bPENSION\b|\bKEYLIA\b/, category: 'loyer', scope: 'all', priority: 85 },
+  { id: 'sys-loyer', pattern: /\bLOYER\b|\bKEYLIA\b/, category: 'loyer', scope: 'all', priority: 85 },
   // Co-ownership charges / property manager (copro charges -> charges/syndic).
   { id: 'sys-charges-syndic', pattern: /\bCOPRO\b|COPROPRIETE|CHARGES\s+COPRO|\bSYNDIC\b|\bFONCIA\b|\bNEXITY\b|\bORPI\b|\bSELOGER\b|CONCIERGERIE/, category: 'charges/syndic', scope: 'all', priority: 84 },
   // Generic housing (never matches HABITATION alone; TAXE HABITATION is impôts).

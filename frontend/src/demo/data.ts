@@ -25,6 +25,7 @@ export const DEMO_CATEGORIES = [
   { name: 'alimentation', color: '#84cc16' },
   { name: 'logement', color: '#22c55e' },
   { name: 'loyer', color: '#16a34a' },
+  { name: 'pension', color: '#0f766e' },
   { name: 'charges/syndic', color: '#059669' },
   { name: 'électricité', color: '#eab308' },
   { name: 'eau', color: '#38bdf8' },

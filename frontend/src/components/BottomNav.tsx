@@ -84,31 +84,47 @@ export default function BottomNav() {
           className="fixed inset-0 bg-black/50 z-50"
           onClick={() => setShowDrawer(false)}
         >
-          <div 
-            className="absolute bottom-20 left-2 right-2 bg-surface border border-border rounded-lg shadow-xl p-2 max-h-[calc(100dvh-6rem)] overflow-y-auto"
+          {/* Top and bottom are both fixed, so opening a section only moves what is below it. */}
+          <div
+            role="dialog"
+            aria-label={t('more')}
+            className="absolute left-2 right-2 top-[calc(env(safe-area-inset-top)+min(4rem,8dvh))] bottom-[calc(4.5rem+env(safe-area-inset-bottom))] flex flex-col bg-surface border border-border rounded-lg shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <MobileMenu onNavigate={() => setShowDrawer(false)} />
-            <a
-              href={REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setShowDrawer(false)}
-              className="mt-1 flex items-center gap-2 w-full px-4 py-3 text-sm rounded hover:bg-white/10 text-muted border-t border-border"
-            >
-              <Github size={16} aria-hidden />
-              {t('github')}
-            </a>
-            {/* A plain anchor, left in place on tap: closing the menu would remove it before the download starts. */}
-            <a
-              href={APK_URL}
-              download="konto.apk"
-              className="flex items-center gap-2 w-full px-4 py-3 text-sm rounded hover:bg-white/10 text-muted"
-            >
-              <Download size={16} aria-hidden />
-              {t('android_app')}
-            </a>
-            <VersionRow className="rounded px-4 py-3" />
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] p-2">
+              {/* Closing a section shortens the list: keeping the height seen at the tap stops the browser from scrolling back up. */}
+              <div
+                onClickCapture={(e) => {
+                  const list = e.currentTarget;
+                  const scroller = list.parentElement!;
+                  list.style.minHeight = `${scroller.scrollTop + scroller.clientHeight - 16}px`;
+                }}
+              >
+                <MobileMenu onNavigate={() => setShowDrawer(false)} />
+              </div>
+            </div>
+            <div className="grid shrink-0 grid-cols-1 border-t border-border px-2 py-1 [@media(max-height:480px)]:grid-cols-2">
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setShowDrawer(false)}
+                className="flex items-center gap-2 min-h-[44px] px-4 text-sm rounded hover:bg-white/10 text-muted"
+              >
+                <Github size={16} aria-hidden />
+                {t('github')}
+              </a>
+              {/* A plain anchor, left in place on tap: closing the menu would remove it before the download starts. */}
+              <a
+                href={APK_URL}
+                download="konto.apk"
+                className="flex items-center gap-2 min-h-[44px] px-4 text-sm rounded hover:bg-white/10 text-muted"
+              >
+                <Download size={16} aria-hidden />
+                {t('android_app')}
+              </a>
+              <VersionRow className="col-span-full min-h-[44px] rounded px-4 py-1" />
+            </div>
           </div>
         </div>
       )}
