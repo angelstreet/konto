@@ -109,7 +109,7 @@ export default function BottomNav() {
           onClick={() => setShowDrawer(false)}
         >
           <div 
-            className="absolute bottom-20 left-2 right-2 bg-surface border border-border rounded-lg shadow-xl p-2 max-h-[calc(100dvh-6rem)] overflow-y-auto"
+            className="absolute bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-2 right-2 bg-surface border border-border rounded-lg shadow-xl p-1 max-h-[calc(100dvh-5rem-env(safe-area-inset-bottom))] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {moreLinks.map(({ path, labelKey }) => (
@@ -119,7 +119,7 @@ export default function BottomNav() {
                   navigate(path);
                   setShowDrawer(false);
                 }}
-                className={`w-full text-left px-4 py-3 text-sm rounded hover:bg-white/10 ${
+                className={`w-full text-left px-3 py-2 text-sm rounded hover:bg-white/10 ${
                   pathname === path ? 'text-accent-400' : 'text-muted'
                 }`}
               >
@@ -131,7 +131,7 @@ export default function BottomNav() {
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setShowDrawer(false)}
-              className="mt-1 flex items-center gap-2 w-full px-4 py-3 text-sm rounded hover:bg-white/10 text-muted border-t border-border"
+              className="flex items-center gap-2 w-full px-3 py-2 text-sm rounded hover:bg-white/10 text-muted border-t border-border"
             >
               <Github size={16} aria-hidden />
               {t('github')}
@@ -140,12 +140,12 @@ export default function BottomNav() {
             <a
               href={APK_URL}
               download="konto.apk"
-              className="flex items-center gap-2 w-full px-4 py-3 text-sm rounded hover:bg-white/10 text-muted"
+              className="flex items-center gap-2 w-full px-3 py-2 text-sm rounded hover:bg-white/10 text-muted"
             >
               <Download size={16} aria-hidden />
               {t('android_app')}
             </a>
-            <VersionRow className="rounded px-4 py-3" />
+            <VersionRow className="rounded px-3 py-2" />
           </div>
         </div>
       )}
