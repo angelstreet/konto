@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { formatAmount, formatCurrencyAmount } from '../money';
 import { MONTHS_OFFERED, type SourceLink } from './constants';
 import type { Figures, Generation, InsightLine, Metric } from './types';
@@ -46,7 +47,7 @@ export const seconds = (ms: number, locale: string) =>
   `${formatAmount(ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }, locale)}\u00a0s`;
 
 /** The footer: date, time taken, tokens and model. `t` supplies the words. */
-export function footer(g: Generation, locale: string, t: (key: string, options?: Record<string, unknown>) => string): string {
+export function footer(g: Generation, locale: string, t: TFunction): string {
   const parts = [t('ai_insights_generated', { date: shortDate(g.created_at, locale) })];
   if (g.duration_ms === null) return [...parts, t('ai_insights_no_call')].join(' · ');
   parts.push(seconds(g.duration_ms, locale));

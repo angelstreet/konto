@@ -29,3 +29,9 @@ jobs:
 
       - name: Build backend
         run: npx -w backend tsc --noEmit
+
+      - name: Unit tests
+        run: npx vitest run tests/unit/
+
+      - name: Known vulnerabilities in what we ship
+        run: npm audit --omit=dev --audit-level=high

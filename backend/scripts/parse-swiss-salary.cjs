@@ -1,9 +1,9 @@
 const fs = require('fs');
-const { getDocument } = require('pdfjs-dist/legacy/build/pdf.js');
 
 async function parseSwissSalary(pdfPath) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const data = fs.readFileSync(pdfPath);
-  const pdf = await getDocument({ data: new Uint8Array(data) }).promise;
+  const pdf = await getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise;
   
   let year = null;
   let employer = null;

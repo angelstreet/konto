@@ -37,7 +37,7 @@ const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 const app = (
   <React.StrictMode>
-    <BrowserRouter basename={basePath} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <BrowserRouter basename={basePath}>
       <App />
       <GitHubLink />
     </BrowserRouter>
