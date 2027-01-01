@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { randomBytes } from 'crypto';
 import db from '../db.js';
+import { createState, rememberBrowser, consumeState } from '../browserState.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
          POWENS_CLIENT_ID, POWENS_CLIENT_SECRET, POWENS_DOMAIN, POWENS_API, REDIRECT_URI, POWENS_CONNECTOR_CAPABILITIES,
@@ -57,10 +58,8 @@ const router = new Hono();
 router.get('/api/bank/connect-url', async (c) => {
   const lang = c.req.query('lang') || 'fr';
   const userId = await getUserId(c);
-  const state = randomBytes(16).toString('hex');
-  await db.execute({ sql: 'INSERT INTO oauth_states (state, user_id) VALUES (?, ?)', args: [state, userId] });
-  // Expire states older than 10 minutes
-  await db.execute({ sql: "DELETE FROM oauth_states WHERE created_at < datetime('now', '-10 minutes')", args: [] });
+  const state = await createState(userId);
+  rememberBrowser(c, state);
   const capabilitiesParam = POWENS_CONNECTOR_CAPABILITIES ? `&connector_capabilities=${POWENS_CONNECTOR_CAPABILITIES}` : '';
   const url = `https://webview.powens.com/${lang}/connect?domain=${POWENS_DOMAIN}&client_id=${POWENS_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&state=${state}${capabilitiesParam}`;
   return c.json({ url });
@@ -140,9 +139,7 @@ async function buildReconnectUrlForConnection(
   if (connRes.rows.length === 0) return null;
   const conn = decryptBankConn(connRes.rows[0] as any);
 
-  const state = randomBytes(16).toString('hex');
-  await db.execute({ sql: 'INSERT INTO oauth_states (state, user_id) VALUES (?, ?)', args: [state, userId] });
-  await db.execute({ sql: "DELETE FROM oauth_states WHERE created_at < datetime('now', '-10 minutes')", args: [] });
+  const state = await createState(userId);
 
   const base = `https://webview.powens.com/${lang}/reconnect?domain=${POWENS_DOMAIN}`
     + `&client_id=${POWENS_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`
@@ -206,9 +203,7 @@ async function buildManageUrl(userId: number, lang: string, connectionId?: strin
         sql: `SELECT * FROM bank_connections WHERE user_id = ? AND status = 'active' ORDER BY id DESC`,
         args: [userId],
       });
-  const state = randomBytes(16).toString('hex');
-  await db.execute({ sql: 'INSERT INTO oauth_states (state, user_id) VALUES (?, ?)', args: [state, userId] });
-  await db.execute({ sql: "DELETE FROM oauth_states WHERE created_at < datetime('now', '-10 minutes')", args: [] });
+  const state = await createState(userId);
 
   const base = `https://webview.powens.com/${lang}/manage?domain=${POWENS_DOMAIN}`
     + `&client_id=${POWENS_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&state=${state}`;
@@ -252,6 +247,8 @@ router.get('/api/bank/manage', async (c) => {
   if (!url) {
     return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Gestion des comptes indisponible', detail: 'Ouvrez Konto pour vérifier l’état de cette banque.' }), 502);
   }
+  // A link with a token can be passed on, so it never vouches for the browser.
+  if (!t) rememberBrowser(c, new URL(url).searchParams.get('state')!);
   return c.redirect(url, 302);
 });
 
@@ -311,6 +308,7 @@ router.get('/api/bank/reconnect-connection-url/:connectionId', async (c) => {
   const userId = await getUserId(c);
   const result = await buildReconnectUrlForConnection(userId, c.req.param('connectionId'), c.req.query('lang') || 'fr');
   if (!result) return c.json({ error: 'Connection not found' }, 404);
+  rememberBrowser(c, new URL(result.url).searchParams.get('state')!);
   return c.json(result);
 });
 
@@ -339,6 +337,8 @@ router.get('/api/bank/reconnect-connection/:connectionId', async (c) => {
   if (!result?.url || !result.url.startsWith('https://webview.powens.com/')) {
     return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Reconnexion impossible', detail: 'Relancez la reconnexion depuis la page Comptes.' }), 404);
   }
+  // A link with a token can be passed on, so it never vouches for the browser.
+  if (!t) rememberBrowser(c, new URL(result.url).searchParams.get('state')!);
   return c.redirect(result.url, 302);
 });
 
@@ -356,6 +356,7 @@ router.get('/api/bank/reconnect/:accountId', async (c) => {
     return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Reconnexion impossible', detail: 'Relancez la reconnexion depuis la page Comptes.' }), 404);
   }
   if (!result.url.startsWith('https://webview.powens.com/')) return c.redirect('/konto/accounts', 302);
+  rememberBrowser(c, new URL(result.url).searchParams.get('state')!);
   return c.redirect(result.url, 302);
 });
 
@@ -369,22 +370,22 @@ router.get('/api/bank-callback', async (c) => {
   if (error) {
     return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Connexion bancaire échouée', ...connectionErrorText(error) }));
   }
-  // Validate OAuth state to prevent CSRF (always — code and no-code flows)
-  let stateUserId: number | null = null;
-  if (state) {
-    const stateRes = await db.execute({ sql: 'SELECT user_id FROM oauth_states WHERE state = ?', args: [state] });
-    if (stateRes.rows.length === 0) {
-      return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Session expirée', detail: 'Relancez la connexion depuis la page Comptes.' }), 403);
-    }
-    stateUserId = Number((stateRes.rows[0] as any).user_id);
-    // Consume the state (one-time use)
-    await db.execute({ sql: 'DELETE FROM oauth_states WHERE state = ?', args: [state] });
-  } else if (process.env.CLERK_SECRET_KEY) {
-    // The bank's redirect carries no login: without a state there is no way to
-    // tell whose connection this is, so it must not be stored for anyone.
-    return c.html(connectionPage({ service: 'bank', status: 'error', title: 'Session expirée', detail: 'Relancez la connexion depuis la page Comptes.' }), 403);
+  // The bank's redirect carries no login: the one-time state says whose
+  // connection this is. Without it, nothing may be stored for anyone.
+  const started = await consumeState(c, state);
+  const expired = () => c.html(connectionPage({ service: 'bank', status: 'error', title: 'Session expirée', detail: 'Relancez la connexion depuis la page Comptes, dans le même navigateur.' }), 403);
+  if (!started && (state || process.env.CLERK_SECRET_KEY)) return expired();
+  const userId = started?.userId ?? await getUserId(c);
+
+  // A connection this person does not have yet must come back to the browser
+  // that asked for it. Re-approving one they already have may end elsewhere.
+  if (code && started && !started.sameBrowser) {
+    const known = connectionId ? await db.execute({
+      sql: 'SELECT 1 FROM bank_connections WHERE user_id = ? AND powens_connection_id = ? LIMIT 1',
+      args: [userId, connectionId],
+    }) : null;
+    if (!known?.rows.length) return expired();
   }
-  const userId = stateUserId ?? await getUserId(c);
 
   // Powens reconnect flow: redirects back with connection_id but no code when SCA is resolved
   // In this case the existing token is still valid — just clear the flags and

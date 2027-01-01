@@ -52,19 +52,40 @@ afterEach(() => vi.unstubAllGlobals());
 describe('access control', () => {
   it('saves a new bank connection for the person who started it, never for a default user', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ access_token: 'invented', connections: [], accounts: [] })));
-    await db.execute("INSERT INTO oauth_states (state, user_id) VALUES ('state-b', 902)");
-    expect((await app.request('/api/bank-callback?code=c&connection_id=7&state=state-b')).status).toBe(200);
+    const start = async () => {
+      const res = await app.request('/api/bank/connect-url', { headers: auth });
+      const state = new URL((await res.json()).url).searchParams.get('state')!;
+      return { state, cookie: res.headers.get('set-cookie')!.split(';')[0] };
+    };
+    let visit = 0; // one address per return, or the rate limit answers first
+    const back = (query: string, cookie = '') => app.request(`/api/bank-callback?${query}`, { headers: { Cookie: cookie, 'X-Forwarded-For': `203.0.113.${++visit}` } });
+    const mine = await start();
+    expect((await back(`code=c&connection_id=7&state=${mine.state}`, mine.cookie)).status).toBe(200);
     const owners = async () => (await db.execute('SELECT user_id FROM bank_connections')).rows.map((r: any) => Number(r.user_id));
     expect(await owners()).toEqual([902]);
 
-    // No state, or one already used: nothing is stored, and the code is not exchanged.
+    // No state, one already used, another browser, or too old: nothing is stored, the code is not exchanged.
     const calls = vi.mocked(fetch).mock.calls.length;
-    for (const query of ['code=c&connection_id=8', 'code=c&connection_id=8&state=state-b', 'connection_id=7']) {
-      expect((await app.request(`/api/bank-callback?${query}`)).status).toBe(403);
-    }
-    expect((await app.request('/api/coinbase-callback?code=c')).status).toBe(403);
+    const other = await start();
+    const old = await start();
+    await db.execute({ sql: "UPDATE oauth_states SET created_at = datetime('now', '-31 minutes') WHERE state = ?", args: [old.state] });
+    expect((await back('code=c&connection_id=8')).status).toBe(403);
+    expect((await back('connection_id=7')).status).toBe(403);
+    expect((await back(`code=c&connection_id=8&state=${mine.state}`, mine.cookie)).status).toBe(403);
+    expect((await back(`code=c&connection_id=8&state=${other.state}`)).status).toBe(403);
+    expect((await back(`code=c&connection_id=8&state=${old.state}`, old.cookie)).status).toBe(403);
+
+    // Its own connection can be re-approved from another device; a new one cannot.
+    await db.execute("INSERT INTO oauth_states (state, user_id) VALUES ('fresh', 902)");
+    expect((await back('code=c&connection_id=9&state=fresh')).status).toBe(403);
+
+    // A reconnect link is opened on another device, so it needs no cookie.
+    await db.execute("INSERT INTO oauth_states (state, user_id) VALUES ('reconnect', 902)");
+    expect((await back('connection_id=7&state=reconnect')).status).toBe(200);
+    expect((await app.request('/api/coinbase-callback?code=c', { headers: { 'X-Forwarded-For': '203.0.113.99' } })).status).toBe(403);
     expect(await owners()).toEqual([902]);
-    expect(vi.mocked(fetch).mock.calls.length).toBe(calls);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/auth/token/access'))).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.slice(calls).some(([url]) => String(url).includes('/auth/token/access'))).toBe(false);
   });
 
   it('has no master token', async () => {
