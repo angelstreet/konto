@@ -323,7 +323,8 @@ app.use('/api/*', auditLogMiddleware);
 app.get('/api/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString() }));
 
 app.get('/api/health/cron', (c) => {
-  const jobs = cronMonitor.getAllJobs();
+  // The error text stays in the server log.
+  const jobs = cronMonitor.getAllJobs().map(({ lastError, ...job }) => job);
   const healthy = cronMonitor.isHealthy();
   return c.json({
     status: healthy ? 'healthy' : 'unhealthy',

@@ -18,12 +18,12 @@ export async function auditLogMiddleware(c: Context, next: Next) {
     const status = c.res.status;
     const durationMs = Date.now() - start;
 
-    // Resolve user_id: set by Clerk auth middleware or ensureUser
+    // Set by getUserId. Checked again below: the request may have deleted the account.
     const userId: number | null = (c as any).userId ?? null;
 
     await db.execute({
       sql: `INSERT INTO audit_log (timestamp, user_id, ip, country, action, resource, status, details)
-            VALUES (datetime('now'), ?, ?, ?, ?, ?, ?, ?)`,
+            VALUES (datetime('now'), (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?, ?, ?)`,
       args: [
         userId,
         ip,

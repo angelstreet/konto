@@ -1,5 +1,6 @@
 import { Context, Next } from 'hono';
 import db from '../db.js';
+import { getUserId } from '../shared.js';
 import { logSecurityEvent } from './auditLog.js';
 import { clientIp } from '../clientIp.js';
 
@@ -121,8 +122,7 @@ export async function ipBlacklistMiddleware(c: Context, next: Next) {
 }
 
 export async function manualBlacklistHandler(c: Context): Promise<Response> {
-  const userId: number = (c as any).userId;
-  if (!userId) return c.json({ error: 'Unauthorized' }, 401) as unknown as Response;
+  const userId = await getUserId(c);
 
   const userRow = await db.execute({ sql: 'SELECT role FROM users WHERE id = ?', args: [userId] });
   if (!userRow.rows.length || (userRow.rows[0] as any).role !== 'admin') {

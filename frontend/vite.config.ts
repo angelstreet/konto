@@ -98,6 +98,7 @@ export default defineConfig({
     proxy: {
       [`${basePath}api`]: {
         target: process.env.VITE_API_TARGET || 'http://127.0.0.1:5004',
+        xfwd: true, // tells the API which device is calling
         rewrite: (path) => path.replace(new RegExp(`^${basePath.replace(/\/$/, '')}`), ''),
       },
     },

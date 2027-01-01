@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import db from '../db.js';
 import { countableClause } from '../transactions/countable.js';
-import { ownsAccount } from '../ownership.js';
+import { ownsAccount, ownsCompany } from '../ownership.js';
 import { getUserId } from '../shared.js';
 import { sanitizeLoanRaw, LEGACY_GUESS_SOURCES } from '../loanDetails.js';
 
@@ -592,6 +592,7 @@ router.post('/api/loans', async (c) => {
   const userId = await getUserId(c);
   const body = await c.req.json();
 
+  if (body.company_id && !(await ownsCompany(userId, body.company_id))) return c.json({ error: 'Unknown company' }, 400);
   const name = d(body.name) || 'Nouveau prêt';
   const providerName = d(body.provider_name);
   const usage = body.usage === 'professional' ? 'professional' : 'personal';
@@ -661,6 +662,7 @@ router.patch('/api/loans/:loanId', async (c) => {
     updates.push('usage = ?');
     args.push(body.usage === 'professional' ? 'professional' : 'personal');
   }
+  if (body.company_id && !(await ownsCompany(userId, body.company_id))) return c.json({ error: 'Unknown company' }, 400);
   if (body.company_id !== undefined) {
     updates.push('company_id = ?');
     args.push(body.company_id ? Number(body.company_id) : null);

@@ -406,7 +406,12 @@ export function extractPowensBankMeta(acc: any, connectorMap?: Map<string, Powen
 }
 
 // --- Helper: get authenticated user ID ---
+// The id stays on the request, for the access log.
 export async function getUserId(c: any): Promise<number> {
+  return (c.userId = await resolveUserId(c));
+}
+
+async function resolveUserId(c: any): Promise<number> {
   // API key auth takes priority
   if ((c as any).apiKeyUserId) return (c as any).apiKeyUserId as number;
   const clerkId = c.clerkUserId;

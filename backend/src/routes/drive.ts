@@ -1,3 +1,4 @@
+import { revokeDrive } from '../services/deleteAccount.js';
 import { execSync } from 'child_process';
 import * as os from 'os';
 import { countableClause } from '../transactions/countable.js';
@@ -146,13 +147,13 @@ router.delete('/api/drive/disconnect', async (c) => {
   const userId = await getUserId(c);
   const companyId = c.req.query('company_id');
 
-  const sql = companyId
-    ? 'DELETE FROM drive_connections WHERE user_id = ? AND company_id = ?'
-    : 'DELETE FROM drive_connections WHERE user_id = ? AND company_id IS NULL';
-
+  const where = companyId ? 'user_id = ? AND company_id = ?' : 'user_id = ? AND company_id IS NULL';
   const args = companyId ? [userId, parseInt(companyId)] : [userId];
 
-  await db.execute({ sql, args });
+  // Best effort: a Google outage must not keep the connection in Konto.
+  const rows = await db.execute({ sql: `SELECT * FROM drive_connections WHERE ${where}`, args });
+  await revokeDrive(rows.rows as any[]);
+  await db.execute({ sql: `DELETE FROM drive_connections WHERE ${where}`, args });
   return c.json({ ok: true });
 });
 

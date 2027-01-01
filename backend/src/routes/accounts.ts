@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { randomBytes } from 'crypto';
 import db from '../db.js';
 import { serverError } from '../serverError.js';
+import { ownsCompany } from '../ownership.js';
 import { createState, rememberBrowser, consumeState } from '../browserState.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { getUserId, decryptBankConn, decryptCoinbaseConn, decryptBinanceConn, decryptDriveConn,
@@ -792,11 +793,11 @@ router.post('/api/bank/enable-accounts', async (c) => {
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ disabled: false }),
         });
-        const text = await put.text();
+        if (!put.ok) console.error('[powens]', put.status, (await put.text()).slice(0, 160));
         results.push({
           id: acc.id, name: acc.name || acc.original_name, type: acc.type,
           ok: put.ok, status: put.status,
-          detail: put.ok ? undefined : text.slice(0, 160),
+          detail: put.ok ? undefined : 'request refused',
         });
       } catch (err: any) {
         results.push({ id: acc.id, name: acc.name, ok: false, detail: 'request failed' });
@@ -836,8 +837,8 @@ router.post('/api/bank/refresh-connection', async (c) => {
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
         });
-        const text = await res.text();
-        results.push({ connection_id: cid, ok: res.ok, status: res.status, detail: res.ok ? undefined : text.slice(0, 140) });
+        if (!res.ok) console.error('[powens]', res.status, (await res.text()).slice(0, 160));
+        results.push({ connection_id: cid, ok: res.ok, status: res.status, detail: res.ok ? undefined : 'request refused' });
         break;
       } catch (err: any) {
         results.push({ connection_id: cid, ok: false, detail: 'request failed' });
@@ -1105,6 +1106,7 @@ router.patch('/api/bank/accounts/:id', async (c) => {
   if (body.usage !== undefined) { updates.push('usage = ?'); params.push(body.usage); }
   if (body.subtype !== undefined) { updates.push('subtype = ?'); params.push(body.subtype); }
   if (body.balance !== undefined) { updates.push('balance = ?'); params.push(body.balance); updates.push('last_sync = ?'); params.push(new Date().toISOString()); }
+  if (body.company_id && !(await ownsCompany(userId, body.company_id))) return c.json({ error: 'Unknown company' }, 400);
   if (body.company_id !== undefined) {
     updates.push('company_id = ?'); params.push(body.company_id);
     updates.push('usage = ?'); params.push(body.company_id ? 'professional' : 'personal');

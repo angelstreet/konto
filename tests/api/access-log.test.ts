@@ -38,3 +38,24 @@ it('drops old entries and expired blocks, and keeps the rest', async () => {
   expect((await db.execute('SELECT ip FROM audit_log')).rows.map((r: any) => r.ip)).toEqual(['recent']);
   expect((await db.execute('SELECT ip FROM ip_blacklist ORDER BY ip')).rows.map((r: any) => r.ip)).toEqual(['manual', 'running']);
 });
+
+// Deleting an account removes its entries, so they have to say whose they are.
+it('records whose request it was, and nobody once the account is gone', async () => {
+  await db.execute('DELETE FROM audit_log');
+  const { Hono } = await import('hono');
+  const { auditLogMiddleware } = await import('../../backend/src/middleware/auditLog.js');
+  const { getUserId } = await import('../../backend/src/shared.js');
+  const { ensureUser } = await import('../../backend/src/db.js');
+  const { deleteAccount } = await import('../../backend/src/services/deleteAccount.js');
+  const user = await ensureUser('log-user');
+  const app = new Hono();
+  app.use('*', auditLogMiddleware);
+  app.use('*', async (c: any, next) => { c.clerkUserId = 'log-user'; await next(); });
+  app.get('/me', async c => c.json(await getUserId(c)));
+  app.delete('/me', async c => c.json(await deleteAccount(await getUserId(c))));
+
+  await app.request('/me');
+  expect((await db.execute('SELECT user_id FROM audit_log')).rows.map((r: any) => r.user_id)).toEqual([user]);
+  await app.request('/me', { method: 'DELETE' });
+  expect((await db.execute('SELECT action, user_id FROM audit_log')).rows.map((r: any) => [r.action, r.user_id])).toEqual([['DELETE', null]]);
+});

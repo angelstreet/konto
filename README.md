@@ -182,7 +182,7 @@ npm run build                 # frontend goes to frontend/dist
 npm start -w backend          # API on port 5004, runs the TypeScript directly
 ```
 
-Serve `frontend/dist` under `/konto/` (unknown paths fall back to `index.html`) and proxy `/konto/api/` to `http://localhost:5004/api/`. For a site at `https://example.com/konto/`, set `APP_URL=https://example.com/konto` and `ALLOWED_ORIGINS=https://example.com`. The API only accepts connections from its own machine; set `HOST=0.0.0.0` if the proxy runs elsewhere, such as in another container.
+Serve `frontend/dist` under `/konto/` (unknown paths fall back to `index.html`) and proxy `/konto/api/` to `http://localhost:5004/api/`. For a site at `https://example.com/konto/`, set `APP_URL=https://example.com/konto` and `ALLOWED_ORIGINS=https://example.com`. The API only accepts connections from its own machine; set `HOST=0.0.0.0` if the proxy runs elsewhere, such as in another container, and `TRUSTED_PROXIES` to the address of that proxy (several: separate them with commas). The proxy must add the visitor's address to `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`): without it all visitors share one request limit.
 
 ## Security & Privacy
 
